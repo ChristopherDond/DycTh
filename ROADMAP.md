@@ -26,19 +26,24 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
 
 ---
 
-## Próximas Etapas (Visão E5–E7 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
+## Próximas Etapas (Visão E5–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
 
-### Etapa E5 — Ecossistema Multi-Placas & Protocolos de Campo (Próxima)
-- [ ] **Novas placas Arduino, ESP32 e Raspberry Pi:** Arduino Mega 2560 (54 GPIOs + 4 UARTs), Arduino Nano / Pro Mini, ESP32-S3 / C3, Raspberry Pi Pico W (Wi-Fi CYW43) e Raspberry Pi SBC (bridge Python GPIO/I2C/SPI para projetos de visão/automação).
-- [ ] **Barramentos SPI & UART Inter-Placas:** `AVRSPI` / `RPSPI` / `spiTransfer` (cartão SD, displays TFT ILI9341, RF nRF24L01/LoRa) e ligação TX↔RX real entre múltiplas MCUs na mesma bancada.
-- [ ] **Energia & Proteções realistas:** reguladores 7805/AMS1117, baterias LiPo 7.4V/11.1V, consumo total em mA e fusível térmico/diodo de proteção.
+### Etapa E5 — UX Intuitiva, Bancada Livre & Qualidade de Vida (Próxima)
+- [ ] **Bancada Vazia & Gestão de Projetos:** `BLANK_PROJECT` ("Bancada Vazia — Novo Projeto"), botões `+ Nova Bancada`, `Limpar Bancada`, `Duplicar` e `Excluir Projeto Salvo` em `App.tsx` + `projectStore.ts`.
+- [ ] **Seleção, Exclusão & Atalhos 3D:** diferenciar clique vs. arraste (`> 4px`) na protoboard (`BreadboardMesh`/`WorkbenchScene`) para nunca iniciar fio acidental ao selecionar/mover; barra rápida flutuante (`SelectionToolbar.tsx`) no canvas com `Girar 90°`, `Duplicar` e `Excluir`; atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+D`, `Escape`) com `useCircuitHistory.ts`.
+- [ ] **Paleta & Painel Organizados:** filtro/busca na `ComponentPalette.tsx` e `ControlPanel.tsx` em abas compactas (`Código`, `Lab & IoT`, `Inspetor`, `Serial`) mantendo controles do item selecionado visíveis no topo.
 
-### Etapa E6 — Mecânica Articulada, Física Avançada & Atuadores Industriais
-- [ ] **Mecanismos articulados no `Rapier3D`:** braços robóticos multi-DOF acoplados a múltiplos Servos/Steppers, garra com colisão e pega de objetos na arena, juntas prismáticas/dobradiças e esteira rolante.
-- [ ] **Atuadores e sensores avançados:** Motor de Passo (`NEMA 17` + driver `A4988`/`TMC2209`), Encoder rotativo/quadratura acoplado às rodas, sensor DHT22 (temperatura/umidade ambiente configurável), teclado matricial 4×4 e matriz de LEDs / LCD 16×2.
-- [ ] **Editor de Arena 3D:** posicionar obstáculos, rampas, paredes, alvos e zonas de terreno customizáveis salvos no `.dycth.json`.
+### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos
+- [ ] **Novas Placas Arduino & ESP32/Pico:** `arduino_nano` (footprint compacto + `A6`/`A7`), `arduino_mega` (`54` digitais, `A0–A15`, 4 UARTs em `avrRunner.ts`), `rpi_pico_w` (`rp2040js` + ponte Wi-Fi `VirtualMqttBroker`) e `esp32_s3` (mapeamento + FQBNs em `compilerMiddleware.ts`).
+- [ ] **Raspberry Pi SBC com Python:** `rpi_sbc` (header 40 pinos GPIO/I2C/SPI/UART) + `rpiPythonRunner.ts` no Web Worker suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial` e `paho.mqtt` cooperativamente (sem boot Linux ARM64 pesado).
+- [ ] **Protocolos SPI, UART Inter-Placas & Energia Realista:** `src/sim/spi/spiBus.ts` (`microsd_module`, `nrf24_radio`), ponte `TX ↔ RX` entre múltiplas MCUs em `circuitSolver.ts`/`simWorker.ts`, baterias `LiPo 7.4V`/`11.1V`, regulador `7805` e orçamento de corrente em `mA` + polaridade reversa.
 
-### Etapa E7 — Modelos 3D Premium, UX de Bancada & Colaboração
-- [ ] **Pacote de ativos `.glb` Draco de alta fidelidade:** malhas detalhadas para placas, módulos, motores e chassis mantendo fallback procedural instantâneo.
-- [ ] **Produtividade na Bancada 3D:** desfazer/refazer (`Ctrl+Z`/`Ctrl+Y`), roteamento ortogonal/automático de fios, atalhos de teclado, editor de código com autocomplete/exemplos integrados e importação de bibliotecas Arduino.
-- [ ] **Compartilhamento & Modo Aula:** exportação/importação de templates de desafio (circuito inicial + critérios de validação automática).
+### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D
+- [ ] **Atuadores & Sensores Mecânicos:** Motor de Passo (`stepper_nema17` + driver `a4988`), **Encoder de quadratura** acoplado às rodas do `Rapier3D`, sensor `dht22` (sliders ambiente), `lcd_16x2` (`I2C 0x27`) e `keypad_4x4`.
+- [ ] **Mecanismos Articulados no `Rapier3D`:** `robot_arm_3dof` com garra usando `RevoluteImpulseJoint`/`PrismaticImpulseJoint` capaz de pegar e mover blocos dinâmicos, mais chassi configurável (`2WD` / `4WD` / `Esteira`).
+- [ ] **Editor de Arena 3D:** `arenaConfig` opcional salvo no `.dycth.json` para adicionar/mover/remover obstáculos, rampas, zonas de terreno e blocos pegáveis via `ArenaEditorPanel.tsx`, com toggle experimental de física na bancada.
+
+### Etapa E8 — Acabamento Visual 3D PBR, Roteamento de Fios & Ecossistema Complexo
+- [ ] **Detalhamento 3D PBR & Assets:** conectores metálicos USB-B/C e P4, serigrafia `CanvasTexture` com nomes de pinos legíveis nas bordas de todas as placas e pipeline opcional Draco `.glb` em `public/models/`.
+- [ ] **Roteamento Limpo de Fios 3D:** `wireRouting.ts` evitando interseção de cabos através de placas/protoboards (rotas elevadas/ortogonais 90° e tooltip no fio selecionado).
+- [ ] **Projetos Multi-Placa Complexos:** editor multi-arquivo por placa (`.ino`/`.h` ou `.py`) e templates avançados integrando `Arduino + ESP32 + Raspberry Pi` + braço/arena.
