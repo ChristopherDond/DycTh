@@ -6,11 +6,12 @@ import { getBreadboardTopTexture } from './pcbTextures';
 
 interface BreadboardMeshProps {
   compId: string;
+  draggingActive?: boolean;
   onPinClick: (cid: string, pid: string) => void;
   onHoverPin: (text: string | null) => void;
 }
 
-export function BreadboardMesh({ compId, onPinClick, onHoverPin }: BreadboardMeshProps) {
+export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin }: BreadboardMeshProps) {
   const pins = COMPONENT_CATALOG.breadboard.pins;
   const instRef = useRef<THREE.InstancedMesh>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -50,12 +51,14 @@ export function BreadboardMesh({ compId, onPinClick, onHoverPin }: BreadboardMes
         ref={instRef}
         args={[undefined, undefined, pins.length]}
         onClick={(e) => {
+          if (draggingActive) return;
           e.stopPropagation();
           if (e.instanceId !== undefined && pins[e.instanceId]) {
             onPinClick(compId, pins[e.instanceId].id);
           }
         }}
         onPointerMove={(e) => {
+          if (draggingActive) return;
           e.stopPropagation();
           if (e.instanceId !== undefined && pins[e.instanceId]) {
             setHoveredIdx(e.instanceId);
@@ -63,6 +66,7 @@ export function BreadboardMesh({ compId, onPinClick, onHoverPin }: BreadboardMes
           }
         }}
         onPointerOut={() => {
+          if (draggingActive) return;
           setHoveredIdx(null);
           onHoverPin(null);
         }}
@@ -71,7 +75,7 @@ export function BreadboardMesh({ compId, onPinClick, onHoverPin }: BreadboardMes
         <meshStandardMaterial color="#0f172a" roughness={0.7} />
       </instancedMesh>
 
-      {hoveredIdx !== null && pins[hoveredIdx] && (
+      {!draggingActive && hoveredIdx !== null && pins[hoveredIdx] && (
         <mesh position={pins[hoveredIdx].localPos}>
           <sphereGeometry args={[0.0022, 12, 12]} />
           <meshBasicMaterial color="#38bdf8" />

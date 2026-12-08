@@ -21,6 +21,7 @@ interface PartMesh3DProps {
   telemetry: SimTelemetry;
   selected: boolean;
   wiringActive: boolean;
+  draggingActive?: boolean;
   onSelect: (id: string) => void;
   onStartDrag: (id: string) => void;
   onPinClick: (componentId: string, pinId: string) => void;
@@ -33,6 +34,7 @@ export function PartMesh3D({
   telemetry,
   selected,
   wiringActive,
+  draggingActive,
   onSelect,
   onStartDrag,
   onPinClick,
@@ -65,7 +67,14 @@ export function PartMesh3D({
       case 'esp32_devkit':
         return <Esp32DevkitMesh mcuDrive={mcuDrive} />;
       case 'breadboard':
-        return <BreadboardMesh compId={component.id} onPinClick={onPinClick} onHoverPin={onHoverPin} />;
+        return (
+          <BreadboardMesh
+            compId={component.id}
+            draggingActive={draggingActive}
+            onPinClick={onPinClick}
+            onHoverPin={onHoverPin}
+          />
+        );
       case 'led':
         return <LedMesh color={component.props?.color ?? '#ef4444'} ledState={ledState} />;
       case 'resistor':

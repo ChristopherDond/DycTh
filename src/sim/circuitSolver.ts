@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
+import { findBreadboardPinContacts } from '../scene/breadboardSnap';
 
 export interface McuPinDrive {
   outputActive: boolean;
@@ -36,6 +37,7 @@ export interface SolvedCircuit {
   robotBindings: {
     chassisId?: string;
     mcuId?: string;
+    supplyVoltage?: number;
     pins?: {
       in1?: string;
       in2?: string;
@@ -58,6 +60,13 @@ export interface SolvedCircuit {
     sensorId: string;
     mcuId: string;
     outPin: string;
+    powered: boolean;
+  }>;
+  /** Dynamic bindings for Servo actuators */
+  servoBindings: Array<{
+    servoId: string;
+    mcuId: string;
+    sigPin: string;
     powered: boolean;
   }>;
 }
@@ -137,6 +146,14 @@ export function solveCircuit(
     if (comp.type === 'button' && comp.props?.pressed) {
       uf.union(keyOf(comp.id, 'A'), keyOf(comp.id, 'B'));
     }
+  }
+
+  // 1b. Apply automatic contacts for components snapped onto breadboards
+  for (const contact of findBreadboardPinContacts(components)) {
+    uf.union(
+      keyOf(contact.componentId, contact.pinId),
+      keyOf(contact.breadboardId, contact.breadboardPinId),
+    );
   }
 
   // 2. Apply user wires
@@ -397,18 +414,28 @@ export function solveCircuit(
     return vcc >= 3.0 && gnd === 0;
   };
 
-  // 7. Solve Servo angles (from PWM pulse width or duty cycle on SIG pin)
+  // 7. Solve Servo angles & bindings (from PWM pulse width or duty cycle on SIG pin)
   const servoAngles: Record<string, number> = {};
+  const servoBindings: SolvedCircuit['servoBindings'] = [];
   for (const comp of components) {
     if (comp.type !== 'servo') continue;
     const vccNet = uf.find(keyOf(comp.id, 'VCC'));
     const gndNet = uf.find(keyOf(comp.id, 'GND'));
     const sigNet = uf.find(keyOf(comp.id, 'SIG'));
-    if (!isPoweredPair(vccNet, gndNet)) {
+    const powered = isPoweredPair(vccNet, gndNet);
+    const mcuPin = findConnectedMcuPin(sigNet);
+    if (mcuPin) {
+      servoBindings.push({
+        servoId: comp.id,
+        mcuId: mcuPin.mcuId,
+        sigPin: mcuPin.pinId,
+        powered,
+      });
+    }
+    if (!powered) {
       servoAngles[comp.id] = 0;
       continue;
     }
-    const mcuPin = findConnectedMcuPin(sigNet);
     const drive = mcuPin?.drive;
     if (!drive) {
       servoAngles[comp.id] = 0;
@@ -484,6 +511,7 @@ export function solveCircuit(
       }
       robotBindings.chassisId = chassis.id;
       robotBindings.mcuId = mcuId;
+      robotBindings.supplyVoltage = netVoltages.get(vccNet) ?? 0;
       robotBindings.pins = resolvedPins;
     }
   }
@@ -535,5 +563,6 @@ export function solveCircuit(
     robotBindings,
     hcsr04Bindings,
     irBindings,
+    servoBindings,
   };
 }

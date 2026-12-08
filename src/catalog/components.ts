@@ -53,6 +53,7 @@ export interface PlacedComponent {
     resistanceOhm?: number;
     pressed?: boolean;
     potValue?: number; // 0..1
+    payloadMassKg?: number; // extra robot chassis load (kg)
     firmwarePresetId?: string;
     code?: string;
     hexOrBin?: string; // hex string, base64 uf2/bin/wasm

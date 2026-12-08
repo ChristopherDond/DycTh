@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
+import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
+import { snapComponentToBreadboards } from './breadboardSnap';
 import { PartMesh3D } from './PartMesh3D';
 import { WireMesh3D } from './WireMesh3D';
 
@@ -53,6 +54,13 @@ export function WorkbenchScene({
   const [cursorWorld, setCursorWorld] = useState<[number, number, number] | null>(null);
   const [targetBlockPos, setTargetBlockPos] = useState<[number, number, number]>([0.06, 0.015, -0.22]);
   const [draggingTarget, setDraggingTarget] = useState(false);
+  const [snapHoleMarkers, setSnapHoleMarkers] = useState<Array<[number, number, number]>>([]);
+
+  const breadboards = useMemo(
+    () => components.filter((c) => c.type === 'breadboard'),
+    [components],
+  );
+  const isDragging = Boolean(draggingId || draggingTarget);
 
   const hasSonar = components.some((c) => c.type === 'hcsr04');
   const tmpStart = useMemo(() => new THREE.Vector3(), []);
@@ -100,12 +108,31 @@ export function WorkbenchScene({
     }
     if (draggingId) {
       const comp = components.find((c) => c.id === draggingId);
-      const y = comp ? comp.position[1] : 0;
-      onMoveComponent(draggingId, [
-        Math.max(-0.26, Math.min(0.26, snapVal(pt.x))),
-        y,
-        Math.max(-0.19, Math.min(0.19, snapVal(pt.z))),
-      ]);
+      if (!comp) return;
+      const clampedX = Math.max(-0.26, Math.min(0.26, pt.x));
+      const clampedZ = Math.max(-0.19, Math.min(0.19, pt.z));
+
+      if (COMPONENT_CATALOG[comp.type].breadboardFootprint && breadboards.length > 0) {
+        const snap = snapComponentToBreadboards(comp, [clampedX, clampedZ], breadboards);
+        if (snap.snapped) {
+          onMoveComponent(draggingId, snap.position);
+          const markers = snap.contacts
+            .map((ct) => {
+              const bb = breadboards.find((b) => b.id === ct.breadboardId);
+              return bb ? getPinWorldPos(bb, ct.breadboardPinId) : null;
+            })
+            .filter((m): m is [number, number, number] => m !== null);
+          setSnapHoleMarkers(markers);
+          onHoverPin(`Encaixe Protoboard: ${snap.contacts.map((c) => c.breadboardPinId).join(' ↔ ')}`);
+          return;
+        }
+        setSnapHoleMarkers([]);
+        onHoverPin(null);
+        onMoveComponent(draggingId, [snapVal(clampedX), 0, snapVal(clampedZ)]);
+        return;
+      }
+
+      onMoveComponent(draggingId, [snapVal(clampedX), comp.position[1], snapVal(clampedZ)]);
     }
   };
 
@@ -113,9 +140,24 @@ export function WorkbenchScene({
     if (draggingId || draggingTarget) {
       setDraggingId(null);
       setDraggingTarget(false);
+      setSnapHoleMarkers([]);
+      onHoverPin(null);
       onDraggingChange(false);
     }
   };
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const onUp = () => {
+      setDraggingId(null);
+      setDraggingTarget(false);
+      setSnapHoleMarkers([]);
+      onHoverPin(null);
+      onDraggingChange(false);
+    };
+    window.addEventListener('pointerup', onUp);
+    return () => window.removeEventListener('pointerup', onUp);
+  }, [isDragging, onDraggingChange, onHoverPin]);
 
   return (
     <group>
@@ -137,6 +179,19 @@ export function WorkbenchScene({
       </mesh>
       <gridHelper args={[0.6, 30, '#1e4e42', '#153b32']} position={[0, 0, 0]} />
 
+      {/* Invisible drag capture overlay so holes/meshes never swallow pointermove while dragging */}
+      {isDragging && (
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.03, 0]}
+          onPointerMove={handlePlanePointerMove}
+          onPointerUp={stopDrag}
+        >
+          <planeGeometry args={[1.2, 1.0]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+
       {/* Placed 3D components */}
       {components.map((comp) => (
         <PartMesh3D
@@ -145,6 +200,7 @@ export function WorkbenchScene({
           telemetry={telemetry}
           selected={selectedComponentId === comp.id}
           wiringActive={Boolean(pendingWireStart)}
+          draggingActive={isDragging}
           onSelect={(id) => {
             onSelectWire(null);
             onSelectComponent(id);
@@ -157,6 +213,14 @@ export function WorkbenchScene({
           onButtonPress={onButtonPress}
           onHoverPin={onHoverPin}
         />
+      ))}
+
+      {/* Target breadboard hole highlights while snapping */}
+      {snapHoleMarkers.map((pos, idx) => (
+        <mesh key={idx} position={[pos[0], pos[1] + 0.001, pos[2]]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.0014, 0.0024, 16]} />
+          <meshBasicMaterial color="#22c55e" />
+        </mesh>
       ))}
 
       {/* 3D Bézier Jumper Wires */}

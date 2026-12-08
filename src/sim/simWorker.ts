@@ -1,5 +1,5 @@
 import { PlacedComponent, WireConnection } from '../catalog/components';
-import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit } from './circuitSolver';
+import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
 import { computeHBridgeDrive, MotorCommand } from './hbridge';
 import { AvrUnoRunner } from './mcu/avrRunner';
 import { Esp32WasmRunner } from './mcu/esp32Runner';
@@ -24,6 +24,10 @@ export interface SimTickSnapshot {
   buzzerFreqs: Record<string, number>;
   mcuOutputs: Record<string, Record<string, McuPinDrive>>;
   motors: MotorCommand;
+  robotBindings: SolvedCircuit['robotBindings'];
+  hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
+  irBindings: SolvedCircuit['irBindings'];
+  servoBindings: SolvedCircuit['servoBindings'];
   serialLines: string[];
   diagnostics: string[];
 }
@@ -111,6 +115,10 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
     buzzerFreqs: solved.buzzerFreqs,
     mcuOutputs: { ...mcuOutputs },
     motors,
+    robotBindings: solved.robotBindings,
+    hcsr04Bindings: solved.hcsr04Bindings,
+    irBindings: solved.irBindings,
+    servoBindings: solved.servoBindings,
     serialLines,
     diagnostics,
   };

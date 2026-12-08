@@ -1,5 +1,5 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
-import type { CircuitFault, LedVisualState, McuPinDrive } from './circuitSolver';
+import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
 import type { SimTickSnapshot, SimWorkerInMessage, SimWorkerOutMessage } from './simWorker';
 
@@ -13,6 +13,10 @@ export interface SimTelemetry {
   servoAngles: Record<string, number>;
   buzzerFreqs: Record<string, number>;
   mcuOutputs: Record<string, Record<string, McuPinDrive>>;
+  robotBindings: SolvedCircuit['robotBindings'];
+  hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
+  irBindings: SolvedCircuit['irBindings'];
+  servoBindings: SolvedCircuit['servoBindings'];
   distanceM: number | null;
   serialLogs: string[];
   error: string | null;
@@ -26,6 +30,10 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   buzzerFreqs: {},
   mcuOutputs: {},
   motors: { left: 0, right: 0 },
+  robotBindings: {},
+  hcsr04Bindings: [],
+  irBindings: [],
+  servoBindings: [],
   serialLines: [],
   diagnostics: [],
 };
@@ -174,6 +182,10 @@ export class SimBridge {
       servoAngles: this.latestSnapshot.servoAngles,
       buzzerFreqs: this.latestSnapshot.buzzerFreqs,
       mcuOutputs: this.latestSnapshot.mcuOutputs,
+      robotBindings: this.latestSnapshot.robotBindings,
+      hcsr04Bindings: this.latestSnapshot.hcsr04Bindings,
+      irBindings: this.latestSnapshot.irBindings,
+      servoBindings: this.latestSnapshot.servoBindings,
       distanceM: this.latestDistanceM,
       serialLogs: this.serialLogs,
       error: this.error,
