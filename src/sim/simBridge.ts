@@ -1,6 +1,7 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
+import { buildMqttPublishPacket, type IotEvent } from './iot/mqttBridge';
 import type { ImuMotionSample, SimTickSnapshot, SimWorkerInMessage, SimWorkerOutMessage } from './simWorker';
 
 export interface SimTelemetry {
@@ -24,6 +25,9 @@ export interface SimTelemetry {
   oledBuffers: Record<string, Uint8Array>;
   neopixelColors: Record<string, string[]>;
   pwmHistory: Record<string, number[]>;
+  iotLogs: IotEvent[];
+  mqttWsUrl: string;
+  mqttWsConnected: boolean;
   distanceM: number | null;
   serialLogs: string[];
   error: string | null;
@@ -47,6 +51,7 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   l298nMotors: {},
   oledBuffers: {},
   neopixelColors: {},
+  iotEvents: [],
   serialLines: [],
   diagnostics: [],
 };
@@ -67,8 +72,12 @@ export class SimBridge {
   public latestDistanceM: number | null = null;
   public serialLogs: string[] = [];
   public pwmHistory: Record<string, number[]> = {};
+  public iotLogs: IotEvent[] = [];
+  public mqttWsUrl = '';
+  public mqttWsConnected = false;
   public error: string | null = null;
 
+  private mqttWs: WebSocket | null = null;
   private onUiUpdate?: (telemetry: SimTelemetry) => void;
   private lastUiNotify = 0;
 
@@ -101,7 +110,18 @@ export class SimBridge {
         if (lines.length > 0) {
           this.serialLogs = [...this.serialLogs, ...lines].slice(-120);
         }
-        this.notifyUi(lines.length > 0);
+        const iot = msg.snapshot.iotEvents ?? [];
+        if (iot.length > 0) {
+          this.iotLogs = [...this.iotLogs, ...iot].slice(-80);
+          if (this.mqttWs?.readyState === WebSocket.OPEN) {
+            for (const ev of iot) {
+              if (ev.protocol === 'mqtt' && ev.direction === 'tx') {
+                this.mqttWs.send(buildMqttPublishPacket(ev.topicOrUrl, ev.payload));
+              }
+            }
+          }
+        }
+        this.notifyUi(lines.length > 0 || iot.length > 0);
       } else if (msg.type === 'ready') {
         this.latestSnapshot = msg.snapshot;
         this.error = null;
@@ -169,6 +189,46 @@ export class SimBridge {
     this.notifyUi(true);
   }
 
+  publishMqtt(topic: string, payload: string) {
+    this.ensureWorker().postMessage({ type: 'mqttPublish', topic, payload } satisfies SimWorkerInMessage);
+    if (this.mqttWs?.readyState === WebSocket.OPEN) {
+      this.mqttWs.send(buildMqttPublishPacket(topic, payload));
+    }
+  }
+
+  connectMqttWs(url: string) {
+    this.mqttWs?.close();
+    this.mqttWs = null;
+    this.mqttWsUrl = url;
+    this.mqttWsConnected = false;
+    if (!url) {
+      this.notifyUi(true);
+      return;
+    }
+    try {
+      const ws = new WebSocket(url, 'mqtt');
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        this.mqttWsConnected = true;
+        // MQTT CONNECT packet over WebSocket
+        ws.send(new Uint8Array([0x10, 12, 0, 4, 77, 81, 84, 84, 4, 2, 0, 60, 0, 0]));
+        this.notifyUi(true);
+      };
+      ws.onclose = () => {
+        this.mqttWsConnected = false;
+        this.notifyUi(true);
+      };
+      ws.onerror = () => {
+        this.mqttWsConnected = false;
+        this.notifyUi(true);
+      };
+      this.mqttWs = ws;
+    } catch {
+      this.mqttWsConnected = false;
+      this.notifyUi(true);
+    }
+  }
+
   stepFrame(
     dtSeconds: number,
     distancesBySensorId: Record<string, number | null>,
@@ -220,6 +280,9 @@ export class SimBridge {
       oledBuffers: this.latestSnapshot.oledBuffers,
       neopixelColors: this.latestSnapshot.neopixelColors,
       pwmHistory: { ...this.pwmHistory },
+      iotLogs: this.iotLogs,
+      mqttWsUrl: this.mqttWsUrl,
+      mqttWsConnected: this.mqttWsConnected,
       distanceM: this.latestDistanceM,
       serialLogs: this.serialLogs,
       error: this.error,
@@ -227,6 +290,8 @@ export class SimBridge {
   }
 
   dispose() {
+    this.mqttWs?.close();
+    this.mqttWs = null;
     this.worker?.terminate();
     this.worker = null;
     this.workerBusy = false;

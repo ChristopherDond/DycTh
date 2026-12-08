@@ -1,11 +1,17 @@
-import { type ChangeEvent, useMemo } from 'react';
+import { type ChangeEvent, lazy, Suspense, useMemo } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
 import type { SimTelemetry } from '../sim/simBridge';
 import { CodeEditorPanel } from './CodeEditorPanel';
-import { LabInstrumentsPanel } from './LabInstrumentsPanel';
+
+const LabInstrumentsPanel = lazy(() =>
+  import('./LabInstrumentsPanel').then((m) => ({ default: m.LabInstrumentsPanel })),
+);
+const IotTelemetryPanel = lazy(() =>
+  import('./IotTelemetryPanel').then((m) => ({ default: m.IotTelemetryPanel })),
+);
 
 interface ControlPanelProps {
   telemetry: SimTelemetry;
@@ -20,6 +26,8 @@ interface ControlPanelProps {
   onProbeAChange: (node: string) => void;
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
+  onPublishMqtt: (topic: string, payload: string) => void;
+  onConnectMqttWs: (url: string) => void;
   onToggleMute: () => void;
   onToggleRun: () => void;
   onReset: () => void;
@@ -50,6 +58,8 @@ export function ControlPanel({
   onProbeAChange,
   onProbeBChange,
   onRequestProbeCapture,
+  onPublishMqtt,
+  onConnectMqttWs,
   onToggleMute,
   onToggleRun,
   onReset,
@@ -154,13 +164,14 @@ export function ControlPanel({
               ))}
             </select>
             <CodeEditorPanel
+              board="arduino_uno"
               code={mcu.props?.code ?? ''}
               onChange={(code) =>
                 onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
               }
-              onCompiledHex={(hex) =>
+              onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
-                  props: { ...mcu.props, hexOrBin: hex, binaryFormat: 'hex', firmwarePresetId: undefined },
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
                 })
               }
             />
@@ -202,20 +213,18 @@ export function ControlPanel({
                 </option>
               ))}
             </select>
-            <pre
-              style={{
-                margin: 0,
-                padding: 8,
-                borderRadius: 6,
-                background: '#020617',
-                border: '1px solid #1e293b',
-                fontSize: 10.5,
-                color: '#94a3b8',
-                overflowX: 'auto',
-              }}
-            >
-              {mcu.props?.code ?? '// Carregue um .uf2 / .bin / .hex RP2040'}
-            </pre>
+            <CodeEditorPanel
+              board="rpi_pico"
+              code={mcu.props?.code ?? ''}
+              onChange={(code) =>
+                onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
+              }
+              onCompiledBinary={(binary, format) =>
+                onUpdateComponent(mcu.id, {
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                })
+              }
+            />
           </>
         )}
 
@@ -254,20 +263,18 @@ export function ControlPanel({
                 </option>
               ))}
             </select>
-            <pre
-              style={{
-                margin: 0,
-                padding: 8,
-                borderRadius: 6,
-                background: '#020617',
-                border: '1px solid #1e293b',
-                fontSize: 10.5,
-                color: '#94a3b8',
-                overflowX: 'auto',
-              }}
-            >
-              {mcu.props?.code ?? '// Carregue um .wasm compilado via @hdevlop/esp32-wasm'}
-            </pre>
+            <CodeEditorPanel
+              board="esp32_devkit"
+              code={mcu.props?.code ?? ''}
+              onChange={(code) =>
+                onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
+              }
+              onCompiledBinary={(binary, format) =>
+                onUpdateComponent(mcu.id, {
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                })
+              }
+            />
           </>
         )}
 
@@ -769,18 +776,29 @@ export function ControlPanel({
       {/* MCU Firmware Section */}
       {activeMcu && renderMcuSection(activeMcu)}
 
-      {/* Lab Instruments */}
-      <LabInstrumentsPanel
-        components={components}
-        wires={wires}
-        telemetry={telemetry}
-        probeCaptureSlot={probeCaptureSlot}
-        probeA={probeA}
-        probeB={probeB}
-        onProbeAChange={onProbeAChange}
-        onProbeBChange={onProbeBChange}
-        onRequestProbeCapture={onRequestProbeCapture}
-      />
+      {/* Lab Instruments & IoT Telemetry */}
+      <Suspense fallback={null}>
+        <LabInstrumentsPanel
+          components={components}
+          wires={wires}
+          telemetry={telemetry}
+          probeCaptureSlot={probeCaptureSlot}
+          probeA={probeA}
+          probeB={probeB}
+          onProbeAChange={onProbeAChange}
+          onProbeBChange={onProbeBChange}
+          onRequestProbeCapture={onRequestProbeCapture}
+        />
+        {components.some((c) => c.type === 'esp32_devkit') && (
+          <IotTelemetryPanel
+            iotLogs={telemetry.iotLogs}
+            wsUrl={telemetry.mqttWsUrl}
+            wsConnected={telemetry.mqttWsConnected}
+            onConnectWs={onConnectMqttWs}
+            onPublishMqtt={onPublishMqtt}
+          />
+        )}
+      </Suspense>
 
       {/* Serial Monitor */}
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 110 }}>

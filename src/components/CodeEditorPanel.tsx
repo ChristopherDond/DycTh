@@ -1,12 +1,25 @@
 import { useState } from 'react';
+import type { McuBoardType } from '../sim/mcu/types';
 
 interface CodeEditorPanelProps {
+  board?: McuBoardType;
   code: string;
   onChange: (code: string) => void;
-  onCompiledHex: (hex: string) => void;
+  onCompiledBinary: (binary: string, format: 'hex' | 'uf2' | 'bin' | 'wasm') => void;
 }
 
-export function CodeEditorPanel({ code, onChange, onCompiledHex }: CodeEditorPanelProps) {
+const BOARD_LABELS: Record<McuBoardType, string> = {
+  arduino_uno: 'Código Arduino Uno (.ino → .hex)',
+  rpi_pico: 'Código Raspberry Pi Pico (.ino → .uf2)',
+  esp32_devkit: 'Código ESP32 (.ino → .wasm)',
+};
+
+export function CodeEditorPanel({
+  board = 'arduino_uno',
+  code,
+  onChange,
+  onCompiledBinary,
+}: CodeEditorPanelProps) {
   const [compiling, setCompiling] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -18,16 +31,29 @@ export function CodeEditorPanel({ code, onChange, onCompiledHex }: CodeEditorPan
       const res = await fetch('/api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, board }),
       });
-      const data = (await res.json()) as { hex?: string; error?: string };
-      if (!res.ok || !data.hex) {
+      const data = (await res.json()) as {
+        binary?: string;
+        hex?: string;
+        format?: 'hex' | 'uf2' | 'bin' | 'wasm';
+        cached?: boolean;
+        error?: string;
+      };
+      const payload = data.binary ?? data.hex;
+      const fmt = data.format ?? 'hex';
+      if (!res.ok || !payload) {
         setStatus({ ok: false, text: data.error ?? `Erro HTTP ${res.status}` });
         return;
       }
       const ms = Math.round(performance.now() - t0);
-      onCompiledHex(data.hex);
-      setStatus({ ok: true, text: `Compilado e carregado em ${ms} ms` });
+      onCompiledBinary(payload, fmt);
+      setStatus({
+        ok: true,
+        text: data.cached
+          ? `Carregado do cache SHA-256 em ${ms} ms`
+          : `Compilado (${fmt.toUpperCase()}) em ${ms} ms`,
+      });
     } catch (err) {
       setStatus({
         ok: false,
@@ -40,8 +66,8 @@ export function CodeEditorPanel({ code, onChange, onCompiledHex }: CodeEditorPan
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: '#94a3b8' }}>Código Arduino (.ino)</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <span style={{ fontSize: 11, color: '#94a3b8' }}>{BOARD_LABELS[board]}</span>
         <button
           onClick={handleCompile}
           disabled={compiling}
@@ -63,7 +89,7 @@ export function CodeEditorPanel({ code, onChange, onCompiledHex }: CodeEditorPan
         value={code}
         onChange={(e) => onChange(e.target.value)}
         spellCheck={false}
-        rows={9}
+        rows={8}
         style={{
           width: '100%',
           boxSizing: 'border-box',

@@ -1,0 +1,50 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { compileSketchWithCache } from '../compilerMiddleware';
+
+describe('compileSketchWithCache (multi-board + SHA-256 cache)', () => {
+  it('compiles uno, rpi_pico, and esp32_devkit and serves subsequent builds from SHA-256 cache', async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), 'dycth-test-cache-'));
+    try {
+      const unoRunner = vi.fn(async () => ({ binary: ':00000001FF', format: 'hex' as const, stdout: 'avr ok' }));
+      const picoRunner = vi.fn(async () => ({ binary: 'VUYy', format: 'uf2' as const, stdout: 'pico ok' }));
+      const espRunner = vi.fn(async () => ({ binary: 'AGFzbQE=', format: 'wasm' as const, stdout: 'esp ok' }));
+
+      const r1 = await compileSketchWithCache(
+        { code: 'void setup(){} void loop(){}', board: 'arduino_uno' },
+        { cacheDir, compilers: { arduino_uno: unoRunner, rpi_pico: picoRunner, esp32_devkit: espRunner } },
+      );
+      expect(r1.cached).toBe(false);
+      expect(r1.format).toBe('hex');
+      expect(r1.binary).toBe(':00000001FF');
+      expect(unoRunner).toHaveBeenCalledTimes(1);
+
+      // Identical source hits SHA-256 cache without invoking compiler again
+      const r2 = await compileSketchWithCache(
+        { code: 'void setup(){} void loop(){}', board: 'arduino_uno' },
+        { cacheDir, compilers: { arduino_uno: unoRunner, rpi_pico: picoRunner, esp32_devkit: espRunner } },
+      );
+      expect(r2.cached).toBe(true);
+      expect(r2.hash).toBe(r1.hash);
+      expect(unoRunner).toHaveBeenCalledTimes(1);
+
+      const rPico = await compileSketchWithCache(
+        { code: 'void setup(){} void loop(){}', board: 'rpi_pico' },
+        { cacheDir, compilers: { arduino_uno: unoRunner, rpi_pico: picoRunner, esp32_devkit: espRunner } },
+      );
+      expect(rPico.format).toBe('uf2');
+      expect(rPico.cached).toBe(false);
+
+      const rEsp = await compileSketchWithCache(
+        { code: 'void setup(){} void loop(){}', board: 'esp32_devkit' },
+        { cacheDir, compilers: { arduino_uno: unoRunner, rpi_pico: picoRunner, esp32_devkit: espRunner } },
+      );
+      expect(rEsp.format).toBe('wasm');
+      expect(rEsp.cached).toBe(false);
+    } finally {
+      await rm(cacheDir, { recursive: true, force: true });
+    }
+  });
+});
