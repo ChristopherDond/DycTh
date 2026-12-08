@@ -13,6 +13,8 @@ import {
 import { parseIntelHex } from '../hexLoader';
 import { FIRMWARE_PRESETS } from '../presets';
 import { AvrUnoRunner } from '../mcu/avrRunner';
+import { I2cControllerBridge } from '../i2c/i2cBus';
+import { Ssd1306Device } from '../i2c/ssd1306';
 import { distanceToEchoCycles } from '../ultrasonic';
 
 function runPresetSimulation(
@@ -171,5 +173,85 @@ describe('avr8js firmware presets integration', () => {
       [],
     );
     expect(obsRes.serialLines).toContain('FWD');
+  });
+
+  it('AvrUnoRunner communicates with Ssd1306Device over AVRTWI hardware registers', () => {
+    // Minimal ATmega328P I2C master program writing [0x00, 0xAF] (Display ON) + [0x40, 0xAA] to 0x3C
+    const ldi = (r: number, k: number) => 0xe000 | ((k & 0xf0) << 4) | ((r - 16) << 4) | (k & 0x0f);
+    const sts = (addr: number, r: number) => [0x9200 | (r << 4), addr];
+    const lds = (r: number, addr: number) => [0x9000 | (r << 4), addr];
+    const sbrs = (r: number, b: number) => 0xfe00 | (r << 4) | b;
+    const rjmp = (k: number) => 0xc000 | (k & 0x0fff);
+    const rcall = (k: number) => 0xd000 | (k & 0x0fff);
+    const ret = () => 0x9508;
+
+    const TWBR = 0xb8;
+    const TWDR = 0xbb;
+    const TWCR = 0xbc;
+
+    const w: number[] = [];
+    const emit = (...xs: (number | number[])[]) => xs.forEach((x) => (Array.isArray(x) ? w.push(...x) : w.push(x)));
+    // Stack init + TWBR=72
+    emit(ldi(16, 0xff), 0xbf0d, ldi(16, 0x08), 0xbf0e, ldi(16, 72), ...sts(TWBR, 16));
+    const mainJump = w.length;
+    emit(rjmp(0));
+
+    // waitTwint: poll TWCR bit 7
+    const waitAddr = w.length;
+    emit(...lds(18, TWCR), sbrs(18, 7), rjmp(-4), ret());
+    // sendByte(r17): TWDR=r17; TWCR=0x84; waitTwint; ret
+    const sendAddr = w.length;
+    emit(...sts(TWDR, 17), ldi(16, 0x84), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)), ret());
+
+    w[mainJump] = rjmp(w.length - mainJump - 1);
+    // START -> 0x78 (0x3C<<1) -> 0x00 -> 0xAF -> STOP -> START -> 0x78 -> 0x40 -> 0xAA -> STOP
+    emit(ldi(16, 0xa4), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)));
+    emit(ldi(17, 0x78), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(17, 0x00), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(17, 0xaf), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(16, 0x94), ...sts(TWCR, 16));
+
+    emit(ldi(16, 0xa4), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)));
+    emit(ldi(17, 0x78), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(17, 0x40), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(17, 0xaa), rcall(sendAddr - (w.length + 2)));
+    emit(ldi(16, 0x94), ...sts(TWCR, 16));
+    emit(rjmp(-1));
+
+    const bytes: number[] = [];
+    for (const word of w) bytes.push(word & 0xff, (word >> 8) & 0xff);
+    const lines: string[] = [];
+    for (let addr = 0; addr < bytes.length; addr += 16) {
+      const chunk = bytes.slice(addr, addr + 16);
+      let sum = chunk.length + ((addr >> 8) & 0xff) + (addr & 0xff);
+      const hexData = chunk.map((b) => ((sum += b), b.toString(16).padStart(2, '0').toUpperCase())).join('');
+      const csum = ((-sum) & 0xff).toString(16).padStart(2, '0').toUpperCase();
+      lines.push(`:${chunk.length.toString(16).padStart(2, '0').toUpperCase()}${addr.toString(16).padStart(4, '0').toUpperCase()}00${hexData}${csum}`);
+    }
+    lines.push(':00000001FF');
+
+    const runner = new AvrUnoRunner(lines.join('\n'));
+    const bus = new I2cControllerBridge();
+    const oled = new Ssd1306Device();
+    bus.registerDevice(oled);
+    runner.attachI2cBridge(bus);
+
+    runner.step(10_000, {}, [], []);
+    expect(oled.displayOn).toBe(true);
+    expect(oled.buffer[0]).toBe(0xaa);
+  });
+
+  it('uno-oled-i2c preset fills 1024-byte SSD1306 framebuffer via hardware AVRTWI', () => {
+    const preset = FIRMWARE_PRESETS.find((p) => p.id === 'uno-oled-i2c')!;
+    const runner = new AvrUnoRunner(preset.hex);
+    const bus = new I2cControllerBridge();
+    const oled = new Ssd1306Device();
+    bus.registerDevice(oled);
+    runner.attachI2cBridge(bus);
+
+    runner.step(50_000, {}, [], []);
+    expect(oled.displayOn).toBe(true);
+    expect(oled.buffer[0]).toBe(0xaa);
+    expect(oled.buffer[16]).toBe(0x55);
   });
 });

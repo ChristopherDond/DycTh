@@ -528,6 +528,71 @@ function buildInteractiveLabHex(): string {
   return wordsToIntelHex(w);
 }
 
+function buildOledI2cHex(): string {
+  const TWBR = 0xb8;
+  const TWDR = 0xbb;
+  const TWCR = 0xbc;
+  const w: number[] = [];
+  const emit = (...insts: (number | number[])[]) => {
+    for (const i of insts) {
+      if (Array.isArray(i)) w.push(...i);
+      else w.push(i);
+    }
+  };
+
+  // Init stack, PB5 (D13) output, TWI bitrate (100kHz @ 16MHz)
+  emit(ldi(16, 0xff), out(SPL, 16), ldi(16, 0x08), out(SPH, 16));
+  emit(ldi(16, 0x20), out(DDRB, 16), ldi(16, 72), ...sts(TWBR, 16));
+
+  const mainJumpIdx = w.length;
+  emit(rjmp(0));
+
+  const waitAddr = w.length;
+  emit(...lds(18, TWCR), sbrs(18, 7), rjmp(-4), ret());
+
+  const sendAddr = w.length;
+  emit(...sts(TWDR, 17), ldi(16, 0x84), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)), ret());
+
+  const delayMsAddr = w.length;
+  emit(ldi(20, 40));
+  const d1 = w.length;
+  emit(ldi(21, 200));
+  const d2 = w.length;
+  emit(dec(21), brne(d2 - (w.length + 1)), dec(20), brne(d1 - (w.length + 1)), ret());
+
+  w[mainJumpIdx] = rjmp(w.length - mainJumpIdx - 1);
+
+  // Init SSD1306: [0x00, 0x20, 0x00, 0x21, 0, 127, 0x22, 0, 7, 0xAF]
+  emit(ldi(16, 0xa4), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)));
+  emit(ldi(17, 0x78), rcall(sendAddr - (w.length + 2)));
+  for (const cmd of [0x00, 0x20, 0x00, 0x21, 0, 127, 0x22, 0, 7, 0xaf]) {
+    emit(ldi(17, cmd), rcall(sendAddr - (w.length + 2)));
+  }
+  emit(ldi(16, 0x94), ...sts(TWCR, 16));
+
+  // Loop: toggle D13 and stream alternating bar patterns into 1024 GDDRAM bytes
+  emit(ldi(22, 0xaa));
+  const loopAddr = w.length;
+  emit(ldi(16, 0xa4), ...sts(TWCR, 16), rcall(waitAddr - (w.length + 4)));
+  emit(ldi(17, 0x78), rcall(sendAddr - (w.length + 2)));
+  emit(ldi(17, 0x40), rcall(sendAddr - (w.length + 2)));
+  emit(ldi(23, 64)); // 64 blocks x 16 bytes = 1024 bytes
+  const blkLoop = w.length;
+  emit(ldi(24, 16));
+  const byteLoop = w.length;
+  emit(0x2f16); // mov r17, r22
+  emit(rcall(sendAddr - (w.length + 1)));
+  emit(dec(24), brne(byteLoop - (w.length + 1)));
+  emit(0x9560); // com r22 (toggle 0xAA <-> 0x55)
+  emit(dec(23), brne(blkLoop - (w.length + 1)));
+  emit(ldi(16, 0x94), ...sts(TWCR, 16));
+  emit(sbi(PINB, 5)); // toggle D13
+  emit(rcall(delayMsAddr - (w.length + 1)));
+  emit(rjmp(loopAddr - (w.length + 1)));
+
+  return wordsToIntelHex(w);
+}
+
 export const FIRMWARE_PRESETS: FirmwarePreset[] = [
   {
     id: 'uno-blink',
@@ -614,5 +679,20 @@ void loop() {
   delay(500);
 }`,
     hex: buildMotorTestHex(),
+  },
+  {
+    id: 'uno-oled-i2c',
+    name: 'Uno OLED SSD1306 (I2C A4/A5)',
+    description: 'Inicializa display OLED 0x3C via barramento TWI/I2C e desenha padrão gráfico ao vivo.',
+    inoSource: `#include <Wire.h>
+void setup() {
+  Wire.begin(); // SDA=A4, SCL=A5
+  oledInit0x3C();
+}
+void loop() {
+  oledStreamPattern();
+  digitalWrite(13, !digitalRead(13));
+}`,
+    hex: buildOledI2cHex(),
   },
 ];

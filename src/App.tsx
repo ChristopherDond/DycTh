@@ -37,6 +37,13 @@ const INITIAL_TELEMETRY: SimTelemetry = {
   hcsr04Bindings: [],
   irBindings: [],
   servoBindings: [],
+  i2cBindings: [],
+  neopixelBindings: [],
+  relayStates: {},
+  l298nMotors: {},
+  oledBuffers: {},
+  neopixelColors: {},
+  pwmHistory: {},
   distanceM: null,
   serialLogs: [],
   error: null,
@@ -64,6 +71,9 @@ export function App() {
   const [hoverPin, setHoverPin] = useState<string | null>(null);
   const [resetCounter, setResetCounter] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [probeCaptureSlot, setProbeCaptureSlot] = useState<'A' | 'B' | null>(null);
+  const [probeA, setProbeA] = useState('');
+  const [probeB, setProbeB] = useState('');
 
   const bridge = useMemo(() => new SimBridge(setTelemetry), []);
 
@@ -133,6 +143,10 @@ export function App() {
       props = { color: '#ef4444' };
     } else if (type === 'potentiometer') {
       props = { potValue: 0.5 };
+    } else if (type === 'ldr') {
+      props = { lightLevel: 0.7 };
+    } else if (type === 'mpu6050') {
+      props = { tiltX: 0, tiltZ: 0 };
     } else if (type === 'button') {
       props = { pressed: false };
     }
@@ -152,6 +166,13 @@ export function App() {
   };
 
   const handlePinClick = (componentId: string, pinId: string) => {
+    if (probeCaptureSlot) {
+      const node = `${componentId}:${pinId}`;
+      if (probeCaptureSlot === 'A') setProbeA(node);
+      else setProbeB(node);
+      setProbeCaptureSlot(null);
+      return;
+    }
     if (!pendingWireStart) {
       setPendingWireStart({ componentId, pinId });
       return;
@@ -504,6 +525,12 @@ export function App() {
           selectedComponentId={selectedComponentId}
           selectedWireId={selectedWireId}
           muted={muted}
+          probeCaptureSlot={probeCaptureSlot}
+          probeA={probeA}
+          probeB={probeB}
+          onProbeAChange={setProbeA}
+          onProbeBChange={setProbeB}
+          onRequestProbeCapture={setProbeCaptureSlot}
           onToggleMute={() => setMuted((m) => !m)}
           onToggleRun={() => bridge.setRunning(!telemetry.running)}
           onReset={() => {

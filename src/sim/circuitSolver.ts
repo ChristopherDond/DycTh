@@ -69,6 +69,40 @@ export interface SolvedCircuit {
     sigPin: string;
     powered: boolean;
   }>;
+  /** Dynamic bindings for I2C devices (OLED SSD1306, MPU6050) */
+  i2cBindings: Array<{
+    deviceId: string;
+    deviceType: 'oled_ssd1306' | 'mpu6050';
+    mcuId: string;
+    address: number;
+    powered: boolean;
+  }>;
+  /** Dynamic bindings for NeoPixel WS2812 strips/rings */
+  neopixelBindings: Array<{
+    stripId: string;
+    mcuId: string;
+    dinPin: string;
+    powered: boolean;
+  }>;
+  /** Active relay coil states (true = energized COM->NO, false = COM->NC) */
+  relayStates: Record<string, boolean>;
+  /** Standalone L298N H-bridge bindings */
+  l298nBindings: Array<{
+    moduleId: string;
+    mcuId?: string;
+    supplyVoltage: number;
+    pins: Record<string, string>;
+  }>;
+}
+
+export interface NodeMeasurement {
+  nodeA: string;
+  nodeB: string;
+  voltageA: number | null;
+  voltageB: number | null;
+  voltageDiff: number | null;
+  continuity: boolean;
+  resistanceOhm: number | null;
 }
 
 const keyOf = (compId: string, pinId: string) => `${compId}:${pinId}`;
@@ -116,21 +150,24 @@ class UnionFind {
   }
 }
 
-/**
- * Pure electrical netlist & safety solver.
- * Builds conductive nets from wires, breadboard busbars, and closed switches,
- * computes resistor-limited LED currents, detects shorts/overvoltage/overcurrent,
- * and resolves dynamic MCU pin bindings for sensors and actuators.
- */
-export function solveCircuit(
+interface NetDriver {
+  kind: '5v' | '3v3' | 'gnd' | 'gpio' | 'pot_wiper';
+  voltage: number;
+  componentId: string;
+  pinId: string;
+  high?: boolean;
+  maxCurrentMa?: number;
+}
+
+function buildCircuitGraph(
   components: PlacedComponent[],
   wires: WireConnection[],
-  mcuOutputs: Record<string, Record<string, McuPinDrive>> = {},
-): SolvedCircuit {
+  mcuOutputs: Record<string, Record<string, McuPinDrive>>,
+) {
   const uf = new UnionFind();
   const compMap = new Map<string, PlacedComponent>();
 
-  // 1. Register all pins and breadboard internal strips
+  // 1. Register pins, breadboard internal strips, and closed pushbuttons
   for (const comp of components) {
     compMap.set(comp.id, comp);
     const def = COMPONENT_CATALOG[comp.type];
@@ -142,13 +179,11 @@ export function solveCircuit(
         if (bus) uf.union(k, bus);
       }
     }
-    // Closed pushbutton bridges A <-> B
     if (comp.type === 'button' && comp.props?.pressed) {
       uf.union(keyOf(comp.id, 'A'), keyOf(comp.id, 'B'));
     }
   }
 
-  // 1b. Apply automatic contacts for components snapped onto breadboards
   for (const contact of findBreadboardPinContacts(components)) {
     uf.union(
       keyOf(contact.componentId, contact.pinId),
@@ -156,23 +191,49 @@ export function solveCircuit(
     );
   }
 
-  // 2. Apply user wires
   for (const w of wires) {
     if (compMap.has(w.fromComponentId) && compMap.has(w.toComponentId)) {
       uf.union(keyOf(w.fromComponentId, w.fromPinId), keyOf(w.toComponentId, w.toPinId));
     }
   }
 
-  // 3. Identify sources driving each net
-  interface NetDriver {
-    kind: '5v' | '3v3' | 'gnd' | 'gpio' | 'pot_wiper';
-    voltage: number;
-    componentId: string;
-    pinId: string;
-    high?: boolean;
-    maxCurrentMa?: number;
+  // 2. Resolve 5V relays before final net driver merge so switched COM<->NO/NC nets propagate
+  const relayStates: Record<string, boolean> = {};
+  const hasRelays = components.some((c) => c.type === 'relay_5v');
+  if (hasRelays) {
+    const preNetMaxV = new Map<string, number>();
+    const preNetHasGnd = new Set<string>();
+    for (const comp of components) {
+      const def = COMPONENT_CATALOG[comp.type];
+      for (const pin of def.pins) {
+        const net = uf.find(keyOf(comp.id, pin.id));
+        if (pin.role === 'power_5v') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 5));
+        else if (pin.role === 'power_3v3') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 3.3));
+        else if (pin.role === 'gnd') preNetHasGnd.add(net);
+        else if (def.isMcu) {
+          const drive = mcuOutputs[comp.id]?.[pin.id];
+          if (drive?.outputActive) {
+            if (drive.high) preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, drive.voltage));
+            else preNetHasGnd.add(net);
+          }
+        }
+      }
+    }
+    for (const comp of components) {
+      if (comp.type !== 'relay_5v') continue;
+      const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+      const gndNet = uf.find(keyOf(comp.id, 'GND'));
+      const inNet = uf.find(keyOf(comp.id, 'IN'));
+      const active =
+        (preNetMaxV.get(vccNet) ?? 0) >= 3.0 &&
+        preNetHasGnd.has(gndNet) &&
+        (preNetMaxV.get(inNet) ?? 0) >= 2.0;
+      relayStates[comp.id] = active;
+      uf.union(keyOf(comp.id, 'COM'), keyOf(comp.id, active ? 'NO' : 'NC'));
+    }
   }
 
+  // 3. Identify sources driving each net
   const netDrivers = new Map<string, NetDriver[]>();
   const addDriver = (net: string, driver: NetDriver) => {
     const arr = netDrivers.get(net) ?? [];
@@ -206,34 +267,31 @@ export function solveCircuit(
     }
   }
 
-  // Resolve potentiometer wiper voltage once supply nets are known
   const netVoltagePreliminary = (net: string): number | undefined => {
     const drivers = netDrivers.get(net);
-    if (!drivers || drivers.length === 0) return undefined;
-    // Prefer rail/GPIO voltage
-    return drivers[0].voltage;
+    return drivers && drivers.length > 0 ? drivers[0].voltage : undefined;
   };
 
+  // Resolve potentiometer wiper & LDR AO analog dividers once supply nets are known
   for (const comp of components) {
-    if (comp.type !== 'potentiometer') continue;
-    const vccNet = uf.find(keyOf(comp.id, 'VCC'));
-    const gndNet = uf.find(keyOf(comp.id, 'GND'));
-    const wiperNet = uf.find(keyOf(comp.id, 'WIPER'));
-    const vHigh = netVoltagePreliminary(vccNet);
-    const vLow = netVoltagePreliminary(gndNet);
+    if (comp.type !== 'potentiometer' && comp.type !== 'ldr') continue;
+    const outPin = comp.type === 'potentiometer' ? 'WIPER' : 'AO';
+    const alpha = comp.type === 'potentiometer'
+      ? Math.max(0, Math.min(1, comp.props?.potValue ?? 0.5))
+      : Math.max(0, Math.min(1, comp.props?.lightLevel ?? 0.5));
+    const vHigh = netVoltagePreliminary(uf.find(keyOf(comp.id, 'VCC')));
+    const vLow = netVoltagePreliminary(uf.find(keyOf(comp.id, 'GND')));
     if (vHigh !== undefined && vLow !== undefined) {
-      const alpha = Math.max(0, Math.min(1, comp.props?.potValue ?? 0.5));
-      const vWiper = vLow + (vHigh - vLow) * alpha;
-      addDriver(wiperNet, {
+      addDriver(uf.find(keyOf(comp.id, outPin)), {
         kind: 'pot_wiper',
-        voltage: vWiper,
+        voltage: vLow + (vHigh - vLow) * alpha,
         componentId: comp.id,
-        pinId: 'WIPER',
+        pinId: outPin,
       });
     }
   }
 
-  // 4. Detect direct short circuits & overvoltage on each net
+  // 4. Detect direct short circuits & net voltages
   const faults: CircuitFault[] = [];
   const netVoltages = new Map<string, number>();
 
@@ -267,31 +325,10 @@ export function solveCircuit(
       continue;
     }
 
-    const maxV = drivers.reduce((m, d) => Math.max(m, d.voltage), 0);
-    netVoltages.set(net, maxV);
+    netVoltages.set(net, drivers.reduce((m, d) => Math.max(m, d.voltage), 0));
   }
 
-  // Check MCU pin overvoltage
-  for (const comp of components) {
-    const def = COMPONENT_CATALOG[comp.type];
-    if (!def.isMcu) continue;
-    for (const pin of def.pins) {
-      if (!pin.maxVoltage) continue;
-      const net = uf.find(keyOf(comp.id, pin.id));
-      const v = netVoltages.get(net);
-      if (v !== undefined && v > pin.maxVoltage) {
-        faults.push({
-          id: `ov-${comp.id}-${pin.id}`,
-          severity: 'error',
-          kind: 'overvoltage',
-          componentId: comp.id,
-          message: `Sobretensão no pino ${comp.label}:${pin.id} (${v.toFixed(1)}V > máx ${pin.maxVoltage}V)!`,
-        });
-      }
-    }
-  }
-
-  // 5. Build resistor graph between nets to solve series resistance for LEDs
+  // 5. Build resistor graph between nets
   const resistorAdj = new Map<string, Array<{ toNet: string; ohm: number }>>();
   for (const comp of components) {
     if (comp.type !== 'resistor') continue;
@@ -302,13 +339,11 @@ export function solveCircuit(
     resistorAdj.set(n2, [...(resistorAdj.get(n2) ?? []), { toNet: n1, ohm }]);
   }
 
-  // Propagate known voltages across resistor chains when a node isn't directly driven (e.g. Anode <- R <- 5V)
   const effectiveSource = (targetNet: string): { voltage: number; seriesOhm: number; driver?: NetDriver } | null => {
     if (netVoltages.has(targetNet)) {
       const drivers = netDrivers.get(targetNet) ?? [];
       return { voltage: netVoltages.get(targetNet)!, seriesOhm: 0, driver: drivers[0] };
     }
-    // Dijkstra / shortest-resistance path to a driven net
     const dist = new Map<string, number>([[targetNet, 0]]);
     const queue: Array<{ net: string; ohm: number }> = [{ net: targetNet, ohm: 0 }];
 
@@ -329,6 +364,90 @@ export function solveCircuit(
     }
     return null;
   };
+
+  return { uf, compMap, netDrivers, netVoltages, resistorAdj, effectiveSource, faults, relayStates };
+}
+
+/**
+ * Virtual multimeter probe helper: computes voltage difference, continuity, and resistance between two component pins.
+ */
+export function measureCircuitNodes(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+  mcuOutputs: Record<string, Record<string, McuPinDrive>>,
+  nodeA: string,
+  nodeB: string,
+): NodeMeasurement {
+  const { uf, resistorAdj, effectiveSource } = buildCircuitGraph(components, wires, mcuOutputs);
+  const netA = uf.find(nodeA);
+  const netB = uf.find(nodeB);
+  const continuity = netA === netB;
+  const voltageA = effectiveSource(netA)?.voltage ?? null;
+  const voltageB = effectiveSource(netB)?.voltage ?? null;
+  const voltageDiff = voltageA !== null && voltageB !== null ? voltageA - voltageB : null;
+
+  let resistanceOhm: number | null = continuity ? 0 : null;
+  if (!continuity) {
+    const dist = new Map<string, number>([[netA, 0]]);
+    const queue: Array<{ net: string; ohm: number }> = [{ net: netA, ohm: 0 }];
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.ohm - b.ohm);
+      const cur = queue.shift()!;
+      if (cur.net === netB) {
+        resistanceOhm = cur.ohm;
+        break;
+      }
+      for (const edge of resistorAdj.get(cur.net) ?? []) {
+        const nextOhm = cur.ohm + edge.ohm;
+        if (nextOhm < (dist.get(edge.toNet) ?? Infinity)) {
+          dist.set(edge.toNet, nextOhm);
+          queue.push({ net: edge.toNet, ohm: nextOhm });
+        }
+      }
+    }
+  }
+
+  return { nodeA, nodeB, voltageA, voltageB, voltageDiff, continuity, resistanceOhm };
+}
+
+/**
+ * Pure electrical netlist & safety solver.
+ * Builds conductive nets from wires, breadboard busbars, relays, and closed switches,
+ * computes resistor-limited LED currents, detects shorts/overvoltage/overcurrent,
+ * and resolves dynamic MCU pin bindings for sensors and actuators.
+ */
+export function solveCircuit(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+  mcuOutputs: Record<string, Record<string, McuPinDrive>> = {},
+): SolvedCircuit {
+  const {
+    uf,
+    netVoltages,
+    effectiveSource,
+    faults,
+    relayStates,
+  } = buildCircuitGraph(components, wires, mcuOutputs);
+
+  // Check MCU pin overvoltage
+  for (const comp of components) {
+    const def = COMPONENT_CATALOG[comp.type];
+    if (!def.isMcu) continue;
+    for (const pin of def.pins) {
+      if (!pin.maxVoltage) continue;
+      const net = uf.find(keyOf(comp.id, pin.id));
+      const v = netVoltages.get(net);
+      if (v !== undefined && v > pin.maxVoltage) {
+        faults.push({
+          id: `ov-${comp.id}-${pin.id}`,
+          severity: 'error',
+          kind: 'overvoltage',
+          componentId: comp.id,
+          message: `Sobretensão no pino ${comp.label}:${pin.id} (${v.toFixed(1)}V > máx ${pin.maxVoltage}V)!`,
+        });
+      }
+    }
+  }
 
   // 6. Solve LED states (brightness + overcurrent burnout)
   const ledStates: Record<string, LedVisualState> = {};
@@ -490,29 +609,48 @@ export function solveCircuit(
     mcuInputs[comp.id] = inputs;
   }
 
-  // 10. Resolve dynamic Robot Chassis, HC-SR04, and IR bindings
+  // 10. Resolve dynamic Robot Chassis, L298N, HC-SR04, IR, I2C, and NeoPixel bindings
+  const resolveHBridge = (comp: PlacedComponent) => {
+    const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+    const gndNet = uf.find(keyOf(comp.id, 'GND'));
+    if (!isPoweredPair(vccNet, gndNet)) return null;
+    const pinIds = ['IN1', 'IN2', 'ENA', 'IN3', 'IN4', 'ENB'] as const;
+    const resolvedPins: Record<string, string> = {};
+    let mcuId: string | undefined;
+    for (const pid of pinIds) {
+      const hit = findConnectedMcuPin(uf.find(keyOf(comp.id, pid)));
+      if (hit) {
+        mcuId = mcuId ?? hit.mcuId;
+        if (hit.mcuId === mcuId) {
+          resolvedPins[pid.toLowerCase()] = hit.pinId;
+        }
+      }
+    }
+    return {
+      mcuId,
+      supplyVoltage: netVoltages.get(vccNet) ?? 0,
+      pins: resolvedPins,
+    };
+  };
+
   const robotBindings: SolvedCircuit['robotBindings'] = {};
   const chassis = components.find((c) => c.type === 'robot_chassis');
   if (chassis) {
-    const vccNet = uf.find(keyOf(chassis.id, 'VCC'));
-    const gndNet = uf.find(keyOf(chassis.id, 'GND'));
-    if (isPoweredPair(vccNet, gndNet)) {
-      const pinIds = ['IN1', 'IN2', 'ENA', 'IN3', 'IN4', 'ENB'] as const;
-      const resolvedPins: Record<string, string> = {};
-      let mcuId: string | undefined;
-      for (const pid of pinIds) {
-        const hit = findConnectedMcuPin(uf.find(keyOf(chassis.id, pid)));
-        if (hit) {
-          mcuId = mcuId ?? hit.mcuId;
-          if (hit.mcuId === mcuId) {
-            resolvedPins[pid.toLowerCase()] = hit.pinId;
-          }
-        }
-      }
+    const hb = resolveHBridge(chassis);
+    if (hb) {
       robotBindings.chassisId = chassis.id;
-      robotBindings.mcuId = mcuId;
-      robotBindings.supplyVoltage = netVoltages.get(vccNet) ?? 0;
-      robotBindings.pins = resolvedPins;
+      robotBindings.mcuId = hb.mcuId;
+      robotBindings.supplyVoltage = hb.supplyVoltage;
+      robotBindings.pins = hb.pins;
+    }
+  }
+
+  const l298nBindings: SolvedCircuit['l298nBindings'] = [];
+  for (const comp of components) {
+    if (comp.type !== 'l298n_module') continue;
+    const hb = resolveHBridge(comp);
+    if (hb) {
+      l298nBindings.push({ moduleId: comp.id, ...hb });
     }
   }
 
@@ -550,6 +688,40 @@ export function solveCircuit(
     }
   }
 
+  const i2cBindings: SolvedCircuit['i2cBindings'] = [];
+  for (const comp of components) {
+    if (comp.type !== 'oled_ssd1306' && comp.type !== 'mpu6050') continue;
+    const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+    const gndNet = uf.find(keyOf(comp.id, 'GND'));
+    const sdaHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'SDA')));
+    const sclHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'SCL')));
+    if (sdaHit && sclHit && sdaHit.mcuId === sclHit.mcuId && sdaHit.pinId !== sclHit.pinId) {
+      i2cBindings.push({
+        deviceId: comp.id,
+        deviceType: comp.type,
+        mcuId: sdaHit.mcuId,
+        address: comp.type === 'oled_ssd1306' ? 0x3c : 0x68,
+        powered: isPoweredPair(vccNet, gndNet),
+      });
+    }
+  }
+
+  const neopixelBindings: SolvedCircuit['neopixelBindings'] = [];
+  for (const comp of components) {
+    if (comp.type !== 'neopixel') continue;
+    const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+    const gndNet = uf.find(keyOf(comp.id, 'GND'));
+    const dinHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'DIN')));
+    if (dinHit) {
+      neopixelBindings.push({
+        stripId: comp.id,
+        mcuId: dinHit.mcuId,
+        dinPin: dinHit.pinId,
+        powered: isPoweredPair(vccNet, gndNet),
+      });
+    }
+  }
+
   const halted = faults.some((f) => f.kind === 'short_circuit' || f.kind === 'overvoltage');
 
   return {
@@ -564,5 +736,9 @@ export function solveCircuit(
     hcsr04Bindings,
     irBindings,
     servoBindings,
+    i2cBindings,
+    neopixelBindings,
+    relayStates,
+    l298nBindings,
   };
 }

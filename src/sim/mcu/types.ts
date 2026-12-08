@@ -1,4 +1,5 @@
 import type { McuPinDrive } from '../circuitSolver';
+import type { I2cControllerBridge } from '../i2c/i2cBus';
 
 export type McuBoardType = 'arduino_uno' | 'rpi_pico' | 'esp32_devkit';
 
@@ -19,18 +20,86 @@ export interface McuStepResult {
   pins: Record<string, McuPinDrive>;
   serialLines: string[];
   diagnostics: string[];
+  neopixelFrames?: Record<string, string[]>;
 }
 
 export interface McuRunner {
   readonly boardType: McuBoardType;
   readonly logicVoltage: number;
   reset(): void;
+  attachI2cBridge?(bridge: I2cControllerBridge): void;
   step(
     durationUs: number,
     externalInputs: Record<string, { voltage: number; high: boolean }>,
     hcsr04Sensors: Hcsr04SensorInput[],
     irSensors: IrSensorInput[],
   ): McuStepResult;
+}
+
+export function grbBytesToHex(bytes: Uint8Array): string[] {
+  const colors: string[] = [];
+  for (let i = 0; i + 2 < bytes.length; i += 3) {
+    const r = bytes[i + 1].toString(16).padStart(2, '0');
+    const g = bytes[i].toString(16).padStart(2, '0');
+    const b = bytes[i + 2].toString(16).padStart(2, '0');
+    colors.push(`#${r}${g}${b}`);
+  }
+  return colors;
+}
+
+/**
+ * Decodes 800 kHz WS2812 bitbang pulses into RGB hex frames.
+ */
+export class Ws2812Decoder {
+  private states = new Map<string, { riseUs: number; lastLowUs: number; high: boolean; bytes: number[]; curByte: number; bitCount: number }>();
+  private latestFrames: Record<string, string[]> = {};
+
+  sample(pinId: string, high: boolean, nowUs: number) {
+    let st = this.states.get(pinId);
+    if (!st) {
+      st = { riseUs: nowUs, lastLowUs: nowUs, high: false, bytes: [], curByte: 0, bitCount: 0 };
+      this.states.set(pinId, st);
+    }
+    if (high === st.high) return;
+    st.high = high;
+
+    if (high) {
+      if (nowUs - st.lastLowUs > 45 && st.bytes.length >= 3) {
+        this.latestFrames[pinId] = grbBytesToHex(new Uint8Array(st.bytes));
+        st.bytes = [];
+        st.curByte = 0;
+        st.bitCount = 0;
+      }
+      st.riseUs = nowUs;
+    } else {
+      const pulseUs = nowUs - st.riseUs;
+      st.lastLowUs = nowUs;
+      if (pulseUs >= 0.1 && pulseUs <= 1.5) {
+        const bit = pulseUs >= 0.55 ? 1 : 0;
+        st.curByte = (st.curByte << 1) | bit;
+        st.bitCount++;
+        if (st.bitCount === 8) {
+          st.bytes.push(st.curByte);
+          st.curByte = 0;
+          st.bitCount = 0;
+        }
+      }
+    }
+  }
+
+  flush(nowUs: number): Record<string, string[]> | undefined {
+    let any = false;
+    for (const [pinId, st] of this.states.entries()) {
+      if (!st.high && st.bytes.length >= 3 && nowUs - st.lastLowUs > 45) {
+        this.latestFrames[pinId] = grbBytesToHex(new Uint8Array(st.bytes));
+        st.bytes = [];
+        st.curByte = 0;
+        st.bitCount = 0;
+      }
+      if (this.latestFrames[pinId]?.length) any = true;
+    }
+    return any ? { ...this.latestFrames } : undefined;
+  }
 }
 
 /**

@@ -1,10 +1,22 @@
 import { PlacedComponent, WireConnection } from '../catalog/components';
 import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
 import { computeHBridgeDrive, MotorCommand } from './hbridge';
+import { I2cControllerBridge } from './i2c/i2cBus';
+import { Mpu6050Device } from './i2c/mpu6050';
+import { Ssd1306Device } from './i2c/ssd1306';
 import { AvrUnoRunner } from './mcu/avrRunner';
 import { Esp32WasmRunner } from './mcu/esp32Runner';
 import { Rp2040PicoRunner } from './mcu/rp2040Runner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
+
+export interface ImuMotionSample {
+  axG: number;
+  ayG: number;
+  azG: number;
+  gxDegS: number;
+  gyDegS: number;
+  gzDegS: number;
+}
 
 export type SimWorkerInMessage =
   | { type: 'syncCircuit'; components: PlacedComponent[]; wires: WireConnection[]; resetMcus?: boolean }
@@ -13,6 +25,7 @@ export type SimWorkerInMessage =
       durationUs: number;
       distancesBySensorId: Record<string, number | null>;
       irBlackBySensorId: Record<string, boolean>;
+      imuMotionBySensorId?: Record<string, ImuMotionSample>;
     }
   | { type: 'reset' };
 
@@ -28,6 +41,12 @@ export interface SimTickSnapshot {
   hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
   irBindings: SolvedCircuit['irBindings'];
   servoBindings: SolvedCircuit['servoBindings'];
+  i2cBindings: SolvedCircuit['i2cBindings'];
+  neopixelBindings: SolvedCircuit['neopixelBindings'];
+  relayStates: Record<string, boolean>;
+  l298nMotors: Record<string, MotorCommand>;
+  oledBuffers: Record<string, Uint8Array>;
+  neopixelColors: Record<string, string[]>;
   serialLines: string[];
   diagnostics: string[];
 }
@@ -41,6 +60,11 @@ let components: PlacedComponent[] = [];
 let wires: WireConnection[] = [];
 const runners = new Map<string, McuRunner>();
 const runnerKeys = new Map<string, string>();
+const i2cBridges = new Map<string, I2cControllerBridge>();
+const oledDevices = new Map<string, Ssd1306Device>();
+const mpuDevices = new Map<string, Mpu6050Device>();
+let oledFrames: Record<string, Uint8Array> = {};
+let neopixelColors: Record<string, string[]> = {};
 let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
 
 function createRunner(comp: PlacedComponent): McuRunner | null {
@@ -88,23 +112,83 @@ function syncRunners(forceReset = false) {
   }
 }
 
+function hbridgeMotorsFor(mcuId: string | undefined, pins: Record<string, string> | undefined): MotorCommand {
+  if (!mcuId || !pins) return { left: 0, right: 0 };
+  const mcuDrive = mcuOutputs[mcuId] ?? {};
+  const isHigh = (pin?: string) => (pin ? Boolean(mcuDrive[pin]?.high) : false);
+  const dutyOf = (pin?: string) => (pin ? (mcuDrive[pin]?.duty ?? 1) : 1);
+  return computeHBridgeDrive(
+    isHigh(pins.in1),
+    isHigh(pins.in2),
+    dutyOf(pins.ena),
+    isHigh(pins.in3),
+    isHigh(pins.in4),
+    dutyOf(pins.enb),
+  );
+}
+
+function syncI2cPeripherals(
+  solved: SolvedCircuit,
+  imuMotionBySensorId?: Record<string, ImuMotionSample>,
+) {
+  for (const [mcuId, runner] of runners.entries()) {
+    let bridge = i2cBridges.get(mcuId);
+    if (!bridge) {
+      bridge = new I2cControllerBridge();
+      i2cBridges.set(mcuId, bridge);
+    }
+    bridge.clearDevices();
+    runner.attachI2cBridge?.(bridge);
+
+    for (const b of solved.i2cBindings) {
+      if (b.mcuId !== mcuId || !b.powered) continue;
+      if (b.deviceType === 'oled_ssd1306') {
+        let dev = oledDevices.get(b.deviceId);
+        if (!dev) {
+          dev = new Ssd1306Device(b.address);
+          oledDevices.set(b.deviceId, dev);
+        }
+        bridge.registerDevice(dev);
+      } else if (b.deviceType === 'mpu6050') {
+        let dev = mpuDevices.get(b.deviceId);
+        if (!dev) {
+          dev = new Mpu6050Device(b.address);
+          mpuDevices.set(b.deviceId, dev);
+        }
+        const liveImu = imuMotionBySensorId?.[b.deviceId];
+        if (liveImu) {
+          dev.setMotion(liveImu.axG, liveImu.ayG, liveImu.azG, liveImu.gxDegS, liveImu.gyDegS, liveImu.gzDegS);
+        } else {
+          const comp = components.find((c) => c.id === b.deviceId);
+          const rx = ((comp?.props?.tiltX ?? 0) * Math.PI) / 180;
+          const rz = ((comp?.props?.tiltZ ?? 0) * Math.PI) / 180;
+          dev.setMotion(Math.sin(rz), Math.sin(rx), Math.cos(rx) * Math.cos(rz), 0, 0, 0);
+        }
+        bridge.registerDevice(dev);
+      }
+    }
+  }
+}
+
 function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
   const solved = solveCircuit(components, wires, mcuOutputs);
-  let motors: MotorCommand = { left: 0, right: 0 };
+  const motors = solved.halted
+    ? { left: 0, right: 0 }
+    : hbridgeMotorsFor(solved.robotBindings.mcuId, solved.robotBindings.pins);
 
-  if (!solved.halted && solved.robotBindings.mcuId && solved.robotBindings.pins) {
-    const mcuDrive = mcuOutputs[solved.robotBindings.mcuId] ?? {};
-    const p = solved.robotBindings.pins;
-    const isHigh = (pin?: string) => (pin ? Boolean(mcuDrive[pin]?.high) : false);
-    const dutyOf = (pin?: string) => (pin ? (mcuDrive[pin]?.duty ?? 1) : 1);
-    motors = computeHBridgeDrive(
-      isHigh(p.in1),
-      isHigh(p.in2),
-      dutyOf(p.ena),
-      isHigh(p.in3),
-      isHigh(p.in4),
-      dutyOf(p.enb),
-    );
+  const l298nMotors: Record<string, MotorCommand> = {};
+  if (!solved.halted) {
+    for (const b of solved.l298nBindings) {
+      l298nMotors[b.moduleId] = hbridgeMotorsFor(b.mcuId, b.pins);
+    }
+  }
+
+  for (const b of solved.i2cBindings) {
+    if (b.deviceType === 'oled_ssd1306' && b.powered) {
+      const dev = oledDevices.get(b.deviceId);
+      const frame = dev?.getFrameIfDirty();
+      if (frame) oledFrames[b.deviceId] = frame;
+    }
   }
 
   return {
@@ -119,6 +203,12 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
     hcsr04Bindings: solved.hcsr04Bindings,
     irBindings: solved.irBindings,
     servoBindings: solved.servoBindings,
+    i2cBindings: solved.i2cBindings,
+    neopixelBindings: solved.neopixelBindings,
+    relayStates: solved.relayStates,
+    l298nMotors,
+    oledBuffers: { ...oledFrames },
+    neopixelColors: { ...neopixelColors },
     serialLines,
     diagnostics,
   };
@@ -131,9 +221,19 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
       components = msg.components;
       wires = msg.wires;
       syncRunners(Boolean(msg.resetMcus));
+      if (msg.resetMcus) {
+        oledDevices.clear();
+        mpuDevices.clear();
+        oledFrames = {};
+        neopixelColors = {};
+      }
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
     } else if (msg.type === 'reset') {
       mcuOutputs = {};
+      oledDevices.clear();
+      mpuDevices.clear();
+      oledFrames = {};
+      neopixelColors = {};
       for (const r of runners.values()) r.reset();
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
     } else if (msg.type === 'tick') {
@@ -142,6 +242,7 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
       const diagnostics: string[] = [];
 
       if (!preSolved.halted) {
+        syncI2cPeripherals(preSolved, msg.imuMotionBySensorId);
         for (const [mcuId, runner] of runners.entries()) {
           const hcsr: Hcsr04SensorInput[] = preSolved.hcsr04Bindings
             .filter((b) => b.mcuId === mcuId && b.powered)
@@ -167,6 +268,13 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
             irs,
           );
           mcuOutputs[mcuId] = stepRes.pins;
+          if (stepRes.neopixelFrames) {
+            for (const nb of preSolved.neopixelBindings) {
+              if (nb.mcuId === mcuId && nb.powered && stepRes.neopixelFrames[nb.dinPin]) {
+                neopixelColors[nb.stripId] = stepRes.neopixelFrames[nb.dinPin];
+              }
+            }
+          }
           serialLines.push(...stepRes.serialLines);
           diagnostics.push(...stepRes.diagnostics);
         }

@@ -5,6 +5,7 @@ import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
 import type { SimTelemetry } from '../sim/simBridge';
 import { CodeEditorPanel } from './CodeEditorPanel';
+import { LabInstrumentsPanel } from './LabInstrumentsPanel';
 
 interface ControlPanelProps {
   telemetry: SimTelemetry;
@@ -13,6 +14,12 @@ interface ControlPanelProps {
   selectedComponentId: string | null;
   selectedWireId: string | null;
   muted: boolean;
+  probeCaptureSlot: 'A' | 'B' | null;
+  probeA: string;
+  probeB: string;
+  onProbeAChange: (node: string) => void;
+  onProbeBChange: (node: string) => void;
+  onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
   onToggleMute: () => void;
   onToggleRun: () => void;
   onReset: () => void;
@@ -37,6 +44,12 @@ export function ControlPanel({
   selectedComponentId,
   selectedWireId,
   muted,
+  probeCaptureSlot,
+  probeA,
+  probeB,
+  onProbeAChange,
+  onProbeBChange,
+  onRequestProbeCapture,
   onToggleMute,
   onToggleRun,
   onReset,
@@ -659,11 +672,115 @@ export function ControlPanel({
               </div>
             </div>
           )}
+
+          {selectedComp.type === 'ldr' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Luz Ambiente:</span>
+                <strong>{Math.round((selectedComp.props?.lightLevel ?? 0.5) * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={selectedComp.props?.lightLevel ?? 0.5}
+                onChange={(e) =>
+                  onUpdateComponent(selectedComp.id, {
+                    props: { ...selectedComp.props, lightLevel: Number(e.target.value) },
+                  })
+                }
+              />
+            </div>
+          )}
+
+          {selectedComp.type === 'mpu6050' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Inclinação X / Z:</span>
+                <strong>
+                  {Math.round(selectedComp.props?.tiltX ?? 0)}° / {Math.round(selectedComp.props?.tiltZ ?? 0)}°
+                </strong>
+              </div>
+              <input
+                type="range"
+                min={-60}
+                max={60}
+                step={2}
+                value={selectedComp.props?.tiltX ?? 0}
+                onChange={(e) =>
+                  onUpdateComponent(selectedComp.id, {
+                    props: { ...selectedComp.props, tiltX: Number(e.target.value) },
+                  })
+                }
+              />
+              <input
+                type="range"
+                min={-60}
+                max={60}
+                step={2}
+                value={selectedComp.props?.tiltZ ?? 0}
+                onChange={(e) =>
+                  onUpdateComponent(selectedComp.id, {
+                    props: { ...selectedComp.props, tiltZ: Number(e.target.value) },
+                  })
+                }
+              />
+            </div>
+          )}
+
+          {selectedComp.type === 'relay_5v' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#94a3b8' }}>Contato Relé:</span>
+              <strong style={{ color: telemetry.relayStates[selectedComp.id] ? '#4ade80' : '#94a3b8' }}>
+                {telemetry.relayStates[selectedComp.id] ? 'Fechado (COM ↔ NO)' : 'Repouso (COM ↔ NC)'}
+              </strong>
+            </div>
+          )}
+
+          {selectedComp.type === 'l298n_module' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#94a3b8' }}>Canais A / B:</span>
+              <strong style={{ color: '#38bdf8' }}>
+                {Math.round((telemetry.l298nMotors[selectedComp.id]?.left ?? 0) * 100)}% /{' '}
+                {Math.round((telemetry.l298nMotors[selectedComp.id]?.right ?? 0) * 100)}%
+              </strong>
+            </div>
+          )}
+
+          {selectedComp.type === 'oled_ssd1306' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#94a3b8' }}>Display I2C 0x3C:</span>
+              <strong style={{ color: telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered) ? '#4ade80' : '#94a3b8' }}>
+                {telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered) ? 'Ativo' : 'Aguardando I2C/VCC'}
+              </strong>
+            </div>
+          )}
+
+          {selectedComp.type === 'neopixel' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#94a3b8' }}>Anel WS2812:</span>
+              <strong style={{ color: '#c084fc' }}>8 LEDs Endereçáveis</strong>
+            </div>
+          )}
         </div>
       )}
 
       {/* MCU Firmware Section */}
       {activeMcu && renderMcuSection(activeMcu)}
+
+      {/* Lab Instruments */}
+      <LabInstrumentsPanel
+        components={components}
+        wires={wires}
+        telemetry={telemetry}
+        probeCaptureSlot={probeCaptureSlot}
+        probeA={probeA}
+        probeB={probeB}
+        onProbeAChange={onProbeAChange}
+        onProbeBChange={onProbeBChange}
+        onRequestProbeCapture={onRequestProbeCapture}
+      />
 
       {/* Serial Monitor */}
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 110 }}>
