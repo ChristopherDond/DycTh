@@ -15,6 +15,7 @@ import {
   STARTER_PROJECTS,
   WorkspaceViewMode,
 } from './projects/projectStore';
+import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
 import { SceneCanvas } from './scene/SceneCanvas';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
@@ -32,6 +33,10 @@ const INITIAL_TELEMETRY: SimTelemetry = {
   servoAngles: {},
   buzzerFreqs: {},
   mcuOutputs: {},
+  robotBindings: {},
+  hcsr04Bindings: [],
+  irBindings: [],
+  servoBindings: [],
   distanceM: null,
   serialLogs: [],
   error: null,
@@ -368,7 +373,28 @@ export function App() {
             onSelectComponent={setSelectedComponentId}
             onSelectWire={setSelectedWireId}
             onMoveComponent={(id, pos) =>
-              setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, position: pos } : c)))
+              setComponents((prev) => {
+                const moved = prev.find((c) => c.id === id);
+                if (!moved) return prev;
+                if (moved.type === 'breadboard') {
+                  const dx = pos[0] - moved.position[0];
+                  const dy = pos[1] - moved.position[1];
+                  const dz = pos[2] - moved.position[2];
+                  const mountedIds = new Set(
+                    findBreadboardPinContacts(prev)
+                      .filter((ct) => ct.breadboardId === id)
+                      .map((ct) => ct.componentId),
+                  );
+                  return prev.map((c) => {
+                    if (c.id === id) return { ...c, position: pos };
+                    if (mountedIds.has(c.id)) {
+                      return { ...c, position: [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz] };
+                    }
+                    return c;
+                  });
+                }
+                return prev.map((c) => (c.id === id ? { ...c, position: pos } : c));
+              })
             }
             onPinClick={handlePinClick}
             onButtonPress={(id, pressed) =>
@@ -487,7 +513,21 @@ export function App() {
           onTimeScale={(s) => bridge.setTimeScale(s)}
           onClearSerial={() => bridge.clearSerial()}
           onUpdateComponent={(id, patch) =>
-            setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+            setComponents((prev) => {
+              const target = prev.find((c) => c.id === id);
+              if (!target) return prev;
+              const nextComp = { ...target, ...patch };
+              if (
+                patch.rotationY !== undefined &&
+                COMPONENT_CATALOG[nextComp.type].breadboardFootprint &&
+                findBreadboardPinContacts(prev).some((ct) => ct.componentId === id)
+              ) {
+                const bbs = prev.filter((c) => c.type === 'breadboard');
+                const snap = snapComponentToBreadboards(nextComp, [nextComp.position[0], nextComp.position[2]], bbs);
+                if (snap.snapped) nextComp.position = snap.position;
+              }
+              return prev.map((c) => (c.id === id ? nextComp : c));
+            })
           }
           onDeleteComponent={(id) => {
             setComponents((prev) => prev.filter((c) => c.id !== id));

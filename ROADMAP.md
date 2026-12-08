@@ -11,17 +11,16 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
 - **Etapa E1 (Modelos 3D PBR & Iluminação de Estúdio):**
   - `src/scene/parts/` modularizado com `RoundedBox`, serigrafias PCB em `CanvasTexture` (`pcbTextures.ts`), `<Environment>` (`Lightformer`) + `<ContactShadows>`.
   - Suporte nativo a modelos `.glb` + Draco (`GltfPart.tsx`) com fallback automático para os meshes procedurais.
+- **Etapa E2 (Física Melhorada, Snap na Protoboard & Robô Dinâmico):**
+  - Snap automático na protoboard (`src/scene/breadboardSnap.ts` + `WorkbenchScene.tsx` + `circuitSolver.ts`) para `led`, `resistor` e `button` (horizontal e 90° cruzando o canal DIP) com contato elétrico automático sem fios extras.
+  - Robô dinâmico (`RobotChassis.tsx` + `simWorker.ts` + `simBridge.ts`): monta a placa MCU (`Uno`, `Pico` ou `ESP32`), sensores (`HC-SR04`, `IR`) e `Servo` ativos no circuito, incluindo torre de radar giratória (`Servo + HC-SR04`) com raycast sincronizado.
+  - Terrenos e física DC (`PhysicsWorld.tsx` + `hbridge.ts` + `SceneCanvas.tsx` + `ControlPanel.tsx`): ponte de rampas 3D de 10°, zonas de atrito distinto (`asfalto`, `grama`, `gelo`) e curva torque-velocidade dependente de tensão e carga (`payloadMassKg`).
 
 ---
 
 ## Próximas Etapas
 
-### Etapa E2 — Física Melhorada, Snap na Protoboard & Robô Dinâmico (Próxima)
-- [ ] **Snap automático na Protoboard (`src/scene/breadboardSnap.ts`):** ao arrastar `led`, `resistor` ou `button` sobre uma protoboard, alinhar nos furos adjacentes e criar contato elétrico automático no `circuitSolver.ts` sem precisar de fios extras.
-- [ ] **Robô Dinâmico na Arena (`RobotChassis.tsx`):** ler `components` + `solvedCircuit` para montar apenas os sensores/servos realmente ligados no projeto (ex.: Servo girando o HC-SR04 como radar).
-- [ ] **Terrenos & Física DC (`PhysicsWorld.tsx`):** rampas inclinadas 3D, zonas com atrito distinto (asfalto, grama, gelo) e curva de torque dependente da tensão/carga.
-
-### Etapa E3 — Novos Módulos, Barramento I2C & Instrumentos de Lab
+### Etapa E3 — Novos Módulos, Barramento I2C & Instrumentos de Lab (Próxima)
 - [ ] **Barramento I2C unificado:** ligar `AVRTWI` (`avr8js`), `RPI2C` (`rp2040js`) e `i2cStart/Write/Read` (`@hdevlop/esp32-wasm`).
 - [ ] **Novos componentes:** Display OLED SSD1306 (`0x3C`, tela 128×64 ao vivo em 3D), IMU MPU6050 (`0x68`, lendo aceleração/giro do `Rapier3D`), LDR (sensor de luz), NeoPixel/RGB, Relé 5V e módulo Ponte H avulso.
 - [ ] **Instrumentos de Lab:** Mini Osciloscópio / Analisador Lógico de PWM e Multímetro virtual entre dois nós.

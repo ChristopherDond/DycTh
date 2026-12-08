@@ -624,6 +624,41 @@ export function ControlPanel({
               </strong>
             </div>
           )}
+
+          {selectedComp.type === 'robot_chassis' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Alimentação (VCC):</span>
+                <strong style={{ color: (telemetry.robotBindings.supplyVoltage ?? 0) >= 3 ? '#4ade80' : '#f87171' }}>
+                  {(telemetry.robotBindings.supplyVoltage ?? 0) > 0
+                    ? `${telemetry.robotBindings.supplyVoltage!.toFixed(1)} V`
+                    : 'Desligado'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Carga extra:</span>
+                <strong>{(selectedComp.props?.payloadMassKg ?? 0).toFixed(1)} kg</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={selectedComp.props?.payloadMassKg ?? 0}
+                onChange={(e) =>
+                  onUpdateComponent(selectedComp.id, {
+                    props: { ...selectedComp.props, payloadMassKg: Number(e.target.value) },
+                  })
+                }
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
+                <span>Motores E / D:</span>
+                <span>
+                  {Math.round(telemetry.motors.left * 100)}% / {Math.round(telemetry.motors.right * 100)}%
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

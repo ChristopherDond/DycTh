@@ -4,28 +4,70 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent } from '../catalog/components';
-import type { SimBridge } from '../sim/simBridge';
-import { ArenaMode, isWorldAlive } from './PhysicsWorld';
+import type { SolvedCircuit } from '../sim/circuitSolver';
+import { computeDcMotorDrive } from '../sim/hbridge';
+import type { SimBridge, SimTelemetry } from '../sim/simBridge';
+import { ArenaMode, getTerrainZoneAt, isWorldAlive } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
-import { getHcsr04Texture, getUnoSilkTexture } from './parts/pcbTextures';
+import { ArduinoUnoMesh, Esp32DevkitMesh, RpiPicoMesh } from './parts/McuMeshes';
+import { Hcsr04Mesh, ServoMesh } from './parts/SensorActuatorMeshes';
+
+export interface RobotHardwareBindings {
+  robotBindings: SolvedCircuit['robotBindings'];
+  hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
+  irBindings: SolvedCircuit['irBindings'];
+  servoBindings: SolvedCircuit['servoBindings'];
+}
+
+export function computeRadarRayLocal(angleDeg: number): [number, number, number] {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return [Math.sin(rad), 0, Math.cos(rad)];
+}
+
+export function resolveMountedRobotHardware(
+  components: PlacedComponent[],
+  bindings: RobotHardwareBindings,
+) {
+  const compMap = new Map(components.map((c) => [c.id, c]));
+  const mcu = bindings.robotBindings.mcuId ? compMap.get(bindings.robotBindings.mcuId) : undefined;
+  const sonars = bindings.hcsr04Bindings.filter((b) => b.powered);
+  const servos = bindings.servoBindings.filter((b) => b.powered);
+  const irs = bindings.irBindings
+    .filter((b) => b.powered)
+    .slice()
+    .sort((a, b) => (compMap.get(a.sensorId)?.position[0] ?? 0) - (compMap.get(b.sensorId)?.position[0] ?? 0));
+  return {
+    mcu,
+    sonars,
+    servos,
+    irs,
+    radarMode: servos.length > 0 && sonars.length > 0,
+  };
+}
+
+function getIrLocalOffsets(count: number): number[] {
+  if (count <= 0) return [];
+  if (count === 1) return [0];
+  return Array.from({ length: count }, (_, idx) => -0.048 + (0.096 * idx) / (count - 1));
+}
 
 interface RobotChassisProps {
   rapier: typeof RAPIER;
   world: RAPIER.World;
   bridge: SimBridge;
+  telemetry: SimTelemetry;
   components: PlacedComponent[];
   resetCounter: number;
   arenaMode: ArenaMode;
 }
 
-const MAX_WHEEL_OMEGA = 10; // rad/s (~0.45 m/s with 0.045m wheel radius)
-const MOTOR_DAMPING = 200; // AccelerationBased velocity gain
 const RAY_MAX_M = 4.0;
 
 export function RobotChassis({
   rapier,
   world,
   bridge,
+  telemetry,
   components,
   resetCounter,
   arenaMode,
@@ -33,13 +75,27 @@ export function RobotChassis({
   const chassisMeshRef = useRef<THREE.Group>(null);
   const leftWheelMeshRef = useRef<THREE.Group>(null);
   const rightWheelMeshRef = useRef<THREE.Group>(null);
-  const led13MeshRef = useRef<THREE.MeshStandardMaterial>(null);
-  const irLeftMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const irRightMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const radarTurretRef = useRef<THREE.Group>(null);
+  const irMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
   const rayLineRef = useRef<THREE.Line>(null);
+
+  const hw = useMemo(
+    () => resolveMountedRobotHardware(components, telemetry),
+    [components, telemetry],
+  );
+  const irOffsets = useMemo(() => getIrLocalOffsets(hw.irs.length), [hw.irs.length]);
+  const activeServoId = hw.servos[0]?.servoId;
+  const activeServoAngle = activeServoId ? (telemetry.servoAngles[activeServoId] ?? 90) : 90;
+  const activeMcuDrive = hw.mcu ? telemetry.mcuOutputs[hw.mcu.id] : undefined;
+  const chassisComp = useMemo(
+    () => components.find((c) => c.type === 'robot_chassis'),
+    [components],
+  );
+  const payloadMassKg = Math.max(0, chassisComp?.props?.payloadMassKg ?? 0);
 
   const bodiesRef = useRef<{
     chassis: RAPIER.RigidBody;
+    chassisCollider: RAPIER.Collider;
     leftWheel: RAPIER.RigidBody;
     rightWheel: RAPIER.RigidBody;
     leftJoint: RAPIER.RevoluteImpulseJoint;
@@ -83,9 +139,9 @@ export function RobotChassis({
         .setLinearDamping(0.6)
         .setAngularDamping(1.2),
     );
-    world.createCollider(
+    const chassisCollider = world.createCollider(
       rapier.ColliderDesc.cuboid(0.10, 0.025, 0.13)
-        .setMass(0.6)
+        .setMass(0.6 + payloadMassKg)
         .setFriction(0.2)
         .setRestitution(0),
       chassis,
@@ -112,6 +168,7 @@ export function RobotChassis({
           .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
           .setMass(0.15)
           .setFriction(1.5)
+          .setFrictionCombineRule(rapier.CoefficientCombineRule.Min)
           .setRestitution(0),
         wheel,
       );
@@ -135,6 +192,7 @@ export function RobotChassis({
 
     bodiesRef.current = {
       chassis,
+      chassisCollider,
       leftWheel: left.wheel,
       rightWheel: right.wheel,
       leftJoint: left.joint,
@@ -144,24 +202,38 @@ export function RobotChassis({
     return cleanup;
   }, [rapier, world, resetCounter]);
 
+  useEffect(() => {
+    const bodies = bodiesRef.current;
+    if (!bodies || !isWorldAlive(world)) return;
+    bodies.chassisCollider.setMass(0.6 + payloadMassKg);
+  }, [world, payloadMassKg]);
+
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
   const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
+  const tmpLocalDir = useMemo(() => new THREE.Vector3(), []);
   const tmpForward = useMemo(() => new THREE.Vector3(), []);
   const tmpOrigin = useMemo(() => new THREE.Vector3(), []);
-  const tmpIrLeft = useMemo(() => new THREE.Vector3(), []);
-  const tmpIrRight = useMemo(() => new THREE.Vector3(), []);
+  const tmpIr = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, delta) => {
     const bodies = bodiesRef.current;
     if (!bodies || !isWorldAlive(world)) return;
 
     const { chassis, leftWheel, rightWheel, leftJoint, rightJoint } = bodies;
+    const snap = bridge.latestSnapshot;
+    const curPos = chassis.translation();
+    const zone = arenaMode === 'obstacles' ? getTerrainZoneAt(curPos.x, curPos.z) : null;
+    chassis.setLinearDamping(zone?.linearDamping ?? 0.6);
 
-    // 1. Apply motor targets from latest solved H-bridge state
-    if (bridge.running && !bridge.latestSnapshot.halted) {
-      const cmd = bridge.latestSnapshot.motors;
-      leftJoint.configureMotorVelocity(cmd.left * MAX_WHEEL_OMEGA, MOTOR_DAMPING);
-      rightJoint.configureMotorVelocity(cmd.right * MAX_WHEEL_OMEGA, MOTOR_DAMPING);
+    // 1. Apply DC voltage/load torque curve from solved circuit + H-bridge PWM
+    if (bridge.running && !snap.halted) {
+      const cmd = snap.motors;
+      const supplyVoltage = snap.robotBindings?.supplyVoltage ?? 0;
+      const totalMassKg = 0.95 + payloadMassKg;
+      const leftDrive = computeDcMotorDrive(cmd.left, supplyVoltage, totalMassKg, zone?.rollingDragFactor);
+      const rightDrive = computeDcMotorDrive(cmd.right, supplyVoltage, totalMassKg, zone?.rollingDragFactor);
+      leftJoint.configureMotorVelocity(leftDrive.targetOmega, leftDrive.dampingFactor);
+      rightJoint.configureMotorVelocity(rightDrive.targetOmega, rightDrive.dampingFactor);
       world.timestep = (1 / 60) * bridge.timeScale;
       world.step();
     } else {
@@ -194,65 +266,69 @@ export function RobotChassis({
       rightWheelMeshRef.current.quaternion.set(r.x, r.y, r.z, r.w);
     }
 
-    // 3. Cast HC-SR04 ultrasonic ray from front of chassis (+Z local)
-    tmpForward.set(0, 0, 1).applyQuaternion(tmpQuat).normalize();
-    tmpOrigin.set(0, 0.02, 0.145).applyQuaternion(tmpQuat).add(tmpPos);
-
-    const ray = new rapier.Ray(
-      { x: tmpOrigin.x, y: tmpOrigin.y, z: tmpOrigin.z },
-      { x: tmpForward.x, y: tmpForward.y, z: tmpForward.z },
-    );
-    const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
-    const distanceM = hit ? hit.timeOfImpact : null;
-    const visualDist = distanceM ?? RAY_MAX_M;
-
-    // Update debug ray line
-    const posAttr = rayGeom.getAttribute('position') as THREE.BufferAttribute;
-    posAttr.setXYZ(0, tmpOrigin.x, tmpOrigin.y, tmpOrigin.z);
-    posAttr.setXYZ(
-      1,
-      tmpOrigin.x + tmpForward.x * visualDist,
-      tmpOrigin.y + tmpForward.y * visualDist,
-      tmpOrigin.z + tmpForward.z * visualDist,
-    );
-    posAttr.needsUpdate = true;
-    rayMat.color.setHex(distanceM !== null && distanceM < 0.45 ? 0xef4444 : 0x22c55e);
-
-    // Update LED D13 / GP25 / G2 visual on the robot board
-    if (led13MeshRef.current) {
-      const mcuOut = Object.values(bridge.latestSnapshot.mcuOutputs)[0];
-      const on = Boolean(mcuOut?.D13?.high || mcuOut?.GP25?.high || mcuOut?.G2?.high);
-      led13MeshRef.current.emissive.setHex(on ? 0xf59e0b : 0x000000);
-      led13MeshRef.current.color.setHex(on ? 0xfbbf24 : 0x78350f);
-    }
-
-    // 4. Sample front IR sensors (only active on line-track arena)
-    let irLeft = 1.0;
-    let irRight = 1.0;
-    if (arenaMode === 'line-track') {
-      tmpIrLeft.set(-0.048, 0, 0.135).applyQuaternion(tmpQuat).add(tmpPos);
-      tmpIrRight.set(0.048, 0, 0.135).applyQuaternion(tmpQuat).add(tmpPos);
-      irLeft = sampleTrackReflectance(tmpIrLeft.x, tmpIrLeft.z);
-      irRight = sampleTrackReflectance(tmpIrRight.x, tmpIrRight.z);
-    }
-
-    if (irLeftMatRef.current) {
-      irLeftMatRef.current.emissive.setHex(irLeft < 0.5 ? 0xef4444 : 0x000000);
-    }
-    if (irRightMatRef.current) {
-      irRightMatRef.current.emissive.setHex(irRight < 0.5 ? 0xef4444 : 0x000000);
-    }
-
-    // 5. Map physical readings to dynamic sensor IDs & advance MCUs in Web Worker
+    // 3. Dynamically read wired/powered sensors & radar turret
+    const liveHw = resolveMountedRobotHardware(components, snap);
     const distancesBySensorId: Record<string, number | null> = {};
-    for (const c of components) {
-      if (c.type === 'hcsr04') distancesBySensorId[c.id] = distanceM;
+
+    if (liveHw.sonars.length > 0) {
+      const angleDeg = liveHw.radarMode ? (snap.servoAngles[liveHw.servos[0].servoId] ?? 90) : 90;
+      const rad = ((angleDeg - 90) * Math.PI) / 180;
+      if (radarTurretRef.current) {
+        radarTurretRef.current.rotation.y = rad;
+      }
+
+      const [lx, ly, lz] = computeRadarRayLocal(angleDeg);
+      tmpLocalDir.set(lx, ly, lz);
+      tmpForward.copy(tmpLocalDir).applyQuaternion(tmpQuat).normalize();
+      if (liveHw.radarMode) {
+        tmpOrigin.set(0, 0.06, 0.11).addScaledVector(tmpLocalDir, 0.028).applyQuaternion(tmpQuat).add(tmpPos);
+      } else {
+        tmpOrigin.set(0, 0.032, 0.148).applyQuaternion(tmpQuat).add(tmpPos);
+      }
+
+      const ray = new rapier.Ray(
+        { x: tmpOrigin.x, y: tmpOrigin.y, z: tmpOrigin.z },
+        { x: tmpForward.x, y: tmpForward.y, z: tmpForward.z },
+      );
+      const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
+      const distanceM = hit ? hit.timeOfImpact : null;
+      const visualDist = distanceM ?? RAY_MAX_M;
+
+      const posAttr = rayGeom.getAttribute('position') as THREE.BufferAttribute;
+      posAttr.setXYZ(0, tmpOrigin.x, tmpOrigin.y, tmpOrigin.z);
+      posAttr.setXYZ(
+        1,
+        tmpOrigin.x + tmpForward.x * visualDist,
+        tmpOrigin.y + tmpForward.y * visualDist,
+        tmpOrigin.z + tmpForward.z * visualDist,
+      );
+      posAttr.needsUpdate = true;
+      rayMat.color.setHex(distanceM !== null && distanceM < 0.45 ? 0xef4444 : 0x22c55e);
+      rayLine.visible = true;
+
+      for (const sonar of liveHw.sonars) {
+        distancesBySensorId[sonar.sensorId] = distanceM;
+      }
+    } else {
+      rayLine.visible = false;
     }
 
-    const irSensors = components.filter((c) => c.type === 'ir_sensor');
+    // 4. Sample mounted IR sensors (only active on line-track arena)
     const irBlackBySensorId: Record<string, boolean> = {};
-    if (irSensors[0]) irBlackBySensorId[irSensors[0].id] = irLeft < 0.5;
-    if (irSensors[1]) irBlackBySensorId[irSensors[1].id] = irRight < 0.5;
+    const liveOffsets = getIrLocalOffsets(liveHw.irs.length);
+    liveHw.irs.forEach((ir, idx) => {
+      let reflectance = 1.0;
+      if (arenaMode === 'line-track') {
+        tmpIr.set(liveOffsets[idx], 0, 0.135).applyQuaternion(tmpQuat).add(tmpPos);
+        reflectance = sampleTrackReflectance(tmpIr.x, tmpIr.z);
+      }
+      const black = reflectance < 0.5;
+      irBlackBySensorId[ir.sensorId] = black;
+      const mat = irMatRefs.current[idx];
+      if (mat) {
+        mat.emissive.setHex(black ? 0xef4444 : 0x000000);
+      }
+    });
 
     bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId);
   });
@@ -264,50 +340,64 @@ export function RobotChassis({
         <RoundedBox args={[0.20, 0.044, 0.26]} radius={0.006} smoothness={3} castShadow receiveShadow>
           <meshPhysicalMaterial color="#1e293b" roughness={0.28} clearcoat={0.75} metalness={0.15} />
         </RoundedBox>
-        {/* Virtual Arduino Uno board on top */}
-        <RoundedBox args={[0.072, 0.010, 0.095]} radius={0.002} smoothness={2} position={[0, 0.028, -0.02]} castShadow>
-          <meshStandardMaterial map={getUnoSilkTexture()} roughness={0.35} />
-        </RoundedBox>
+        {/* Dynamic MCU board wired to chassis */}
+        {hw.mcu?.type === 'arduino_uno' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.15}>
+            <ArduinoUnoMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
+        {hw.mcu?.type === 'rpi_pico' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.25}>
+            <RpiPicoMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
+        {hw.mcu?.type === 'esp32_devkit' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.25}>
+            <Esp32DevkitMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
         {/* L298N Red Driver Heatsink */}
-        <mesh position={[0, 0.029, -0.085]} castShadow>
+        <mesh position={[0, 0.029, -0.092]} castShadow>
           <boxGeometry args={[0.045, 0.014, 0.036]} />
           <meshStandardMaterial color="#dc2626" roughness={0.35} />
         </mesh>
-        {/* LED D13 */}
-        <mesh position={[0.02, 0.036, 0.0]}>
-          <sphereGeometry args={[0.007, 12, 12]} />
-          <meshStandardMaterial ref={led13MeshRef} color="#78350f" emissive="#000000" />
-        </mesh>
-        {/* HC-SR04 front ultrasonic module */}
-        <RoundedBox args={[0.092, 0.036, 0.014]} radius={0.002} smoothness={2} position={[0, 0.02, 0.135]} castShadow>
-          <meshStandardMaterial map={getHcsr04Texture()} roughness={0.35} />
-        </RoundedBox>
-        {[-0.022, 0.022].map((tx, i) => (
-          <group key={i} position={[tx, 0.02, 0.145]}>
-            <mesh rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.014, 0.014, 0.014, 20]} />
-              <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.18} />
-            </mesh>
-            <mesh position={[0, 0, 0.0075]}>
-              <circleGeometry args={[0.0105, 16]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.7} />
-            </mesh>
+        {/* Mounted Servo (standalone or radar base) */}
+        {hw.servos.length > 0 && (
+          <group position={[0, 0.022, 0.104]} rotation={[0, -Math.PI / 2, 0]}>
+            <ServoMesh angleDeg={activeServoAngle} />
           </group>
-        ))}
+        )}
+        {/* Mounted HC-SR04 (rotating radar turret if paired with servo, else fixed bumper mount) */}
+        {hw.radarMode && (
+          <group ref={radarTurretRef} position={[0, 0.045, 0.110]}>
+            <group rotation={[0, Math.PI, 0]} scale={1.35}>
+              <Hcsr04Mesh />
+            </group>
+          </group>
+        )}
+        {!hw.radarMode && hw.sonars.length > 0 && (
+          <group position={[0, 0.016, 0.135]} rotation={[0, Math.PI, 0]} scale={1.5}>
+            <Hcsr04Mesh />
+          </group>
+        )}
         {/* Rear caster ball */}
         <mesh position={[0, -0.028, -0.10]}>
           <sphereGeometry args={[0.022, 12, 12]} />
           <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
         </mesh>
-        {/* Front IR sensors (A0 / A1) */}
-        <mesh position={[-0.048, -0.015, 0.135]}>
-          <boxGeometry args={[0.016, 0.012, 0.018]} />
-          <meshStandardMaterial ref={irLeftMatRef} color="#334155" emissive="#000000" />
-        </mesh>
-        <mesh position={[0.048, -0.015, 0.135]}>
-          <boxGeometry args={[0.016, 0.012, 0.018]} />
-          <meshStandardMaterial ref={irRightMatRef} color="#334155" emissive="#000000" />
-        </mesh>
+        {/* Mounted Front IR sensors */}
+        {irOffsets.map((ix, idx) => (
+          <mesh key={hw.irs[idx].sensorId} position={[ix, -0.015, 0.135]}>
+            <boxGeometry args={[0.016, 0.012, 0.018]} />
+            <meshStandardMaterial
+              ref={(m) => {
+                irMatRefs.current[idx] = m;
+              }}
+              color="#334155"
+              emissive="#000000"
+            />
+          </mesh>
+        ))}
       </group>
 
       {/* Left Wheel */}

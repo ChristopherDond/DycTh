@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlacedComponent, WireConnection } from '../../catalog/components';
+import { snapComponentToBreadboards } from '../../scene/breadboardSnap';
 import { solveCircuit } from '../circuitSolver';
 
 describe('solveCircuit (netlist & safety solver)', () => {
@@ -94,5 +95,85 @@ describe('solveCircuit (netlist & safety solver)', () => {
     expect(solved.faults).toHaveLength(0);
     expect(solved.mcuInputs.uno.D2.high).toBe(true);
     expect(solved.mcuInputs.uno.A0.voltage).toBeCloseTo(3.5, 2);
+  });
+
+  it('solves LED + resistor snapped onto breadboard without extra component wires', () => {
+    const bb: PlacedComponent = {
+      id: 'bb',
+      type: 'breadboard',
+      label: 'Breadboard',
+      position: [0.06, 0, 0.02],
+      rotationY: 0,
+    };
+    const rBase: PlacedComponent = {
+      id: 'r1',
+      type: 'resistor',
+      label: 'R1',
+      position: [0, 0, 0],
+      rotationY: 0,
+      props: { resistanceOhm: 220 },
+    };
+    const ledBase: PlacedComponent = {
+      id: 'led1',
+      type: 'led',
+      label: 'LED1',
+      position: [0, 0, 0],
+      rotationY: 0,
+    };
+
+    // Snap resistor to cols 5..9 row c, LED to cols 9..10 row d (sharing strip 9 top)
+    const rSnap = snapComponentToBreadboards(rBase, [0.0175, 0.0114], [bb]);
+    const ledSnap = snapComponentToBreadboards(ledBase, [0.030, 0.0146], [bb]);
+    expect(rSnap.contacts.map((c) => c.breadboardPinId)).toEqual(['5c', '9c']);
+    expect(ledSnap.contacts.map((c) => c.breadboardPinId)).toEqual(['9d', '10d']);
+
+    const components: PlacedComponent[] = [
+      { id: 'uno', type: 'arduino_uno', label: 'Uno', position: [-0.09, 0, 0.02], rotationY: 0 },
+      bb,
+      { ...rBase, position: rSnap.position },
+      { ...ledBase, position: ledSnap.position },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'uno', fromPinId: 'D13', toComponentId: 'bb', toPinId: '5a', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'bb', fromPinId: '10a', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+    ];
+
+    const solved = solveCircuit(components, wires, {
+      uno: { D13: { outputActive: true, high: true, voltage: 5.0, duty: 1, pulseWidthUs: 0, freqHz: 0 } },
+    });
+
+    expect(solved.faults).toHaveLength(0);
+    expect(solved.ledStates.led1.burnedOut).toBe(false);
+    expect(solved.ledStates.led1.currentMa).toBeCloseTo(13.6, 0);
+    expect(solved.ledStates.led1.brightness).toBeGreaterThan(0.7);
+  });
+
+  it('resolves servoBindings and robotBindings.supplyVoltage from powered circuit nets', () => {
+    const components: PlacedComponent[] = [
+      { id: 'pico', type: 'rpi_pico', label: 'Pico', position: [0, 0, 0], rotationY: 0 },
+      { id: 'chassis', type: 'robot_chassis', label: 'Chassi', position: [0.1, 0, 0], rotationY: 0 },
+      { id: 'srv', type: 'servo', label: 'Servo', position: [0.2, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'pico', fromPinId: '3V3', toComponentId: 'chassis', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'pico', fromPinId: 'GND', toComponentId: 'chassis', toPinId: 'GND', color: '#111827' },
+      { id: 'w3', fromComponentId: 'pico', fromPinId: 'GP2', toComponentId: 'chassis', toPinId: 'IN1', color: '#3b82f6' },
+      { id: 'w4', fromComponentId: 'pico', fromPinId: '3V3', toComponentId: 'srv', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w5', fromComponentId: 'pico', fromPinId: 'GND', toComponentId: 'srv', toPinId: 'GND', color: '#111827' },
+      { id: 'w6', fromComponentId: 'pico', fromPinId: 'GP15', toComponentId: 'srv', toPinId: 'SIG', color: '#eab308' },
+    ];
+
+    const solved = solveCircuit(components, wires, {
+      pico: {
+        GP15: { outputActive: true, high: false, voltage: 0.25, duty: 0.075, pulseWidthUs: 1472, freqHz: 50 },
+      },
+    });
+
+    expect(solved.faults).toHaveLength(0);
+    expect(solved.robotBindings.supplyVoltage).toBeCloseTo(3.3, 2);
+    expect(solved.servoBindings).toEqual([
+      { servoId: 'srv', mcuId: 'pico', sigPin: 'GP15', powered: true },
+    ]);
+    expect(solved.servoAngles.srv).toBeCloseTo(90, 0);
   });
 });

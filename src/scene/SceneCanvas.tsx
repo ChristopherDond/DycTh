@@ -9,6 +9,8 @@ import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { createTrackCanvas } from './lineTrack';
 import {
   ARENA_OBSTACLES,
+  ARENA_RAMPS,
+  ARENA_TERRAINS,
   ArenaMode,
   createArenaWorld,
   initRapier,
@@ -172,11 +174,44 @@ export function SceneCanvas({
                 <meshStandardMaterial color={obs.color} roughness={0.6} />
               </mesh>
             ))}
+            {arenaMode === 'obstacles' &&
+              ARENA_TERRAINS.map((zone) => (
+                <mesh
+                  key={zone.id}
+                  position={[zone.center[0], 0.001, zone.center[1]]}
+                  receiveShadow
+                >
+                  <boxGeometry args={[zone.halfExtents[0] * 2, 0.002, zone.halfExtents[1] * 2]} />
+                  <meshStandardMaterial
+                    color={zone.color}
+                    roughness={zone.kind === 'ice' ? 0.12 : zone.kind === 'grass' ? 0.95 : 0.78}
+                    metalness={zone.kind === 'ice' ? 0.15 : 0}
+                    transparent={zone.kind === 'ice'}
+                    opacity={zone.kind === 'ice' ? 0.85 : 1}
+                  />
+                </mesh>
+              ))}
+            {arenaMode === 'obstacles' &&
+              ARENA_RAMPS.map((ramp) => (
+                <mesh
+                  key={ramp.id}
+                  position={ramp.position}
+                  rotation={ramp.rotationEuler}
+                  castShadow
+                  receiveShadow
+                >
+                  <boxGeometry
+                    args={[ramp.halfExtents[0] * 2, ramp.halfExtents[1] * 2, ramp.halfExtents[2] * 2]}
+                  />
+                  <meshStandardMaterial color={ramp.color} roughness={0.65} />
+                </mesh>
+              ))}
             {rapierState && (
               <RobotChassis
                 rapier={rapierState.rapier}
                 world={rapierState.world}
                 bridge={bridge}
+                telemetry={telemetry}
                 components={components}
                 resetCounter={resetCounter}
                 arenaMode={arenaMode}
