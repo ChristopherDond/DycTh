@@ -1,5 +1,6 @@
-import { Esp32Board } from '@hdevlop/esp32-wasm';
-import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult } from './types';
+import { Esp32Board, type Esp32Socket } from '@hdevlop/esp32-wasm';
+import type { I2cControllerBridge } from '../i2c/i2cBus';
+import { grbBytesToHex, Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult } from './types';
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -16,6 +17,9 @@ export class Esp32WasmRunner implements McuRunner {
 
   private wasmBase64: string;
   private board!: Esp32Board;
+  private i2cBridge: I2cControllerBridge | null = null;
+  private tcpHandler: ((socket: Esp32Socket) => void) | null = null;
+  private neopixelFrames: Record<string, string[]> = {};
   private externalVoltages = new Map<number, number>();
   private serialLine = '';
   private serialLines: string[] = [];
@@ -27,11 +31,20 @@ export class Esp32WasmRunner implements McuRunner {
     this.reset();
   }
 
+  attachI2cBridge(bridge: I2cControllerBridge): void {
+    this.i2cBridge = bridge;
+  }
+
+  attachTcpHandler(handler: ((socket: Esp32Socket) => void) | null): void {
+    this.tcpHandler = handler;
+  }
+
   reset(): void {
     const bytes = decodeBase64(this.wasmBase64);
     this.serialLine = '';
     this.serialLines = [];
     this.diagnostics = [];
+    this.neopixelFrames = {};
     this.currentTimeUs = 0;
     this.externalVoltages.clear();
 
@@ -51,6 +64,17 @@ export class Esp32WasmRunner implements McuRunner {
       },
       diagnostic: (d) => {
         this.diagnostics.push(`[${d.level}] ${d.message}`);
+      },
+      i2cStart: (_bus, address, read) => (this.i2cBridge ? this.i2cBridge.start(address, read) : false),
+      i2cWrite: (_bus, byte) => (this.i2cBridge ? this.i2cBridge.writeByte(byte) : false),
+      i2cRead: (_bus, last) => (this.i2cBridge ? this.i2cBridge.readByte(!last) : 0xff),
+      i2cStop: () => this.i2cBridge?.stop(),
+      pixelsShow: (gpio, raw) => {
+        this.neopixelFrames[`G${gpio}`] = grbBytesToHex(raw);
+      },
+      tcpConnect: (socket) => {
+        if (this.tcpHandler) this.tcpHandler(socket);
+        else socket.refuse();
       },
     });
   }
@@ -101,6 +125,11 @@ export class Esp32WasmRunner implements McuRunner {
     this.serialLines = [];
     this.diagnostics = [];
 
-    return { pins, serialLines, diagnostics };
+    return {
+      pins,
+      serialLines,
+      diagnostics,
+      neopixelFrames: Object.keys(this.neopixelFrames).length > 0 ? { ...this.neopixelFrames } : undefined,
+    };
   }
 }

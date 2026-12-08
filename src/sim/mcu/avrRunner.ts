@@ -4,6 +4,7 @@ import {
   avrInstruction,
   AVRIOPort,
   AVRTimer,
+  AVRTWI,
   AVRUSART,
   CPU,
   PinState,
@@ -13,11 +14,13 @@ import {
   timer0Config,
   timer1Config,
   timer2Config,
+  twiConfig,
   usart0Config,
 } from 'avr8js';
+import type { I2cControllerBridge } from '../i2c/i2cBus';
 import { parseIntelHex } from '../hexLoader';
 import { distanceToEchoCycles } from '../ultrasonic';
-import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker } from './types';
+import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker, Ws2812Decoder } from './types';
 
 const CPU_FREQ_HZ = 16_000_000;
 
@@ -52,6 +55,9 @@ export class AvrUnoRunner implements McuRunner {
   private cpu!: CPU;
   private ports!: { B: AVRIOPort; C: AVRIOPort; D: AVRIOPort };
   private adc!: AVRADC;
+  private twi!: AVRTWI;
+  private i2cBridge: I2cControllerBridge | null = null;
+  private ws2812 = new Ws2812Decoder();
   private serialBuffer: string[] = [];
   private tracker = new PinPulseTracker();
   private echoWindows = new Map<string, { start: number; end: number; lastTrig: boolean }>();
@@ -59,6 +65,10 @@ export class AvrUnoRunner implements McuRunner {
   constructor(hex: string) {
     this.hex = hex;
     this.reset();
+  }
+
+  attachI2cBridge(bridge: I2cControllerBridge): void {
+    this.i2cBridge = bridge;
   }
 
   reset(): void {
@@ -74,11 +84,47 @@ export class AvrUnoRunner implements McuRunner {
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
 
+    this.twi = new AVRTWI(this.cpu, twiConfig, CPU_FREQ_HZ);
+    this.twi.eventHandler = {
+      start: () => this.twi.completeStart(),
+      stop: () => {
+        this.i2cBridge?.stop();
+        this.twi.completeStop();
+      },
+      connectToSlave: (addr, write) => {
+        const ack = this.i2cBridge ? this.i2cBridge.start(addr, !write) : false;
+        this.twi.completeConnect(ack);
+      },
+      writeByte: (value) => {
+        const ack = this.i2cBridge ? this.i2cBridge.writeByte(value) : false;
+        this.twi.completeWrite(ack);
+      },
+      readByte: (ack) => {
+        const val = this.i2cBridge ? this.i2cBridge.readByte(ack) : 0xff;
+        this.twi.completeRead(val);
+      },
+    };
+
+    for (const [portName, port] of Object.entries(this.ports) as Array<['B' | 'C' | 'D', AVRIOPort]>) {
+      port.addListener(() => {
+        const nowUs = (this.cpu.cycles * 1_000_000) / CPU_FREQ_HZ;
+        for (const [pid, map] of Object.entries(UNO_PIN_MAP)) {
+          if (map.port === portName) {
+            const st = port.pinState(map.bit);
+            if (st === PinState.High || st === PinState.Low) {
+              this.ws2812.sample(pid, st === PinState.High, nowUs);
+            }
+          }
+        }
+      });
+    }
+
     const usart = new AVRUSART(this.cpu, usart0Config, CPU_FREQ_HZ);
     usart.onLineTransmit = (line: string) => {
       this.serialBuffer.push(line);
     };
 
+    this.ws2812 = new Ws2812Decoder();
     this.serialBuffer = [];
     this.echoWindows.clear();
   }
@@ -175,7 +221,9 @@ export class AvrUnoRunner implements McuRunner {
 
     const serialLines = this.serialBuffer;
     this.serialBuffer = [];
+    const nowUs = (this.cpu.cycles * 1_000_000) / CPU_FREQ_HZ;
+    const neopixelFrames = this.ws2812.flush(nowUs);
 
-    return { pins, serialLines, diagnostics: [] };
+    return { pins, serialLines, diagnostics: [], neopixelFrames };
   }
 }

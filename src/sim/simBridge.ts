@@ -1,7 +1,7 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
-import type { SimTickSnapshot, SimWorkerInMessage, SimWorkerOutMessage } from './simWorker';
+import type { ImuMotionSample, SimTickSnapshot, SimWorkerInMessage, SimWorkerOutMessage } from './simWorker';
 
 export interface SimTelemetry {
   running: boolean;
@@ -17,6 +17,13 @@ export interface SimTelemetry {
   hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
   irBindings: SolvedCircuit['irBindings'];
   servoBindings: SolvedCircuit['servoBindings'];
+  i2cBindings: SolvedCircuit['i2cBindings'];
+  neopixelBindings: SolvedCircuit['neopixelBindings'];
+  relayStates: Record<string, boolean>;
+  l298nMotors: Record<string, MotorCommand>;
+  oledBuffers: Record<string, Uint8Array>;
+  neopixelColors: Record<string, string[]>;
+  pwmHistory: Record<string, number[]>;
   distanceM: number | null;
   serialLogs: string[];
   error: string | null;
@@ -34,6 +41,12 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   hcsr04Bindings: [],
   irBindings: [],
   servoBindings: [],
+  i2cBindings: [],
+  neopixelBindings: [],
+  relayStates: {},
+  l298nMotors: {},
+  oledBuffers: {},
+  neopixelColors: {},
   serialLines: [],
   diagnostics: [],
 };
@@ -53,6 +66,7 @@ export class SimBridge {
   public latestSnapshot: SimTickSnapshot = EMPTY_SNAPSHOT;
   public latestDistanceM: number | null = null;
   public serialLogs: string[] = [];
+  public pwmHistory: Record<string, number[]> = {};
   public error: string | null = null;
 
   private onUiUpdate?: (telemetry: SimTelemetry) => void;
@@ -73,6 +87,16 @@ export class SimBridge {
       this.workerBusy = false;
       if (msg.type === 'tickResult') {
         this.latestSnapshot = msg.snapshot;
+        for (const [mcuId, pins] of Object.entries(msg.snapshot.mcuOutputs)) {
+          for (const [pinId, drive] of Object.entries(pins)) {
+            if (!drive.outputActive) continue;
+            const k = `${mcuId}:${pinId}`;
+            const arr = this.pwmHistory[k] ?? [];
+            arr.push(drive.duty);
+            if (arr.length > 60) arr.shift();
+            this.pwmHistory[k] = arr;
+          }
+        }
         const lines = [...msg.snapshot.serialLines, ...msg.snapshot.diagnostics];
         if (lines.length > 0) {
           this.serialLogs = [...this.serialLogs, ...lines].slice(-120);
@@ -133,6 +157,7 @@ export class SimBridge {
     this.running = false;
     this.workerBusy = false;
     this.serialLogs = [];
+    this.pwmHistory = {};
     this.error = null;
     const msg: SimWorkerInMessage = { type: 'reset' };
     this.ensureWorker().postMessage(msg);
@@ -148,6 +173,7 @@ export class SimBridge {
     dtSeconds: number,
     distancesBySensorId: Record<string, number | null>,
     irBlackBySensorId: Record<string, boolean>,
+    imuMotionBySensorId?: Record<string, ImuMotionSample>,
   ) {
     const firstDist = Object.values(distancesBySensorId)[0] ?? null;
     this.latestDistanceM = firstDist;
@@ -163,6 +189,7 @@ export class SimBridge {
       durationUs,
       distancesBySensorId,
       irBlackBySensorId,
+      imuMotionBySensorId,
     };
     this.ensureWorker().postMessage(msg);
   }
@@ -186,6 +213,13 @@ export class SimBridge {
       hcsr04Bindings: this.latestSnapshot.hcsr04Bindings,
       irBindings: this.latestSnapshot.irBindings,
       servoBindings: this.latestSnapshot.servoBindings,
+      i2cBindings: this.latestSnapshot.i2cBindings,
+      neopixelBindings: this.latestSnapshot.neopixelBindings,
+      relayStates: this.latestSnapshot.relayStates,
+      l298nMotors: this.latestSnapshot.l298nMotors,
+      oledBuffers: this.latestSnapshot.oledBuffers,
+      neopixelColors: this.latestSnapshot.neopixelColors,
+      pwmHistory: { ...this.pwmHistory },
       distanceM: this.latestDistanceM,
       serialLogs: this.serialLogs,
       error: this.error,

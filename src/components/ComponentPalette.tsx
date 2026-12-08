@@ -18,9 +18,9 @@ const WIRE_COLORS = [
 const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
   { title: 'Placas (MCU)', types: ['arduino_uno', 'rpi_pico', 'esp32_devkit'] },
   { title: 'Protoboard & Energia', types: ['breadboard', 'resistor', 'battery_5v'] },
-  { title: 'Entradas', types: ['button', 'potentiometer'] },
-  { title: 'Saídas', types: ['led', 'servo', 'buzzer'] },
-  { title: 'Robótica & Sensores', types: ['robot_chassis', 'hcsr04', 'ir_sensor'] },
+  { title: 'Entradas & Sensores', types: ['button', 'potentiometer', 'ldr', 'mpu6050', 'hcsr04', 'ir_sensor'] },
+  { title: 'Saídas & Displays', types: ['led', 'neopixel', 'oled_ssd1306', 'relay_5v', 'servo', 'buzzer'] },
+  { title: 'Robótica & Drivers', types: ['robot_chassis', 'l298n_module'] },
 ];
 
 export function ComponentPalette({

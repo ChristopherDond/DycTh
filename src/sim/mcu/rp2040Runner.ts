@@ -1,4 +1,5 @@
-import { GPIOPinState, RP2040 } from 'rp2040js';
+import { GPIOPinState, I2CMode, RP2040 } from 'rp2040js';
+import type { I2cControllerBridge } from '../i2c/i2cBus';
 import { parseIntelHex } from '../hexLoader';
 import { distanceToEchoCycles } from '../ultrasonic';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker } from './types';
@@ -47,6 +48,7 @@ export class Rp2040PicoRunner implements McuRunner {
   private payload: string;
   private format: 'bin' | 'hex' | 'uf2';
   private rp2040!: RP2040;
+  private i2cBridge: I2cControllerBridge | null = null;
   private serialLine = '';
   private serialLines: string[] = [];
   private tracker = new PinPulseTracker();
@@ -56,6 +58,10 @@ export class Rp2040PicoRunner implements McuRunner {
     this.payload = payload;
     this.format = format;
     this.reset();
+  }
+
+  attachI2cBridge(bridge: I2cControllerBridge): void {
+    this.i2cBridge = bridge;
   }
 
   reset(): void {
@@ -98,6 +104,26 @@ export class Rp2040PicoRunner implements McuRunner {
         this.serialLine += ch;
       }
     };
+
+    for (const i2c of this.rp2040.i2c) {
+      i2c.onStart = () => i2c.completeStart();
+      i2c.onConnect = (addr, mode) => {
+        const ack = this.i2cBridge ? this.i2cBridge.start(addr, mode === I2CMode.Read) : false;
+        i2c.completeConnect(ack);
+      };
+      i2c.onWriteByte = (value) => {
+        const ack = this.i2cBridge ? this.i2cBridge.writeByte(value) : false;
+        i2c.completeWrite(ack);
+      };
+      i2c.onReadByte = (ack) => {
+        const val = this.i2cBridge ? this.i2cBridge.readByte(ack) : 0xff;
+        i2c.completeRead(val);
+      };
+      i2c.onStop = () => {
+        this.i2cBridge?.stop();
+        i2c.completeStop();
+      };
+    }
   }
 
   private pinIndex(pinId: string): number | null {

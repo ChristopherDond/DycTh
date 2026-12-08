@@ -6,6 +6,14 @@ import type { SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { GltfPart } from './parts/GltfPart';
 import { ArduinoUnoMesh, Esp32DevkitMesh, RpiPicoMesh } from './parts/McuMeshes';
+import {
+  L298NModuleMesh,
+  LdrMesh,
+  Mpu6050Mesh,
+  NeoPixelMesh,
+  OledSsd1306Mesh,
+  Relay5vMesh,
+} from './parts/ModulesE3Meshes';
 import { LedMesh, PotentiometerMesh, PushButtonMesh, ResistorMesh, SmokePuff } from './parts/PassiveMeshes';
 import {
   Battery5vMesh,
@@ -100,6 +108,18 @@ export function PartMesh3D({
         return <RobotChassisWorkbenchMesh />;
       case 'battery_5v':
         return <Battery5vMesh />;
+      case 'oled_ssd1306':
+        return <OledSsd1306Mesh buffer={telemetry.oledBuffers[component.id]} />;
+      case 'mpu6050':
+        return <Mpu6050Mesh tiltX={component.props?.tiltX} tiltZ={component.props?.tiltZ} />;
+      case 'ldr':
+        return <LdrMesh lightLevel={component.props?.lightLevel} />;
+      case 'neopixel':
+        return <NeoPixelMesh colors={telemetry.neopixelColors[component.id]} />;
+      case 'relay_5v':
+        return <Relay5vMesh active={telemetry.relayStates[component.id]} />;
+      case 'l298n_module':
+        return <L298NModuleMesh motors={telemetry.l298nMotors[component.id]} />;
     }
   };
 

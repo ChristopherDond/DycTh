@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlacedComponent, WireConnection } from '../../catalog/components';
 import { snapComponentToBreadboards } from '../../scene/breadboardSnap';
-import { solveCircuit } from '../circuitSolver';
+import { measureCircuitNodes, solveCircuit } from '../circuitSolver';
 
 describe('solveCircuit (netlist & safety solver)', () => {
   it('computes realistic LED brightness through breadboard strips and 220 ohm resistor', () => {
@@ -175,5 +175,66 @@ describe('solveCircuit (netlist & safety solver)', () => {
       { servoId: 'srv', mcuId: 'pico', sigPin: 'GP15', powered: true },
     ]);
     expect(solved.servoAngles.srv).toBeCloseTo(90, 0);
+  });
+
+  it('switches relay COM between NC and NO, solves LDR ADC voltage, and measures nodes with multimeter', () => {
+    const components: PlacedComponent[] = [
+      { id: 'uno', type: 'arduino_uno', label: 'Uno', position: [0, 0, 0], rotationY: 0 },
+      { id: 'rel', type: 'relay_5v', label: 'Relé', position: [0.1, 0, 0], rotationY: 0 },
+      { id: 'ldr1', type: 'ldr', label: 'LDR', position: [0.15, 0, 0], rotationY: 0, props: { lightLevel: 0.8 } },
+      { id: 'r1', type: 'resistor', label: 'R1', position: [0.2, 0, 0], rotationY: 0, props: { resistanceOhm: 470 } },
+      { id: 'led_no', type: 'led', label: 'LED NO', position: [0.25, 0, 0], rotationY: 0 },
+      { id: 'oled', type: 'oled_ssd1306', label: 'OLED', position: [0.3, 0, 0], rotationY: 0 },
+      { id: 'neo', type: 'neopixel', label: 'NeoPixel', position: [0.35, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'rel', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'rel', toPinId: 'GND', color: '#111827' },
+      { id: 'w3', fromComponentId: 'uno', fromPinId: 'D7', toComponentId: 'rel', toPinId: 'IN', color: '#3b82f6' },
+      { id: 'w4', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'rel', toPinId: 'COM', color: '#ef4444' },
+      { id: 'w5', fromComponentId: 'rel', fromPinId: 'NO', toComponentId: 'r1', toPinId: 'P1', color: '#f59e0b' },
+      { id: 'w6', fromComponentId: 'r1', fromPinId: 'P2', toComponentId: 'led_no', toPinId: 'A', color: '#ef4444' },
+      { id: 'w7', fromComponentId: 'led_no', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+      // LDR
+      { id: 'w8', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'ldr1', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w9', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'ldr1', toPinId: 'GND', color: '#111827' },
+      { id: 'w10', fromComponentId: 'ldr1', fromPinId: 'AO', toComponentId: 'uno', toPinId: 'A0', color: '#22c55e' },
+      // OLED I2C
+      { id: 'w11', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'oled', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w12', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'oled', toPinId: 'GND', color: '#111827' },
+      { id: 'w13', fromComponentId: 'uno', fromPinId: 'A4', toComponentId: 'oled', toPinId: 'SDA', color: '#3b82f6' },
+      { id: 'w14', fromComponentId: 'uno', fromPinId: 'A5', toComponentId: 'oled', toPinId: 'SCL', color: '#eab308' },
+      // NeoPixel
+      { id: 'w15', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'neo', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w16', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'neo', toPinId: 'GND', color: '#111827' },
+      { id: 'w17', fromComponentId: 'uno', fromPinId: 'D6', toComponentId: 'neo', toPinId: 'DIN', color: '#a855f7' },
+    ];
+
+    const offRelay = solveCircuit(components, wires, {
+      uno: { D7: { outputActive: true, high: false, voltage: 0, duty: 0, pulseWidthUs: 0, freqHz: 0 } },
+    });
+    expect(offRelay.relayStates.rel).toBe(false);
+    expect(offRelay.ledStates.led_no.brightness).toBe(0);
+    expect(offRelay.mcuInputs.uno.A0.voltage).toBeCloseTo(4.0, 2);
+    expect(offRelay.i2cBindings).toEqual([
+      { deviceId: 'oled', deviceType: 'oled_ssd1306', mcuId: 'uno', address: 0x3c, powered: true },
+    ]);
+    expect(offRelay.neopixelBindings).toEqual([
+      { stripId: 'neo', mcuId: 'uno', dinPin: 'D6', powered: true },
+    ]);
+
+    const onRelay = solveCircuit(components, wires, {
+      uno: { D7: { outputActive: true, high: true, voltage: 5, duty: 1, pulseWidthUs: 0, freqHz: 0 } },
+    });
+    expect(onRelay.relayStates.rel).toBe(true);
+    expect(onRelay.ledStates.led_no.brightness).toBeGreaterThan(0.3);
+
+    const meter = measureCircuitNodes(components, wires, {}, 'r1:P1', 'r1:P2');
+    expect(meter.resistanceOhm).toBe(470);
+    expect(meter.continuity).toBe(false);
+
+    const cont = measureCircuitNodes(components, wires, {}, 'uno:5V', 'ldr1:VCC');
+    expect(cont.continuity).toBe(true);
+    expect(cont.voltageDiff).toBeCloseTo(0, 2);
   });
 });

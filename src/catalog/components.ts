@@ -12,7 +12,13 @@ export type ComponentType =
   | 'hcsr04'
   | 'ir_sensor'
   | 'robot_chassis'
-  | 'battery_5v';
+  | 'battery_5v'
+  | 'oled_ssd1306'
+  | 'mpu6050'
+  | 'ldr'
+  | 'neopixel'
+  | 'relay_5v'
+  | 'l298n_module';
 
 export type PinRole = 'power_5v' | 'power_3v3' | 'gnd' | 'gpio' | 'pwm' | 'adc' | 'passive';
 
@@ -53,6 +59,9 @@ export interface PlacedComponent {
     resistanceOhm?: number;
     pressed?: boolean;
     potValue?: number; // 0..1
+    lightLevel?: number; // 0..1 (LDR ambient light)
+    tiltX?: number; // -90..90 deg (MPU6050 bench tilt)
+    tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
     firmwarePresetId?: string;
     code?: string;
@@ -358,6 +367,88 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     pins: [
       { id: 'VCC', label: '+5V', localPos: [-0.010, 0.010, 0.014], role: 'power_5v' },
       { id: 'GND', label: 'GND', localPos: [0.010, 0.010, 0.014], role: 'gnd' },
+    ],
+  },
+  oled_ssd1306: {
+    type: 'oled_ssd1306',
+    name: 'Display OLED SSD1306',
+    category: 'output',
+    description: 'Display I2C 128×64 (endereço 0x3C) atualizado ao vivo em 3D.',
+    size: [0.032, 0.010, 0.032],
+    pins: [
+      { id: 'GND', label: 'GND', localPos: [-0.0075, 0.005, -0.014], role: 'passive' },
+      { id: 'VCC', label: 'VCC', localPos: [-0.0025, 0.005, -0.014], role: 'passive' },
+      { id: 'SCL', label: 'SCL', localPos: [0.0025, 0.005, -0.014], role: 'passive' },
+      { id: 'SDA', label: 'SDA', localPos: [0.0075, 0.005, -0.014], role: 'passive' },
+    ],
+  },
+  mpu6050: {
+    type: 'mpu6050',
+    name: 'IMU MPU6050 (I2C)',
+    category: 'sensor',
+    description: 'Acelerômetro e giroscópio 6 eixos (endereço 0x68) acoplado à física 3D.',
+    size: [0.024, 0.008, 0.018],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.0075, 0.005, 0.007], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [-0.0025, 0.005, 0.007], role: 'passive' },
+      { id: 'SCL', label: 'SCL', localPos: [0.0025, 0.005, 0.007], role: 'passive' },
+      { id: 'SDA', label: 'SDA', localPos: [0.0075, 0.005, 0.007], role: 'passive' },
+    ],
+  },
+  ldr: {
+    type: 'ldr',
+    name: 'Sensor de Luz LDR',
+    category: 'sensor',
+    description: 'Fotoresistor analógico (0..VCC) controlado pelo nível de luz ambiente.',
+    size: [0.022, 0.010, 0.026],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, -0.011], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [0, 0.005, -0.011], role: 'passive' },
+      { id: 'AO', label: 'AO', localPos: [0.006, 0.005, -0.011], role: 'passive' },
+    ],
+  },
+  neopixel: {
+    type: 'neopixel',
+    name: 'Anel NeoPixel 8× WS2812',
+    category: 'output',
+    description: '8 LEDs RGB endereçáveis via pino único DIN (800 kHz / pixelsShow).',
+    size: [0.036, 0.008, 0.036],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, 0.016], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [0, 0.005, 0.016], role: 'passive' },
+      { id: 'DIN', label: 'DIN', localPos: [0.006, 0.005, 0.016], role: 'passive' },
+    ],
+  },
+  relay_5v: {
+    type: 'relay_5v',
+    name: 'Módulo Relé 5V',
+    category: 'output',
+    description: 'Chave eletromecânica SPDT: comuta contato COM entre NC e NO quando acionada.',
+    size: [0.038, 0.020, 0.028],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.017, 0.005, -0.006], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [-0.017, 0.005, 0], role: 'passive' },
+      { id: 'IN', label: 'IN', localPos: [-0.017, 0.005, 0.006], role: 'passive' },
+      { id: 'NO', label: 'NO', localPos: [0.017, 0.008, -0.006], role: 'passive' },
+      { id: 'COM', label: 'COM', localPos: [0.017, 0.008, 0], role: 'passive' },
+      { id: 'NC', label: 'NC', localPos: [0.017, 0.008, 0.006], role: 'passive' },
+    ],
+  },
+  l298n_module: {
+    type: 'l298n_module',
+    name: 'Módulo Ponte H L298N',
+    category: 'robotics',
+    description: 'Driver dual de motores DC avulso para bancada (IN1..IN4 + ENA/ENB).',
+    size: [0.048, 0.024, 0.048],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.021, 0.008, -0.021], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [-0.015, 0.008, -0.021], role: 'passive' },
+      { id: 'IN1', label: 'IN1', localPos: [-0.009, 0.008, -0.021], role: 'passive' },
+      { id: 'IN2', label: 'IN2', localPos: [-0.003, 0.008, -0.021], role: 'passive' },
+      { id: 'ENA', label: 'ENA', localPos: [0.003, 0.008, -0.021], role: 'passive' },
+      { id: 'IN3', label: 'IN3', localPos: [0.009, 0.008, -0.021], role: 'passive' },
+      { id: 'IN4', label: 'IN4', localPos: [0.015, 0.008, -0.021], role: 'passive' },
+      { id: 'ENB', label: 'ENB', localPos: [0.021, 0.008, -0.021], role: 'passive' },
     ],
   },
 };

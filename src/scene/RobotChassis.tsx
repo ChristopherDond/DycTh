@@ -7,9 +7,11 @@ import type { PlacedComponent } from '../catalog/components';
 import type { SolvedCircuit } from '../sim/circuitSolver';
 import { computeDcMotorDrive } from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
+import type { ImuMotionSample } from '../sim/simWorker';
 import { ArenaMode, getTerrainZoneAt, isWorldAlive } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
 import { ArduinoUnoMesh, Esp32DevkitMesh, RpiPicoMesh } from './parts/McuMeshes';
+import { Mpu6050Mesh, NeoPixelMesh, OledSsd1306Mesh } from './parts/ModulesE3Meshes';
 import { Hcsr04Mesh, ServoMesh } from './parts/SensorActuatorMeshes';
 
 export interface RobotHardwareBindings {
@@ -17,6 +19,8 @@ export interface RobotHardwareBindings {
   hcsr04Bindings: SolvedCircuit['hcsr04Bindings'];
   irBindings: SolvedCircuit['irBindings'];
   servoBindings: SolvedCircuit['servoBindings'];
+  i2cBindings?: SolvedCircuit['i2cBindings'];
+  neopixelBindings?: SolvedCircuit['neopixelBindings'];
 }
 
 export function computeRadarRayLocal(angleDeg: number): [number, number, number] {
@@ -36,11 +40,18 @@ export function resolveMountedRobotHardware(
     .filter((b) => b.powered)
     .slice()
     .sort((a, b) => (compMap.get(a.sensorId)?.position[0] ?? 0) - (compMap.get(b.sensorId)?.position[0] ?? 0));
+  const i2cActive = (bindings.i2cBindings ?? []).filter((b) => b.powered);
+  const oleds = i2cActive.filter((b) => b.deviceType === 'oled_ssd1306');
+  const imus = i2cActive.filter((b) => b.deviceType === 'mpu6050');
+  const neopixels = (bindings.neopixelBindings ?? []).filter((b) => b.powered);
   return {
     mcu,
     sonars,
     servos,
     irs,
+    oleds,
+    imus,
+    neopixels,
     radarMode: servos.length > 0 && sonars.length > 0,
   };
 }
@@ -214,6 +225,10 @@ export function RobotChassis({
   const tmpForward = useMemo(() => new THREE.Vector3(), []);
   const tmpOrigin = useMemo(() => new THREE.Vector3(), []);
   const tmpIr = useMemo(() => new THREE.Vector3(), []);
+  const tmpVel = useMemo(() => new THREE.Vector3(), []);
+  const tmpAng = useMemo(() => new THREE.Vector3(), []);
+  const tmpInvQuat = useMemo(() => new THREE.Quaternion(), []);
+  const prevVelRef = useRef(new THREE.Vector3());
 
   useFrame((_, delta) => {
     const bodies = bodiesRef.current;
@@ -330,7 +345,34 @@ export function RobotChassis({
       }
     });
 
-    bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId);
+    // 5. Compute body-frame IMU acceleration/gyro from Rapier3D physics
+    const imuMotionBySensorId: Record<string, ImuMotionSample> = {};
+    if (liveHw.imus.length > 0) {
+      const lv = chassis.linvel();
+      const av = chassis.angvel();
+      const dt = Math.max(1 / 120, Math.min(0.05, delta));
+      tmpVel.set(lv.x, lv.y, lv.z);
+      tmpInvQuat.copy(tmpQuat).invert();
+      // World proper acceleration = (dv/dt) - g_world = (dv/dt) + (0, +9.81, 0)
+      const worldAx = (tmpVel.x - prevVelRef.current.x) / dt;
+      const worldAy = (tmpVel.y - prevVelRef.current.y) / dt + 9.81;
+      const worldAz = (tmpVel.z - prevVelRef.current.z) / dt;
+      prevVelRef.current.copy(tmpVel);
+
+      tmpVel.set(worldAx, worldAy, worldAz).applyQuaternion(tmpInvQuat).divideScalar(9.81);
+      tmpAng.set(av.x, av.y, av.z).applyQuaternion(tmpInvQuat).multiplyScalar(180 / Math.PI);
+      const sample: ImuMotionSample = {
+        axG: tmpVel.x,
+        ayG: tmpVel.z,
+        azG: tmpVel.y,
+        gxDegS: tmpAng.x,
+        gyDegS: tmpAng.z,
+        gzDegS: tmpAng.y,
+      };
+      for (const imu of liveHw.imus) imuMotionBySensorId[imu.deviceId] = sample;
+    }
+
+    bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId, imuMotionBySensorId);
   });
 
   return (
@@ -365,6 +407,24 @@ export function RobotChassis({
         {hw.servos.length > 0 && (
           <group position={[0, 0.022, 0.104]} rotation={[0, -Math.PI / 2, 0]}>
             <ServoMesh angleDeg={activeServoAngle} />
+          </group>
+        )}
+        {/* Mounted OLED SSD1306 */}
+        {hw.oleds.length > 0 && (
+          <group position={[-0.062, 0.022, 0.078]} scale={1.15}>
+            <OledSsd1306Mesh buffer={telemetry.oledBuffers[hw.oleds[0].deviceId]} />
+          </group>
+        )}
+        {/* Mounted MPU6050 IMU */}
+        {hw.imus.length > 0 && (
+          <group position={[0.064, 0.022, 0.072]} scale={1.15}>
+            <Mpu6050Mesh />
+          </group>
+        )}
+        {/* Mounted NeoPixel ring */}
+        {hw.neopixels.length > 0 && (
+          <group position={[0.065, 0.022, -0.085]} scale={1.2}>
+            <NeoPixelMesh colors={telemetry.neopixelColors[hw.neopixels[0].stripId]} />
           </group>
         )}
         {/* Mounted HC-SR04 (rotating radar turret if paired with servo, else fixed bumper mount) */}
