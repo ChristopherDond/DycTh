@@ -1,0 +1,186 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Canvas } from '@react-three/fiber';
+import { Grid, OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import type { PlacedComponent, WireConnection } from '../catalog/components';
+import type { WorkspaceViewMode } from '../projects/projectStore';
+import type { SimBridge, SimTelemetry } from '../sim/simBridge';
+import { createTrackCanvas } from './lineTrack';
+import {
+  ARENA_OBSTACLES,
+  ArenaMode,
+  createArenaWorld,
+  initRapier,
+  markWorldFreed,
+} from './PhysicsWorld';
+import { RobotChassis } from './RobotChassis';
+import { PendingWireStart, WorkbenchScene } from './WorkbenchScene';
+
+interface SceneCanvasProps {
+  viewMode: WorkspaceViewMode;
+  components: PlacedComponent[];
+  wires: WireConnection[];
+  telemetry: SimTelemetry;
+  bridge: SimBridge;
+  resetCounter: number;
+  selectedComponentId: string | null;
+  selectedWireId: string | null;
+  pendingWireStart: PendingWireStart | null;
+  wireColor: string;
+  onSelectComponent: (id: string | null) => void;
+  onSelectWire: (id: string | null) => void;
+  onMoveComponent: (id: string, pos: [number, number, number]) => void;
+  onPinClick: (componentId: string, pinId: string) => void;
+  onButtonPress: (componentId: string, pressed: boolean) => void;
+  onHoverPin: (text: string | null) => void;
+}
+
+export function SceneCanvas({
+  viewMode,
+  components,
+  wires,
+  telemetry,
+  bridge,
+  resetCounter,
+  selectedComponentId,
+  selectedWireId,
+  pendingWireStart,
+  wireColor,
+  onSelectComponent,
+  onSelectWire,
+  onMoveComponent,
+  onPinClick,
+  onButtonPress,
+  onHoverPin,
+}: SceneCanvasProps) {
+  const [dragging, setDragging] = useState(false);
+  const arenaMode: ArenaMode = viewMode === 'line-track' ? 'line-track' : 'obstacles';
+
+  const [rapierState, setRapierState] = useState<{
+    rapier: typeof RAPIER;
+    world: RAPIER.World;
+  } | null>(null);
+
+  const trackTexture = useMemo(() => {
+    const canvas = createTrackCanvas(1024);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 8;
+    return tex;
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'workbench') {
+      setRapierState(null);
+      return;
+    }
+    let active = true;
+    let createdWorld: RAPIER.World | null = null;
+
+    initRapier().then((rapier) => {
+      if (!active) return;
+      createdWorld = createArenaWorld(rapier, arenaMode);
+      setRapierState({ rapier, world: createdWorld });
+    });
+
+    return () => {
+      active = false;
+      setRapierState(null);
+      const w = createdWorld;
+      createdWorld = null;
+      if (w) {
+        markWorldFreed(w);
+        queueMicrotask(() => w.free());
+      }
+    };
+  }, [viewMode, arenaMode]);
+
+  const visibleObstacles =
+    arenaMode === 'obstacles'
+      ? ARENA_OBSTACLES
+      : ARENA_OBSTACLES.filter((o) => o.id.startsWith('wall-'));
+
+  const cameraPos: [number, number, number] =
+    viewMode === 'workbench' ? [0, 0.34, 0.24] : [1.8, 1.8, 2.2];
+
+  return (
+    <div style={{ flex: 1, height: '100%', position: 'relative', background: '#0b1120' }}>
+      <Canvas
+        key={viewMode === 'workbench' ? 'cam-wb' : 'cam-arena'}
+        shadows
+        camera={{ position: cameraPos, fov: 48, near: 0.01, far: 40 }}
+      >
+        <color attach="background" args={['#0b1120']} />
+        <ambientLight intensity={0.75} />
+        <directionalLight position={viewMode === 'workbench' ? [0.4, 0.8, 0.5] : [4, 6, 3]} intensity={1.4} castShadow />
+
+        {viewMode === 'workbench' ? (
+          <WorkbenchScene
+            components={components}
+            wires={wires}
+            telemetry={telemetry}
+            bridge={bridge}
+            selectedComponentId={selectedComponentId}
+            selectedWireId={selectedWireId}
+            pendingWireStart={pendingWireStart}
+            wireColor={wireColor}
+            onSelectComponent={onSelectComponent}
+            onSelectWire={onSelectWire}
+            onMoveComponent={onMoveComponent}
+            onPinClick={onPinClick}
+            onButtonPress={onButtonPress}
+            onHoverPin={onHoverPin}
+            onDraggingChange={setDragging}
+          />
+        ) : (
+          <>
+            {arenaMode === 'obstacles' && (
+              <Grid
+                args={[6, 6]}
+                cellSize={0.25}
+                cellColor="#1e293b"
+                sectionSize={1}
+                sectionColor="#334155"
+                fadeDistance={10}
+              />
+            )}
+            <mesh key={`ground-${arenaMode}`} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]} receiveShadow>
+              <planeGeometry args={[6, 6]} />
+              {arenaMode === 'line-track' ? (
+                <meshStandardMaterial key="mat-track" map={trackTexture} roughness={0.9} />
+              ) : (
+                <meshStandardMaterial key="mat-obs" color="#0f172a" roughness={0.9} />
+              )}
+            </mesh>
+            {visibleObstacles.map((obs) => (
+              <mesh key={obs.id} position={obs.position} castShadow receiveShadow>
+                <boxGeometry
+                  args={[obs.halfExtents[0] * 2, obs.halfExtents[1] * 2, obs.halfExtents[2] * 2]}
+                />
+                <meshStandardMaterial color={obs.color} roughness={0.6} />
+              </mesh>
+            ))}
+            {rapierState && (
+              <RobotChassis
+                rapier={rapierState.rapier}
+                world={rapierState.world}
+                bridge={bridge}
+                components={components}
+                resetCounter={resetCounter}
+                arenaMode={arenaMode}
+              />
+            )}
+          </>
+        )}
+
+        <OrbitControls
+          makeDefault
+          enabled={!dragging}
+          maxPolarAngle={Math.PI / 2 - 0.04}
+          minDistance={viewMode === 'workbench' ? 0.08 : 0.5}
+          maxDistance={viewMode === 'workbench' ? 1.4 : 12}
+        />
+      </Canvas>
+    </div>
+  );
+}
