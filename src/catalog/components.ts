@@ -34,6 +34,12 @@ export interface ComponentDefinition {
   isMcu?: boolean;
   logicVoltage?: number;
   maxPinCurrentMa?: number;
+  /** Optional external Draco-compressed .glb URL (e.g. '/models/arduino_uno.glb') */
+  modelUrl?: string;
+  modelScale?: number;
+  modelOffset?: [number, number, number];
+  /** Pin footprint in 2.54mm columns/rows for direct breadboard snapping (Etapa E2) */
+  breadboardFootprint?: Array<{ pinId: string; colOffset: number; rowOffset: number }>;
 }
 
 export interface PlacedComponent {
@@ -230,6 +236,10 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'A', label: 'Anodo (+)', localPos: [-0.004, 0.004, 0], role: 'passive' },
       { id: 'K', label: 'Catodo (-)', localPos: [0.004, 0.004, 0], role: 'passive' },
     ],
+    breadboardFootprint: [
+      { pinId: 'A', colOffset: 0, rowOffset: 0 },
+      { pinId: 'K', colOffset: 1, rowOffset: 0 },
+    ],
   },
   resistor: {
     type: 'resistor',
@@ -241,6 +251,10 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'P1', label: 'Term 1', localPos: [-0.010, 0.004, 0], role: 'passive' },
       { id: 'P2', label: 'Term 2', localPos: [0.010, 0.004, 0], role: 'passive' },
     ],
+    breadboardFootprint: [
+      { pinId: 'P1', colOffset: 0, rowOffset: 0 },
+      { pinId: 'P2', colOffset: 4, rowOffset: 0 },
+    ],
   },
   button: {
     type: 'button',
@@ -251,6 +265,10 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     pins: [
       { id: 'A', label: 'Pin A', localPos: [-0.008, 0.004, 0], role: 'passive' },
       { id: 'B', label: 'Pin B', localPos: [0.008, 0.004, 0], role: 'passive' },
+    ],
+    breadboardFootprint: [
+      { pinId: 'A', colOffset: 0, rowOffset: 0 },
+      { pinId: 'B', colOffset: 3, rowOffset: 0 },
     ],
   },
   potentiometer: {

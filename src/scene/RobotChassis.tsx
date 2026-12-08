@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent } from '../catalog/components';
 import type { SimBridge } from '../sim/simBridge';
 import { ArenaMode, isWorldAlive } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
+import { getHcsr04Texture, getUnoSilkTexture } from './parts/pcbTextures';
 
 interface RobotChassisProps {
   rapier: typeof RAPIER;
@@ -259,33 +261,39 @@ export function RobotChassis({
     <group>
       {/* Chassis */}
       <group ref={chassisMeshRef}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.20, 0.05, 0.26]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.2} />
-        </mesh>
+        <RoundedBox args={[0.20, 0.044, 0.26]} radius={0.006} smoothness={3} castShadow receiveShadow>
+          <meshPhysicalMaterial color="#1e293b" roughness={0.28} clearcoat={0.75} metalness={0.15} />
+        </RoundedBox>
         {/* Virtual Arduino Uno board on top */}
-        <mesh position={[0, 0.032, -0.02]} castShadow>
-          <boxGeometry args={[0.07, 0.012, 0.09]} />
-          <meshStandardMaterial color="#0284c7" roughness={0.3} />
+        <RoundedBox args={[0.072, 0.010, 0.095]} radius={0.002} smoothness={2} position={[0, 0.028, -0.02]} castShadow>
+          <meshStandardMaterial map={getUnoSilkTexture()} roughness={0.35} />
+        </RoundedBox>
+        {/* L298N Red Driver Heatsink */}
+        <mesh position={[0, 0.029, -0.085]} castShadow>
+          <boxGeometry args={[0.045, 0.014, 0.036]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.35} />
         </mesh>
         {/* LED D13 */}
-        <mesh position={[0.02, 0.042, 0.0]}>
-          <sphereGeometry args={[0.008, 12, 12]} />
+        <mesh position={[0.02, 0.036, 0.0]}>
+          <sphereGeometry args={[0.007, 12, 12]} />
           <meshStandardMaterial ref={led13MeshRef} color="#78350f" emissive="#000000" />
         </mesh>
         {/* HC-SR04 front ultrasonic module */}
-        <mesh position={[0, 0.02, 0.135]} castShadow>
-          <boxGeometry args={[0.09, 0.035, 0.015]} />
-          <meshStandardMaterial color="#0ea5e9" />
-        </mesh>
-        <mesh position={[-0.022, 0.02, 0.145]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.014, 0.014, 0.012, 16]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.2} />
-        </mesh>
-        <mesh position={[0.022, 0.02, 0.145]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.014, 0.014, 0.012, 16]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.2} />
-        </mesh>
+        <RoundedBox args={[0.092, 0.036, 0.014]} radius={0.002} smoothness={2} position={[0, 0.02, 0.135]} castShadow>
+          <meshStandardMaterial map={getHcsr04Texture()} roughness={0.35} />
+        </RoundedBox>
+        {[-0.022, 0.022].map((tx, i) => (
+          <group key={i} position={[tx, 0.02, 0.145]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.014, 0.014, 0.014, 20]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.18} />
+            </mesh>
+            <mesh position={[0, 0, 0.0075]}>
+              <circleGeometry args={[0.0105, 16]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.7} />
+            </mesh>
+          </group>
+        ))}
         {/* Rear caster ball */}
         <mesh position={[0, -0.028, -0.10]}>
           <sphereGeometry args={[0.022, 12, 12]} />
@@ -305,24 +313,32 @@ export function RobotChassis({
       {/* Left Wheel */}
       <group ref={leftWheelMeshRef}>
         <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.045, 0.045, 0.028, 24]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.8} />
+          <cylinderGeometry args={[0.045, 0.045, 0.028, 28]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.85} />
         </mesh>
-        <mesh position={[-0.0145, 0.022, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <boxGeometry args={[0.018, 0.002, 0.006]} />
-          <meshBasicMaterial color="#eab308" />
+        <mesh rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.026, 0.026, 0.029, 20]} />
+          <meshStandardMaterial color="#eab308" roughness={0.35} />
+        </mesh>
+        <mesh position={[-0.015, 0.020, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <boxGeometry args={[0.016, 0.002, 0.006]} />
+          <meshBasicMaterial color="#0f172a" />
         </mesh>
       </group>
 
       {/* Right Wheel */}
       <group ref={rightWheelMeshRef}>
         <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.045, 0.045, 0.028, 24]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.8} />
+          <cylinderGeometry args={[0.045, 0.045, 0.028, 28]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.85} />
         </mesh>
-        <mesh position={[0.0145, 0.022, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <boxGeometry args={[0.018, 0.002, 0.006]} />
-          <meshBasicMaterial color="#eab308" />
+        <mesh rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.026, 0.026, 0.029, 20]} />
+          <meshStandardMaterial color="#eab308" roughness={0.35} />
+        </mesh>
+        <mesh position={[0.015, 0.020, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <boxGeometry args={[0.016, 0.002, 0.006]} />
+          <meshBasicMaterial color="#0f172a" />
         </mesh>
       </group>
 
