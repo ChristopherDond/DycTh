@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { buzzerAudio } from './audio/buzzerAudio';
 import {
   COMPONENT_CATALOG,
@@ -16,12 +16,15 @@ import {
   WorkspaceViewMode,
 } from './projects/projectStore';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
-import { SceneCanvas } from './scene/SceneCanvas';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from './sim/presets';
 import { SimBridge, SimTelemetry } from './sim/simBridge';
+
+const SceneCanvas = lazy(() =>
+  import('./scene/SceneCanvas').then((m) => ({ default: m.SceneCanvas })),
+);
 
 const INITIAL_TELEMETRY: SimTelemetry = {
   running: false,
@@ -44,6 +47,9 @@ const INITIAL_TELEMETRY: SimTelemetry = {
   oledBuffers: {},
   neopixelColors: {},
   pwmHistory: {},
+  iotLogs: [],
+  mqttWsUrl: '',
+  mqttWsConnected: false,
   distanceM: null,
   serialLogs: [],
   error: null,
@@ -380,51 +386,59 @@ export function App() {
         )}
 
         <div style={{ flex: 1, position: 'relative', display: 'flex' }}>
-          <SceneCanvas
-            viewMode={viewMode}
-            components={components}
-            wires={wires}
-            telemetry={telemetry}
-            bridge={bridge}
-            resetCounter={resetCounter}
-            selectedComponentId={selectedComponentId}
-            selectedWireId={selectedWireId}
-            pendingWireStart={pendingWireStart}
-            wireColor={wireColor}
-            onSelectComponent={setSelectedComponentId}
-            onSelectWire={setSelectedWireId}
-            onMoveComponent={(id, pos) =>
-              setComponents((prev) => {
-                const moved = prev.find((c) => c.id === id);
-                if (!moved) return prev;
-                if (moved.type === 'breadboard') {
-                  const dx = pos[0] - moved.position[0];
-                  const dy = pos[1] - moved.position[1];
-                  const dz = pos[2] - moved.position[2];
-                  const mountedIds = new Set(
-                    findBreadboardPinContacts(prev)
-                      .filter((ct) => ct.breadboardId === id)
-                      .map((ct) => ct.componentId),
-                  );
-                  return prev.map((c) => {
-                    if (c.id === id) return { ...c, position: pos };
-                    if (mountedIds.has(c.id)) {
-                      return { ...c, position: [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz] };
-                    }
-                    return c;
-                  });
-                }
-                return prev.map((c) => (c.id === id ? { ...c, position: pos } : c));
-              })
+          <Suspense
+            fallback={
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0b1120', color: '#94a3b8', fontSize: 13 }}>
+                Carregando motor 3D...
+              </div>
             }
-            onPinClick={handlePinClick}
-            onButtonPress={(id, pressed) =>
-              setComponents((prev) =>
-                prev.map((c) => (c.id === id ? { ...c, props: { ...c.props, pressed } } : c)),
-              )
-            }
-            onHoverPin={setHoverPin}
-          />
+          >
+            <SceneCanvas
+              viewMode={viewMode}
+              components={components}
+              wires={wires}
+              telemetry={telemetry}
+              bridge={bridge}
+              resetCounter={resetCounter}
+              selectedComponentId={selectedComponentId}
+              selectedWireId={selectedWireId}
+              pendingWireStart={pendingWireStart}
+              wireColor={wireColor}
+              onSelectComponent={setSelectedComponentId}
+              onSelectWire={setSelectedWireId}
+              onMoveComponent={(id, pos) =>
+                setComponents((prev) => {
+                  const moved = prev.find((c) => c.id === id);
+                  if (!moved) return prev;
+                  if (moved.type === 'breadboard') {
+                    const dx = pos[0] - moved.position[0];
+                    const dy = pos[1] - moved.position[1];
+                    const dz = pos[2] - moved.position[2];
+                    const mountedIds = new Set(
+                      findBreadboardPinContacts(prev)
+                        .filter((ct) => ct.breadboardId === id)
+                        .map((ct) => ct.componentId),
+                    );
+                    return prev.map((c) => {
+                      if (c.id === id) return { ...c, position: pos };
+                      if (mountedIds.has(c.id)) {
+                        return { ...c, position: [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz] };
+                      }
+                      return c;
+                    });
+                  }
+                  return prev.map((c) => (c.id === id ? { ...c, position: pos } : c));
+                })
+              }
+              onPinClick={handlePinClick}
+              onButtonPress={(id, pressed) =>
+                setComponents((prev) =>
+                  prev.map((c) => (c.id === id ? { ...c, props: { ...c.props, pressed } } : c)),
+                )
+              }
+              onHoverPin={setHoverPin}
+            />
+          </Suspense>
 
           {/* Top-left floating status pills inside 3D viewport */}
           <div
@@ -531,6 +545,8 @@ export function App() {
           onProbeAChange={setProbeA}
           onProbeBChange={setProbeB}
           onRequestProbeCapture={setProbeCaptureSlot}
+          onPublishMqtt={(topic, payload) => bridge.publishMqtt(topic, payload)}
+          onConnectMqttWs={(url) => bridge.connectMqttWs(url)}
           onToggleMute={() => setMuted((m) => !m)}
           onToggleRun={() => bridge.setRunning(!telemetry.running)}
           onReset={() => {

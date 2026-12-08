@@ -1,31 +1,170 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
-function runCompile(sketchDir: string, outDir: string): Promise<{ stdout: string; stderr: string }> {
+export type CompileBoard = 'arduino_uno' | 'rpi_pico' | 'esp32_devkit';
+export type CompileFormat = 'hex' | 'uf2' | 'bin' | 'wasm';
+
+export interface CompileResult {
+  binary: string;
+  format: CompileFormat;
+  hex?: string;
+  stdout: string;
+  cached: boolean;
+  hash: string;
+}
+
+export type BoardCompilerFn = (code: string) => Promise<{
+  binary: string;
+  format: CompileFormat;
+  stdout: string;
+}>;
+
+const DEFAULT_CACHE_DIR = join(tmpdir(), 'dycth-compile-cache');
+
+function runArduinoCli(fqbn: string, code: string): Promise<{ binary: string; format: CompileFormat; stdout: string }> {
   return new Promise((resolve, reject) => {
-    execFile(
-      'arduino-cli',
-      ['compile', '--fqbn', 'arduino:avr:uno', '--output-dir', outDir, sketchDir],
-      { timeout: 30_000 },
-      (err, stdout, stderr) => {
-        if (err) {
-          const msg = (err as NodeJS.ErrnoException).code === 'ENOENT'
-            ? 'arduino-cli não encontrado no PATH. Instale com: winget install ArduinoSA.CLI && arduino-cli core install arduino:avr'
-            : stderr || err.message;
-          reject(new Error(msg));
-          return;
-        }
-        resolve({ stdout, stderr });
-      },
-    );
+    void (async () => {
+      let workDir = '';
+      try {
+        workDir = await mkdtemp(join(tmpdir(), 'dycth-cli-'));
+        const sketchDir = join(workDir, 'sketch');
+        const outDir = join(workDir, 'out');
+        await mkdir(sketchDir, { recursive: true });
+        await mkdir(outDir, { recursive: true });
+        await writeFile(join(sketchDir, 'sketch.ino'), code, 'utf8');
+
+        execFile(
+          'arduino-cli',
+          ['compile', '--fqbn', fqbn, '--output-dir', outDir, sketchDir],
+          { timeout: 45_000 },
+          async (err, stdout, stderr) => {
+            try {
+              if (err) {
+                const msg =
+                  (err as NodeJS.ErrnoException).code === 'ENOENT'
+                    ? `arduino-cli não encontrado no PATH. Instale e adicione o core (${fqbn}).`
+                    : stderr || err.message;
+                reject(new Error(msg));
+                return;
+              }
+              const files = await readdir(outDir);
+              if (fqbn.startsWith('arduino:avr')) {
+                const hex = await readFile(join(outDir, 'sketch.ino.hex'), 'utf8');
+                resolve({ binary: hex, format: 'hex', stdout });
+                return;
+              }
+              const uf2Name = files.find((f) => f.endsWith('.uf2'));
+              if (uf2Name) {
+                const buf = await readFile(join(outDir, uf2Name));
+                resolve({ binary: buf.toString('base64'), format: 'uf2', stdout });
+                return;
+              }
+              const binName = files.find((f) => f.endsWith('.bin'));
+              if (binName) {
+                const buf = await readFile(join(outDir, binName));
+                resolve({ binary: buf.toString('base64'), format: 'bin', stdout });
+                return;
+              }
+              reject(new Error(`Binário não gerado em ${outDir} para ${fqbn}`));
+            } catch (readErr) {
+              reject(readErr);
+            } finally {
+              await rm(workDir, { recursive: true, force: true }).catch(() => {});
+            }
+          },
+        );
+      } catch (setupErr) {
+        if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
+        reject(setupErr);
+      }
+    })();
   });
 }
 
+async function runEsp32WasmBuild(code: string): Promise<{ binary: string; format: CompileFormat; stdout: string }> {
+  try {
+    const modPath = '@hdevlop/esp32-wasm/build';
+    const mod = (await import(/* @vite-ignore */ modPath)) as {
+      buildSketchAsync?: (
+        src: string,
+        opts?: { cacheDir?: string; keep?: boolean; emsdk?: 'local' | 'docker' },
+      ) => Promise<Uint8Array>;
+    };
+    if (!mod.buildSketchAsync) {
+      throw new Error('@hdevlop/esp32-wasm/build não expõe buildSketchAsync.');
+    }
+    const wasmBytes = await mod.buildSketchAsync(code, {
+      cacheDir: join(DEFAULT_CACHE_DIR, 'esp32-objs'),
+      keep: false,
+    });
+    return {
+      binary: Buffer.from(wasmBytes).toString('base64'),
+      format: 'wasm',
+      stdout: 'ESP32 WASM compilado com sucesso',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Falha ao compilar ESP32 WASM (requer Docker ou Emscripten em++/wasm-opt no PATH): ${msg}`,
+    );
+  }
+}
+
+const DEFAULT_COMPILERS: Record<CompileBoard, BoardCompilerFn> = {
+  arduino_uno: (code) => runArduinoCli('arduino:avr:uno', code),
+  rpi_pico: (code) => runArduinoCli('rp2040:rp2040:rpipico', code),
+  esp32_devkit: (code) => runEsp32WasmBuild(code),
+};
+
+export async function compileSketchWithCache(
+  input: { code: string; board?: CompileBoard },
+  options?: {
+    cacheDir?: string;
+    compilers?: Partial<Record<CompileBoard, BoardCompilerFn>>;
+  },
+): Promise<CompileResult> {
+  const board: CompileBoard = input.board ?? 'arduino_uno';
+  const cacheDir = options?.cacheDir ?? DEFAULT_CACHE_DIR;
+  const hash = createHash('sha256').update(`${board}\n${input.code}`).digest('hex');
+  const cacheFile = join(cacheDir, `${hash}.json`);
+
+  try {
+    const cachedRaw = await readFile(cacheFile, 'utf8');
+    const parsed = JSON.parse(cachedRaw) as { binary: string; format: CompileFormat; stdout: string };
+    return {
+      binary: parsed.binary,
+      format: parsed.format,
+      hex: parsed.format === 'hex' ? parsed.binary : undefined,
+      stdout: parsed.stdout,
+      cached: true,
+      hash,
+    };
+  } catch {
+    // Cache miss — invoke board compiler
+  }
+
+  const compiler = options?.compilers?.[board] ?? DEFAULT_COMPILERS[board];
+  const built = await compiler(input.code);
+
+  await mkdir(cacheDir, { recursive: true });
+  await writeFile(cacheFile, JSON.stringify(built), 'utf8').catch(() => {});
+
+  return {
+    binary: built.binary,
+    format: built.format,
+    hex: built.format === 'hex' ? built.binary : undefined,
+    stdout: built.stdout,
+    cached: false,
+    hash,
+  };
+}
+
 /**
- * Vite dev middleware exposing POST /api/compile to compile Arduino .ino -> .hex via local arduino-cli.
+ * Vite dev middleware exposing POST /api/compile for Uno (.hex), Pico (.uf2/.bin), and ESP32 (.wasm) with SHA-256 cache.
  */
 export function arduinoCompilerPlugin(): Plugin {
   return {
@@ -40,33 +179,21 @@ export function arduinoCompilerPlugin(): Plugin {
 
         let body = '';
         for await (const chunk of req) body += chunk;
-
         res.setHeader('Content-Type', 'application/json');
 
-        let workDir = '';
         try {
-          const parsed = JSON.parse(body) as { code?: string };
+          const parsed = JSON.parse(body) as { code?: string; board?: CompileBoard };
           if (!parsed.code || typeof parsed.code !== 'string') {
             res.statusCode = 400;
             res.end(JSON.stringify({ error: 'Missing "code" string in request body' }));
             return;
           }
 
-          workDir = await mkdtemp(join(tmpdir(), 'dycth-ino-'));
-          const sketchName = 'sketch';
-          const sketchDir = join(workDir, sketchName);
-          const outDir = join(workDir, 'out');
-          await import('node:fs/promises').then(async (fs) => {
-            await fs.mkdir(sketchDir, { recursive: true });
-            await fs.mkdir(outDir, { recursive: true });
-          });
-
-          await writeFile(join(sketchDir, `${sketchName}.ino`), parsed.code, 'utf8');
-          const { stdout } = await runCompile(sketchDir, outDir);
-          const hex = await readFile(join(outDir, `${sketchName}.ino.hex`), 'utf8');
-
+          const board: CompileBoard =
+            parsed.board === 'rpi_pico' || parsed.board === 'esp32_devkit' ? parsed.board : 'arduino_uno';
+          const result = await compileSketchWithCache({ code: parsed.code, board });
           res.statusCode = 200;
-          res.end(JSON.stringify({ hex, stdout }));
+          res.end(JSON.stringify(result));
         } catch (err) {
           res.statusCode = 422;
           res.end(
@@ -74,10 +201,6 @@ export function arduinoCompilerPlugin(): Plugin {
               error: err instanceof Error ? err.message : String(err),
             }),
           );
-        } finally {
-          if (workDir) {
-            rm(workDir, { recursive: true, force: true }).catch(() => {});
-          }
         }
       });
     },

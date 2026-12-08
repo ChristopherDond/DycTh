@@ -4,6 +4,7 @@ import { computeHBridgeDrive, MotorCommand } from './hbridge';
 import { I2cControllerBridge } from './i2c/i2cBus';
 import { Mpu6050Device } from './i2c/mpu6050';
 import { Ssd1306Device } from './i2c/ssd1306';
+import { createEsp32TcpRouter, type IotEvent, VirtualMqttBroker } from './iot/mqttBridge';
 import { AvrUnoRunner } from './mcu/avrRunner';
 import { Esp32WasmRunner } from './mcu/esp32Runner';
 import { Rp2040PicoRunner } from './mcu/rp2040Runner';
@@ -27,6 +28,7 @@ export type SimWorkerInMessage =
       irBlackBySensorId: Record<string, boolean>;
       imuMotionBySensorId?: Record<string, ImuMotionSample>;
     }
+  | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'reset' };
 
 export interface SimTickSnapshot {
@@ -47,6 +49,7 @@ export interface SimTickSnapshot {
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
   neopixelColors: Record<string, string[]>;
+  iotEvents: IotEvent[];
   serialLines: string[];
   diagnostics: string[];
 }
@@ -63,6 +66,8 @@ const runnerKeys = new Map<string, string>();
 const i2cBridges = new Map<string, I2cControllerBridge>();
 const oledDevices = new Map<string, Ssd1306Device>();
 const mpuDevices = new Map<string, Mpu6050Device>();
+const mqttBroker = new VirtualMqttBroker();
+const espTcpRouter = createEsp32TcpRouter(mqttBroker);
 let oledFrames: Record<string, Uint8Array> = {};
 let neopixelColors: Record<string, string[]> = {};
 let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
@@ -78,7 +83,9 @@ function createRunner(comp: PlacedComponent): McuRunner | null {
     return new Rp2040PicoRunner(payload, fmt === 'hex' || fmt === 'uf2' ? fmt : 'bin');
   }
   if (comp.type === 'esp32_devkit') {
-    return new Esp32WasmRunner(payload);
+    const runner = new Esp32WasmRunner(payload);
+    runner.attachTcpHandler(espTcpRouter);
+    return runner;
   }
   return null;
 }
@@ -209,6 +216,7 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
     l298nMotors,
     oledBuffers: { ...oledFrames },
     neopixelColors: { ...neopixelColors },
+    iotEvents: mqttBroker.drainEvents(),
     serialLines,
     diagnostics,
   };
@@ -228,6 +236,9 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
         neopixelColors = {};
       }
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
+    } else if (msg.type === 'mqttPublish') {
+      mqttBroker.publishFromHost(msg.topic, msg.payload);
+      self.postMessage({ type: 'tickResult', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
     } else if (msg.type === 'reset') {
       mcuOutputs = {};
       oledDevices.clear();
