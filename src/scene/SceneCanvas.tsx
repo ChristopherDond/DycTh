@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { Grid, OrbitControls } from '@react-three/drei';
+import { ContactShadows, Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
@@ -111,27 +111,39 @@ export function SceneCanvas({
         camera={{ position: cameraPos, fov: 48, near: 0.01, far: 40 }}
       >
         <color attach="background" args={['#0b1120']} />
-        <ambientLight intensity={0.75} />
-        <directionalLight position={viewMode === 'workbench' ? [0.4, 0.8, 0.5] : [4, 6, 3]} intensity={1.4} castShadow />
+        <ambientLight intensity={0.45} />
+        <directionalLight
+          position={viewMode === 'workbench' ? [0.4, 0.85, 0.5] : [4, 6, 3]}
+          intensity={1.35}
+          castShadow
+        />
+        <Environment resolution={256}>
+          <Lightformer form="rect" intensity={2.2} position={[0, 5, 2]} rotation={[Math.PI / 2, 0, 0]} scale={[8, 4, 1]} color="#f8fafc" />
+          <Lightformer form="rect" intensity={1.4} position={[-4, 3, -2]} rotation={[0, Math.PI / 3, 0]} scale={[5, 3, 1]} color="#bae6fd" />
+          <Lightformer form="rect" intensity={1.1} position={[4, 2, -2]} rotation={[0, -Math.PI / 3, 0]} scale={[5, 3, 1]} color="#fde68a" />
+        </Environment>
 
         {viewMode === 'workbench' ? (
-          <WorkbenchScene
-            components={components}
-            wires={wires}
-            telemetry={telemetry}
-            bridge={bridge}
-            selectedComponentId={selectedComponentId}
-            selectedWireId={selectedWireId}
-            pendingWireStart={pendingWireStart}
-            wireColor={wireColor}
-            onSelectComponent={onSelectComponent}
-            onSelectWire={onSelectWire}
-            onMoveComponent={onMoveComponent}
-            onPinClick={onPinClick}
-            onButtonPress={onButtonPress}
-            onHoverPin={onHoverPin}
-            onDraggingChange={setDragging}
-          />
+          <>
+            <WorkbenchScene
+              components={components}
+              wires={wires}
+              telemetry={telemetry}
+              bridge={bridge}
+              selectedComponentId={selectedComponentId}
+              selectedWireId={selectedWireId}
+              pendingWireStart={pendingWireStart}
+              wireColor={wireColor}
+              onSelectComponent={onSelectComponent}
+              onSelectWire={onSelectWire}
+              onMoveComponent={onMoveComponent}
+              onPinClick={onPinClick}
+              onButtonPress={onButtonPress}
+              onHoverPin={onHoverPin}
+              onDraggingChange={setDragging}
+            />
+            <ContactShadows position={[0, 0.0005, 0]} opacity={0.45} scale={0.75} blur={1.8} far={0.15} />
+          </>
         ) : (
           <>
             {arenaMode === 'obstacles' && (
