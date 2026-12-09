@@ -1,4 +1,4 @@
-import { type ChangeEvent, lazy, Suspense, useMemo } from 'react';
+import { type ChangeEvent, lazy, Suspense, useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
@@ -12,6 +12,8 @@ const LabInstrumentsPanel = lazy(() =>
 const IotTelemetryPanel = lazy(() =>
   import('./IotTelemetryPanel').then((m) => ({ default: m.IotTelemetryPanel })),
 );
+
+type PanelTab = 'code' | 'lab' | 'inspector' | 'serial';
 
 interface ControlPanelProps {
   telemetry: SimTelemetry;
@@ -33,7 +35,11 @@ interface ControlPanelProps {
   onReset: () => void;
   onTimeScale: (scale: number) => void;
   onClearSerial: () => void;
+  onSelectComponent: (id: string | null) => void;
+  onSelectWire: (id: string | null) => void;
   onUpdateComponent: (id: string, patch: Partial<PlacedComponent>) => void;
+  onLiveUpdateComponent?: (id: string, patch: Partial<PlacedComponent>) => void;
+  onDuplicateComponent: (id: string) => void;
   onDeleteComponent: (id: string) => void;
   onDeleteWire: (id: string) => void;
 }
@@ -65,10 +71,17 @@ export function ControlPanel({
   onReset,
   onTimeScale,
   onClearSerial,
+  onSelectComponent,
+  onSelectWire,
   onUpdateComponent,
+  onLiveUpdateComponent,
+  onDuplicateComponent,
   onDeleteComponent,
   onDeleteWire,
 }: ControlPanelProps) {
+  const [activeTab, setActiveTab] = useState<PanelTab>('code');
+  const liveUpdate = onLiveUpdateComponent ?? onUpdateComponent;
+
   const selectedComp = useMemo(
     () => components.find((c) => c.id === selectedComponentId) ?? null,
     [components, selectedComponentId],
@@ -84,6 +97,9 @@ export function ControlPanel({
         : components.find((c) => COMPONENT_CATALOG[c.type].isMcu) ?? null,
     [selectedComp, components],
   );
+
+  const faultCount = telemetry.faults.length;
+  const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
 
   const handleBinaryUpload = async (e: ChangeEvent<HTMLInputElement>, mcu: PlacedComponent) => {
     const file = e.target.files?.[0];
@@ -166,9 +182,7 @@ export function ControlPanel({
             <CodeEditorPanel
               board="arduino_uno"
               code={mcu.props?.code ?? ''}
-              onChange={(code) =>
-                onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
-              }
+              onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -216,9 +230,7 @@ export function ControlPanel({
             <CodeEditorPanel
               board="rpi_pico"
               code={mcu.props?.code ?? ''}
-              onChange={(code) =>
-                onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
-              }
+              onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -266,9 +278,7 @@ export function ControlPanel({
             <CodeEditorPanel
               board="esp32_devkit"
               code={mcu.props?.code ?? ''}
-              onChange={(code) =>
-                onUpdateComponent(mcu.id, { props: { ...mcu.props, code } })
-              }
+              onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -327,514 +337,875 @@ export function ControlPanel({
     );
   };
 
+  const tabs: Array<{ id: PanelTab; label: string; badge?: number; badgeColor?: string }> = [
+    { id: 'code', label: 'Código' },
+    { id: 'lab', label: 'Lab & IoT' },
+    {
+      id: 'inspector',
+      label: 'Inspetor',
+      badge: faultCount > 0 ? faultCount : undefined,
+      badgeColor: hasErrorFault ? '#ef4444' : '#f59e0b',
+    },
+    {
+      id: 'serial',
+      label: 'Serial',
+      badge: telemetry.serialLogs.length > 0 ? telemetry.serialLogs.length : undefined,
+      badgeColor: '#0284c7',
+    },
+  ];
+
   return (
     <aside
       style={{
-        width: 340,
+        width: 344,
         height: '100%',
         background: '#0f172a',
         borderLeft: '1px solid #1e293b',
-        padding: 14,
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
-        gap: 12,
-        overflowY: 'auto',
+        overflow: 'hidden',
       }}
     >
-      {/* Run Controls */}
-      <div style={{ display: 'flex', gap: 6 }}>
-        <button
-          onClick={onToggleRun}
-          style={{
-            flex: 1,
-            padding: '8px 12px',
-            borderRadius: 6,
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 600,
-            background: telemetry.running ? '#dc2626' : '#16a34a',
-            color: '#fff',
-          }}
-        >
-          {telemetry.running ? 'Pause' : 'Play'}
-        </button>
-        <button
-          onClick={onReset}
-          style={{
-            padding: '8px 10px',
-            borderRadius: 6,
-            border: '1px solid #334155',
-            background: '#1e293b',
-            color: '#e2e8f0',
-            cursor: 'pointer',
-          }}
-        >
-          Reset
-        </button>
-        <button
-          onClick={onToggleMute}
-          title="Mutar/Ativar Buzzer"
-          style={{
-            padding: '8px 10px',
-            borderRadius: 6,
-            border: '1px solid #334155',
-            background: muted ? '#1e293b' : '#4c1d95',
-            color: '#e2e8f0',
-            cursor: 'pointer',
-            fontSize: 12,
-          }}
-        >
-          {muted ? 'Mudo' : 'Som'}
-        </button>
-      </div>
-
-      {/* Time scale */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-        <span style={{ color: '#94a3b8' }}>Velocidade:</span>
+      {/* Fixed Header: Run Controls + Time Scale + Selected Item Card */}
+      <div
+        style={{
+          padding: '12px 14px 10px',
+          borderBottom: '1px solid #1e293b',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          flexShrink: 0,
+        }}
+      >
         <div style={{ display: 'flex', gap: 6 }}>
-          {[0.25, 1.0, 2.0].map((s) => (
+          <button
+            onClick={onToggleRun}
+            style={{
+              flex: 1,
+              padding: '8px 12px',
+              borderRadius: 6,
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 600,
+              background: telemetry.running ? '#dc2626' : '#16a34a',
+              color: '#fff',
+            }}
+          >
+            {telemetry.running ? 'Pause' : 'Play'}
+          </button>
+          <button
+            onClick={onReset}
+            style={{
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: '1px solid #334155',
+              background: '#1e293b',
+              color: '#e2e8f0',
+              cursor: 'pointer',
+            }}
+          >
+            Reset
+          </button>
+          <button
+            onClick={onToggleMute}
+            title="Mutar/Ativar Buzzer"
+            style={{
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: '1px solid #334155',
+              background: muted ? '#1e293b' : '#4c1d95',
+              color: '#e2e8f0',
+              cursor: 'pointer',
+              fontSize: 12,
+            }}
+          >
+            {muted ? 'Mudo' : 'Som'}
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+          <span style={{ color: '#94a3b8' }}>Velocidade:</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {[0.25, 1.0, 2.0].map((s) => (
+              <button
+                key={s}
+                onClick={() => onTimeScale(s)}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: 4,
+                  border: '1px solid #334155',
+                  background: telemetry.timeScale === s ? '#0284c7' : '#1e293b',
+                  color: '#f8fafc',
+                  cursor: 'pointer',
+                  fontSize: 11,
+                }}
+              >
+                {s}x
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {telemetry.error && (
+          <div
+            style={{
+              padding: 8,
+              borderRadius: 6,
+              background: '#450a0a',
+              border: '1px solid #ef4444',
+              color: '#fecaca',
+              fontSize: 11,
+            }}
+          >
+            {telemetry.error}
+          </div>
+        )}
+
+        {/* Selected Wire Card */}
+        {selectedWire && (
+          <div
+            style={{
+              padding: 9,
+              borderRadius: 8,
+              background: '#111827',
+              border: '1px solid #38bdf8',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 12,
+            }}
+          >
+            <span style={{ color: '#f8fafc' }}>
+              Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
+            </span>
             <button
-              key={s}
-              onClick={() => onTimeScale(s)}
+              onClick={() => onDeleteWire(selectedWire.id)}
               style={{
                 padding: '4px 8px',
                 borderRadius: 4,
-                border: '1px solid #334155',
-                background: telemetry.timeScale === s ? '#0284c7' : '#1e293b',
-                color: '#f8fafc',
+                border: 'none',
+                background: '#dc2626',
+                color: '#fff',
                 cursor: 'pointer',
                 fontSize: 11,
               }}
             >
-              {s}x
+              Remover Fio
             </button>
-          ))}
-        </div>
-      </div>
+          </div>
+        )}
 
-      {telemetry.error && (
-        <div
-          style={{
-            padding: 8,
-            borderRadius: 6,
-            background: '#450a0a',
-            border: '1px solid #ef4444',
-            color: '#fecaca',
-            fontSize: 11,
-          }}
-        >
-          {telemetry.error}
-        </div>
-      )}
-
-      {/* Selected Wire Inspector */}
-      {selectedWire && (
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            background: '#111827',
-            border: '1px solid #38bdf8',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: 12,
-          }}
-        >
-          <span>
-            Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
-          </span>
-          <button
-            onClick={() => onDeleteWire(selectedWire.id)}
+        {/* Selected Component Card (always visible on top) */}
+        {selectedComp && (
+          <div
             style={{
-              padding: '4px 8px',
-              borderRadius: 4,
-              border: 'none',
-              background: '#dc2626',
-              color: '#fff',
-              cursor: 'pointer',
-              fontSize: 11,
+              padding: 9,
+              borderRadius: 8,
+              background: '#111827',
+              border: '1px solid #38bdf8',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              fontSize: 12,
             }}
           >
-            Remover Fio
-          </button>
-        </div>
-      )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <strong style={{ color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selectedComp.label}
+              </strong>
+              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                <button
+                  onClick={() =>
+                    onUpdateComponent(selectedComp.id, {
+                      rotationY: selectedComp.rotationY + Math.PI / 2,
+                    })
+                  }
+                  title="Girar 90° (R)"
+                  style={{
+                    padding: '3px 7px',
+                    borderRadius: 4,
+                    border: '1px solid #334155',
+                    background: '#1e293b',
+                    color: '#e2e8f0',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                  }}
+                >
+                  90°
+                </button>
+                <button
+                  onClick={() => onDuplicateComponent(selectedComp.id)}
+                  title="Duplicar peça (Ctrl+D)"
+                  style={{
+                    padding: '3px 7px',
+                    borderRadius: 4,
+                    border: '1px solid #334155',
+                    background: '#1e293b',
+                    color: '#e2e8f0',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                  }}
+                >
+                  Dup
+                </button>
+                <button
+                  onClick={() => onDeleteComponent(selectedComp.id)}
+                  title="Excluir peça (Delete)"
+                  style={{
+                    padding: '3px 7px',
+                    borderRadius: 4,
+                    border: 'none',
+                    background: '#dc2626',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                  }}
+                >
+                  Excluir
+                </button>
+              </div>
+            </div>
 
-      {/* Selected Component Inspector */}
-      {selectedComp && (
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            background: '#111827',
-            border: '1px solid #38bdf8',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            fontSize: 12,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ color: '#f8fafc' }}>{selectedComp.label}</strong>
-            <div style={{ display: 'flex', gap: 4 }}>
+            {selectedComp.type === 'resistor' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Resistência:</span>
+                <select
+                  value={selectedComp.props?.resistanceOhm ?? 220}
+                  onChange={(e) =>
+                    onUpdateComponent(selectedComp.id, {
+                      props: { ...selectedComp.props, resistanceOhm: Number(e.target.value) },
+                    })
+                  }
+                  style={{
+                    padding: '4px 6px',
+                    borderRadius: 4,
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    border: '1px solid #334155',
+                  }}
+                >
+                  {[100, 220, 470, 1000, 10000].map((ohm) => (
+                    <option key={ohm} value={ohm}>
+                      {ohm >= 1000 ? `${ohm / 1000} kΩ` : `${ohm} Ω`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {selectedComp.type === 'led' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#94a3b8' }}>
+                  Corrente:{' '}
+                  <strong style={{ color: telemetry.ledStates[selectedComp.id]?.burnedOut ? '#ef4444' : '#4ade80' }}>
+                    {telemetry.ledStates[selectedComp.id]?.burnedOut
+                      ? 'QUEIMADO!'
+                      : `${(telemetry.ledStates[selectedComp.id]?.currentMa ?? 0).toFixed(1)} mA`}
+                  </strong>
+                </span>
+                <select
+                  value={selectedComp.props?.color ?? '#ef4444'}
+                  onChange={(e) =>
+                    onUpdateComponent(selectedComp.id, {
+                      props: { ...selectedComp.props, color: e.target.value },
+                    })
+                  }
+                  style={{
+                    padding: '3px 6px',
+                    borderRadius: 4,
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    border: '1px solid #334155',
+                  }}
+                >
+                  <option value="#ef4444">Vermelho</option>
+                  <option value="#22c55e">Verde</option>
+                  <option value="#3b82f6">Azul</option>
+                  <option value="#eab308">Amarelo</option>
+                </select>
+              </div>
+            )}
+
+            {selectedComp.type === 'potentiometer' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Posição do Knob:</span>
+                  <strong>{Math.round((selectedComp.props?.potValue ?? 0.5) * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={selectedComp.props?.potValue ?? 0.5}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, potValue: Number(e.target.value) },
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            {selectedComp.type === 'button' && (
               <button
-                onClick={() =>
-                  onUpdateComponent(selectedComp.id, {
-                    rotationY: selectedComp.rotationY + Math.PI / 2,
+                onMouseDown={() =>
+                  liveUpdate(selectedComp.id, {
+                    props: { ...selectedComp.props, pressed: true },
                   })
                 }
-                style={{
-                  padding: '3px 7px',
-                  borderRadius: 4,
-                  border: '1px solid #334155',
-                  background: '#1e293b',
-                  color: '#e2e8f0',
-                  cursor: 'pointer',
-                  fontSize: 11,
+                onMouseUp={() =>
+                  liveUpdate(selectedComp.id, {
+                    props: { ...selectedComp.props, pressed: false },
+                  })
+                }
+                onMouseLeave={() => {
+                  if (selectedComp.props?.pressed) {
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, pressed: false },
+                    });
+                  }
                 }}
-              >
-                90°
-              </button>
-              <button
-                onClick={() => onDeleteComponent(selectedComp.id)}
                 style={{
-                  padding: '3px 7px',
-                  borderRadius: 4,
+                  padding: '6px 10px',
+                  borderRadius: 6,
                   border: 'none',
-                  background: '#dc2626',
+                  background: selectedComp.props?.pressed ? '#ef4444' : '#334155',
                   color: '#fff',
                   cursor: 'pointer',
-                  fontSize: 11,
                 }}
               >
-                Excluir
+                {selectedComp.props?.pressed ? 'Pressionado!' : 'Segure para Pressionar'}
               </button>
-            </div>
-          </div>
+            )}
 
-          {selectedComp.type === 'resistor' && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Resistência:</span>
-              <select
-                value={selectedComp.props?.resistanceOhm ?? 220}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, resistanceOhm: Number(e.target.value) },
-                  })
-                }
-                style={{
-                  padding: '4px 6px',
-                  borderRadius: 4,
-                  background: '#1e293b',
-                  color: '#f8fafc',
-                  border: '1px solid #334155',
-                }}
-              >
-                {[100, 220, 470, 1000, 10000].map((ohm) => (
-                  <option key={ohm} value={ohm}>
-                    {ohm >= 1000 ? `${ohm / 1000} kΩ` : `${ohm} Ω`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {selectedComp.type === 'led' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: '#94a3b8' }}>
-                Corrente:{' '}
-                <strong style={{ color: telemetry.ledStates[selectedComp.id]?.burnedOut ? '#ef4444' : '#4ade80' }}>
-                  {telemetry.ledStates[selectedComp.id]?.burnedOut
-                    ? 'QUEIMADO!'
-                    : `${(telemetry.ledStates[selectedComp.id]?.currentMa ?? 0).toFixed(1)} mA`}
-                </strong>
-              </span>
-              <select
-                value={selectedComp.props?.color ?? '#ef4444'}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, color: e.target.value },
-                  })
-                }
-                style={{
-                  padding: '3px 6px',
-                  borderRadius: 4,
-                  background: '#1e293b',
-                  color: '#f8fafc',
-                  border: '1px solid #334155',
-                }}
-              >
-                <option value="#ef4444">Vermelho</option>
-                <option value="#22c55e">Verde</option>
-                <option value="#3b82f6">Azul</option>
-                <option value="#eab308">Amarelo</option>
-              </select>
-            </div>
-          )}
-
-          {selectedComp.type === 'potentiometer' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {selectedComp.type === 'servo' && (
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Posição do Knob:</span>
-                <strong>{Math.round((selectedComp.props?.potValue ?? 0.5) * 100)}%</strong>
+                <span style={{ color: '#94a3b8' }}>Ângulo Servo:</span>
+                <strong style={{ color: '#38bdf8' }}>
+                  {Math.round(telemetry.servoAngles[selectedComp.id] ?? 0)}°
+                </strong>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={selectedComp.props?.potValue ?? 0.5}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, potValue: Number(e.target.value) },
-                  })
-                }
-              />
-            </div>
-          )}
+            )}
 
-          {selectedComp.type === 'button' && (
+            {selectedComp.type === 'buzzer' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Frequência:</span>
+                <strong style={{ color: '#c084fc' }}>
+                  {Math.round(telemetry.buzzerFreqs[selectedComp.id] ?? 0)} Hz
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'robot_chassis' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Alimentação (VCC):</span>
+                  <strong style={{ color: (telemetry.robotBindings.supplyVoltage ?? 0) >= 3 ? '#4ade80' : '#f87171' }}>
+                    {(telemetry.robotBindings.supplyVoltage ?? 0) > 0
+                      ? `${telemetry.robotBindings.supplyVoltage!.toFixed(1)} V`
+                      : 'Desligado'}
+                  </strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Carga extra:</span>
+                  <strong>{(selectedComp.props?.payloadMassKg ?? 0).toFixed(1)} kg</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  value={selectedComp.props?.payloadMassKg ?? 0}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, payloadMassKg: Number(e.target.value) },
+                    })
+                  }
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
+                  <span>Motores E / D:</span>
+                  <span>
+                    {Math.round(telemetry.motors.left * 100)}% / {Math.round(telemetry.motors.right * 100)}%
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {selectedComp.type === 'ldr' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Luz Ambiente:</span>
+                  <strong>{Math.round((selectedComp.props?.lightLevel ?? 0.5) * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={selectedComp.props?.lightLevel ?? 0.5}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, lightLevel: Number(e.target.value) },
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            {selectedComp.type === 'mpu6050' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Inclinação X / Z:</span>
+                  <strong>
+                    {Math.round(selectedComp.props?.tiltX ?? 0)}° / {Math.round(selectedComp.props?.tiltZ ?? 0)}°
+                  </strong>
+                </div>
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  step={2}
+                  value={selectedComp.props?.tiltX ?? 0}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, tiltX: Number(e.target.value) },
+                    })
+                  }
+                />
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  step={2}
+                  value={selectedComp.props?.tiltZ ?? 0}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, tiltZ: Number(e.target.value) },
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            {selectedComp.type === 'relay_5v' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Contato Relé:</span>
+                <strong style={{ color: telemetry.relayStates[selectedComp.id] ? '#4ade80' : '#94a3b8' }}>
+                  {telemetry.relayStates[selectedComp.id] ? 'Fechado (COM ↔ NO)' : 'Repouso (COM ↔ NC)'}
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'l298n_module' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Canais A / B:</span>
+                <strong style={{ color: '#38bdf8' }}>
+                  {Math.round((telemetry.l298nMotors[selectedComp.id]?.left ?? 0) * 100)}% /{' '}
+                  {Math.round((telemetry.l298nMotors[selectedComp.id]?.right ?? 0) * 100)}%
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'oled_ssd1306' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Display I2C 0x3C:</span>
+                <strong
+                  style={{
+                    color: telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                      ? '#4ade80'
+                      : '#94a3b8',
+                  }}
+                >
+                  {telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                    ? 'Ativo'
+                    : 'Aguardando I2C/VCC'}
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'neopixel' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Anel WS2812:</span>
+                <strong style={{ color: '#c084fc' }}>8 LEDs Endereçáveis</strong>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Compact Tab Bar */}
+      <div
+        role="tablist"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: 2,
+          padding: '6px 10px',
+          background: '#020617',
+          borderBottom: '1px solid #1e293b',
+          flexShrink: 0,
+        }}
+      >
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
             <button
-              onMouseDown={() =>
-                onUpdateComponent(selectedComp.id, {
-                  props: { ...selectedComp.props, pressed: true },
-                })
-              }
-              onMouseUp={() =>
-                onUpdateComponent(selectedComp.id, {
-                  props: { ...selectedComp.props, pressed: false },
-                })
-              }
-              onMouseLeave={() => {
-                if (selectedComp.props?.pressed) {
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, pressed: false },
-                  });
-                }
-              }}
+              key={tab.id}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
               style={{
-                padding: '6px 10px',
-                borderRadius: 6,
-                border: 'none',
-                background: selectedComp.props?.pressed ? '#ef4444' : '#334155',
-                color: '#fff',
+                padding: '6px 4px',
+                borderRadius: 5,
+                border: active ? '1px solid #38bdf8' : '1px solid transparent',
+                background: active ? '#1e293b' : 'transparent',
+                color: active ? '#f8fafc' : '#94a3b8',
+                fontSize: 11,
+                fontWeight: active ? 600 : 400,
                 cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
               }}
             >
-              {selectedComp.props?.pressed ? 'Pressionado!' : 'Segure para Pressionar'}
-            </button>
-          )}
-
-          {selectedComp.type === 'servo' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Ângulo Servo:</span>
-              <strong style={{ color: '#38bdf8' }}>
-                {Math.round(telemetry.servoAngles[selectedComp.id] ?? 0)}°
-              </strong>
-            </div>
-          )}
-
-          {selectedComp.type === 'buzzer' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Frequência:</span>
-              <strong style={{ color: '#c084fc' }}>
-                {Math.round(telemetry.buzzerFreqs[selectedComp.id] ?? 0)} Hz
-              </strong>
-            </div>
-          )}
-
-          {selectedComp.type === 'robot_chassis' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Alimentação (VCC):</span>
-                <strong style={{ color: (telemetry.robotBindings.supplyVoltage ?? 0) >= 3 ? '#4ade80' : '#f87171' }}>
-                  {(telemetry.robotBindings.supplyVoltage ?? 0) > 0
-                    ? `${telemetry.robotBindings.supplyVoltage!.toFixed(1)} V`
-                    : 'Desligado'}
-                </strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Carga extra:</span>
-                <strong>{(selectedComp.props?.payloadMassKg ?? 0).toFixed(1)} kg</strong>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.1}
-                value={selectedComp.props?.payloadMassKg ?? 0}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, payloadMassKg: Number(e.target.value) },
-                  })
-                }
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
-                <span>Motores E / D:</span>
-                <span>
-                  {Math.round(telemetry.motors.left * 100)}% / {Math.round(telemetry.motors.right * 100)}%
+              <span>{tab.label}</span>
+              {tab.badge !== undefined && (
+                <span
+                  style={{
+                    minWidth: 15,
+                    height: 15,
+                    padding: '0 4px',
+                    borderRadius: 99,
+                    background: tab.badgeColor,
+                    color: '#fff',
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {tab.badge > 99 ? '99+' : tab.badge}
                 </span>
-              </div>
-            </div>
-          )}
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-          {selectedComp.type === 'ldr' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Luz Ambiente:</span>
-                <strong>{Math.round((selectedComp.props?.lightLevel ?? 0.5) * 100)}%</strong>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={selectedComp.props?.lightLevel ?? 0.5}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, lightLevel: Number(e.target.value) },
-                  })
-                }
+      {/* Scrollable Tab Body */}
+      <div
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: 12,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        {activeTab === 'code' &&
+          (activeMcu ? (
+            renderMcuSection(activeMcu)
+          ) : (
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 8,
+                background: '#111827',
+                border: '1px dashed #334155',
+                color: '#94a3b8',
+                fontSize: 12,
+                textAlign: 'center',
+              }}
+            >
+              Adicione uma placa (Arduino Uno, Pico ou ESP32) pela paleta à esquerda para editar e compilar código.
+            </div>
+          ))}
+
+        {activeTab === 'lab' && (
+          <Suspense fallback={<div style={{ fontSize: 12, color: '#94a3b8' }}>Carregando instrumentos...</div>}>
+            <LabInstrumentsPanel
+              components={components}
+              wires={wires}
+              telemetry={telemetry}
+              probeCaptureSlot={probeCaptureSlot}
+              probeA={probeA}
+              probeB={probeB}
+              onProbeAChange={onProbeAChange}
+              onProbeBChange={onProbeBChange}
+              onRequestProbeCapture={onRequestProbeCapture}
+            />
+            {components.some((c) => c.type === 'esp32_devkit') ? (
+              <IotTelemetryPanel
+                iotLogs={telemetry.iotLogs}
+                wsUrl={telemetry.mqttWsUrl}
+                wsConnected={telemetry.mqttWsConnected}
+                onConnectWs={onConnectMqttWs}
+                onPublishMqtt={onPublishMqtt}
               />
-            </div>
-          )}
-
-          {selectedComp.type === 'mpu6050' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Inclinação X / Z:</span>
-                <strong>
-                  {Math.round(selectedComp.props?.tiltX ?? 0)}° / {Math.round(selectedComp.props?.tiltZ ?? 0)}°
-                </strong>
+            ) : (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 8,
+                  background: '#111827',
+                  border: '1px solid #1e293b',
+                  color: '#64748b',
+                  fontSize: 11.5,
+                }}
+              >
+                Adicione um ESP32 DevKit na bancada para habilitar o broker MQTT / HTTP virtual.
               </div>
-              <input
-                type="range"
-                min={-60}
-                max={60}
-                step={2}
-                value={selectedComp.props?.tiltX ?? 0}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, tiltX: Number(e.target.value) },
-                  })
-                }
-              />
-              <input
-                type="range"
-                min={-60}
-                max={60}
-                step={2}
-                value={selectedComp.props?.tiltZ ?? 0}
-                onChange={(e) =>
-                  onUpdateComponent(selectedComp.id, {
-                    props: { ...selectedComp.props, tiltZ: Number(e.target.value) },
-                  })
-                }
-              />
-            </div>
-          )}
-
-          {selectedComp.type === 'relay_5v' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Contato Relé:</span>
-              <strong style={{ color: telemetry.relayStates[selectedComp.id] ? '#4ade80' : '#94a3b8' }}>
-                {telemetry.relayStates[selectedComp.id] ? 'Fechado (COM ↔ NO)' : 'Repouso (COM ↔ NC)'}
-              </strong>
-            </div>
-          )}
-
-          {selectedComp.type === 'l298n_module' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Canais A / B:</span>
-              <strong style={{ color: '#38bdf8' }}>
-                {Math.round((telemetry.l298nMotors[selectedComp.id]?.left ?? 0) * 100)}% /{' '}
-                {Math.round((telemetry.l298nMotors[selectedComp.id]?.right ?? 0) * 100)}%
-              </strong>
-            </div>
-          )}
-
-          {selectedComp.type === 'oled_ssd1306' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Display I2C 0x3C:</span>
-              <strong style={{ color: telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered) ? '#4ade80' : '#94a3b8' }}>
-                {telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered) ? 'Ativo' : 'Aguardando I2C/VCC'}
-              </strong>
-            </div>
-          )}
-
-          {selectedComp.type === 'neopixel' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>Anel WS2812:</span>
-              <strong style={{ color: '#c084fc' }}>8 LEDs Endereçáveis</strong>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* MCU Firmware Section */}
-      {activeMcu && renderMcuSection(activeMcu)}
-
-      {/* Lab Instruments & IoT Telemetry */}
-      <Suspense fallback={null}>
-        <LabInstrumentsPanel
-          components={components}
-          wires={wires}
-          telemetry={telemetry}
-          probeCaptureSlot={probeCaptureSlot}
-          probeA={probeA}
-          probeB={probeB}
-          onProbeAChange={onProbeAChange}
-          onProbeBChange={onProbeBChange}
-          onRequestProbeCapture={onRequestProbeCapture}
-        />
-        {components.some((c) => c.type === 'esp32_devkit') && (
-          <IotTelemetryPanel
-            iotLogs={telemetry.iotLogs}
-            wsUrl={telemetry.mqttWsUrl}
-            wsConnected={telemetry.mqttWsConnected}
-            onConnectWs={onConnectMqttWs}
-            onPublishMqtt={onPublishMqtt}
-          />
+            )}
+          </Suspense>
         )}
-      </Suspense>
 
-      {/* Serial Monitor */}
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 110 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>Serial Monitor</span>
-          <button
-            onClick={onClearSerial}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#64748b',
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
-          >
-            Limpar
-          </button>
-        </div>
-        <div
-          style={{
-            flex: 1,
-            padding: 8,
-            borderRadius: 6,
-            background: '#020617',
-            border: '1px solid #1e293b',
-            fontFamily: 'monospace',
-            fontSize: 11,
-            color: '#4ade80',
-            overflowY: 'auto',
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {telemetry.serialLogs.length === 0
-            ? 'Aguardando saída serial...'
-            : telemetry.serialLogs.slice(-30).join('\n')}
-        </div>
+        {activeTab === 'inspector' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+            {/* Faults summary */}
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                background: '#111827',
+                border: `1px solid ${faultCount > 0 ? (hasErrorFault ? '#ef4444' : '#f59e0b') : '#1e293b'}`,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ fontWeight: 600, color: faultCount > 0 ? '#fca5a5' : '#4ade80' }}>
+                Diagnóstico Elétrico ({faultCount})
+              </div>
+              {faultCount === 0 ? (
+                <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  Nenhuma falha elétrica detectada no circuito.
+                </div>
+              ) : (
+                telemetry.faults.map((f) => (
+                  <div
+                    key={f.id}
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: 5,
+                      background: f.severity === 'error' ? 'rgba(153, 27, 27, 0.5)' : 'rgba(146, 64, 14, 0.45)',
+                      color: '#fef2f2',
+                      fontSize: 11,
+                    }}
+                  >
+                    {f.message}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Components list */}
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                background: '#111827',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div style={{ fontWeight: 600, color: '#38bdf8' }}>
+                Peças na Bancada ({components.length})
+              </div>
+              {components.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: '#64748b' }}>Bancada vazia.</div>
+              ) : (
+                components.map((c) => {
+                  const isSel = c.id === selectedComponentId;
+                  return (
+                    <div
+                      key={c.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        padding: '4px 6px',
+                        borderRadius: 5,
+                        background: isSel ? '#1e3a5f' : '#0f172a',
+                        border: `1px solid ${isSel ? '#38bdf8' : '#1e293b'}`,
+                      }}
+                    >
+                      <button
+                        onClick={() => {
+                          onSelectWire(null);
+                          onSelectComponent(c.id);
+                        }}
+                        style={{
+                          flex: 1,
+                          textAlign: 'left',
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#e2e8f0',
+                          fontSize: 11.5,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        {c.label}{' '}
+                        <span style={{ color: '#64748b', fontSize: 10 }}>
+                          ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => onDeleteComponent(c.id)}
+                        title="Excluir peça"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#f87171',
+                          cursor: 'pointer',
+                          fontSize: 11,
+                          padding: '0 4px',
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Wires list */}
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                background: '#111827',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div style={{ fontWeight: 600, color: '#38bdf8' }}>
+                Fios Conectados ({wires.length})
+              </div>
+              {wires.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: '#64748b' }}>Nenhum fio conectado.</div>
+              ) : (
+                wires.map((w) => {
+                  const isSel = w.id === selectedWireId;
+                  return (
+                    <div
+                      key={w.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        padding: '4px 6px',
+                        borderRadius: 5,
+                        background: isSel ? '#1e3a5f' : '#0f172a',
+                        border: `1px solid ${isSel ? '#38bdf8' : '#1e293b'}`,
+                      }}
+                    >
+                      <button
+                        onClick={() => {
+                          onSelectComponent(null);
+                          onSelectWire(w.id);
+                        }}
+                        style={{
+                          flex: 1,
+                          textAlign: 'left',
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#e2e8f0',
+                          fontSize: 11,
+                          cursor: 'pointer',
+                          padding: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: w.color,
+                            border: '1px solid #475569',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>
+                          {w.fromPinId} ↔ {w.toPinId}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => onDeleteWire(w.id)}
+                        title="Excluir fio"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#f87171',
+                          cursor: 'pointer',
+                          fontSize: 11,
+                          padding: '0 4px',
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'serial' && (
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 180 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8' }}>Serial Monitor</span>
+              <button
+                onClick={onClearSerial}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid #334155',
+                  borderRadius: 4,
+                  color: '#94a3b8',
+                  fontSize: 11,
+                  padding: '2px 7px',
+                  cursor: 'pointer',
+                }}
+              >
+                Limpar
+              </button>
+            </div>
+            <div
+              style={{
+                flex: 1,
+                padding: 8,
+                borderRadius: 6,
+                background: '#020617',
+                border: '1px solid #1e293b',
+                fontFamily: 'monospace',
+                fontSize: 11,
+                color: '#4ade80',
+                overflowY: 'auto',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {telemetry.serialLogs.length === 0
+                ? 'Aguardando saída serial...'
+                : telemetry.serialLogs.slice(-80).join('\n')}
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   );

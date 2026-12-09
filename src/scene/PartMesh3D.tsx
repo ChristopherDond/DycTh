@@ -31,7 +31,7 @@ interface PartMesh3DProps {
   wiringActive: boolean;
   draggingActive?: boolean;
   onSelect: (id: string) => void;
-  onStartDrag: (id: string) => void;
+  onStartDrag: (id: string, clientX: number, clientY: number) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onHoverPin: (text: string | null) => void;
@@ -62,7 +62,7 @@ export function PartMesh3D({
     e.stopPropagation();
     onSelect(component.id);
     if (!wiringActive && e.button === 0) {
-      onStartDrag(component.id);
+      onStartDrag(component.id, e.clientX, e.clientY);
     }
   };
 
@@ -130,6 +130,9 @@ export function PartMesh3D({
       position={component.position}
       rotation={[0, component.rotationY, 0]}
       onPointerDown={handleBodyPointerDown}
+      onClick={(e) => {
+        e.stopPropagation();
+      }}
     >
       <GltfPart
         modelUrl={def.modelUrl}
@@ -172,6 +175,7 @@ export function PartMesh3D({
               position={pin.localPos}
               onClick={(e) => {
                 e.stopPropagation();
+                if (draggingActive || e.delta > 4) return;
                 onPinClick(component.id, pin.id);
               }}
               onPointerOver={(e) => {

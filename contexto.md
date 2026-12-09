@@ -1,15 +1,15 @@
 # Contexto Técnico — DycTh 3D (Handoff para Próximas Etapas)
 
-Documento de referência arquitetural para agentes trabalhando nas etapas **E5–E8**. Consulte `AGENTS.md` para comandos/regras curtas e `ROADMAP.md` para status dos marcos.
+Documento de referência arquitetural para agentes trabalhando nas etapas **E6–E8**. Consulte `AGENTS.md` para comandos/regras curtas e `ROADMAP.md` para status dos marcos.
 
 ---
 
-## 1. Estado Atual Implementado (Etapas VS1–VS4 + E1–E4)
+## 1. Estado Atual Implementado (Etapas VS1–VS4 + E1–E5)
 
-- **Commits base:** `c15a84e` (E2), `79bb646` (E3), `520a9bf` (E4) no branch `christopherdondici/feat/pbr-3d-models-and-roadmap`.
-- **Suíte atual verificada:** `14` arquivos de teste / `52` testes passando (`npm test`), `npx tsc --noEmit` limpo, `npm run build` sem chunks vazios.
+- **Commits base:** `c15a84e` (E2), `79bb646` (E3), `520a9bf` (E4) + E5 no branch `christopherdondici/feat/pbr-3d-models-and-roadmap`.
+- **Suíte atual verificada:** `15` arquivos de teste / `59` testes passando (`npm test`), `npx tsc --noEmit` limpo, `npm run build` sem chunks vazios.
 - **Arquitetura de execução:**
-  - **UI & Estado (`src/App.tsx`):** gerencia `components: PlacedComponent[]`, `wires: WireConnection[]`, `viewMode` (`workbench | obstacles | line-track`), `STARTER_PROJECTS` / `localStorage` (`src/projects/projectStore.ts`) e envia topologia para `SimBridge`.
+  - **UI & Estado (`src/App.tsx`, `src/hooks/useCircuitHistory.ts`):** gerencia `components: PlacedComponent[]` e `wires: WireConnection[]` com histórico Undo/Redo (`50` snapshots, batch de arraste), `viewMode` (`workbench | obstacles | line-track`), `BLANK_PROJECT` / `STARTER_PROJECTS` / `localStorage` (`src/projects/projectStore.ts`, `deleteSavedProject`, `duplicateProject`, `findFreeSlotXZ`), `SelectionToolbar.tsx`, atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+D`, `Escape`), busca/categorias recolhíveis em `ComponentPalette.tsx` e abas compactas em `ControlPanel.tsx` (`Código` | `Lab & IoT` | `Inspetor` | `Serial`).
   - **Bridge & Worker (`src/sim/simBridge.ts` → `src/sim/simWorker.ts`):** Worker ES executa em loop (`stepFrame`) o solver elétrico (`src/sim/circuitSolver.ts`) e os runners de MCU:
     - `AvrUnoRunner` (`avr8js`, `AVRTWI` I2C, `Ws2812Decoder`, HC-SR04 echo timing)
     - `Rp2040PicoRunner` (`rp2040js`, `RPI2C` I2C, `.uf2`/`.bin`/`.hex`)
@@ -25,7 +25,7 @@ Documento de referência arquitetural para agentes trabalhando nas etapas **E5�
 
 1. **`React.StrictMode` + Web Worker:** em desenvolvimento o React 18 monta, desmonta e remonta efeitos. `SimBridge.ensureWorker()` precisa sempre recriar workers encerrados.
 2. **`Rapier3D` lifecycle (`isWorldAlive`):** cleanup assíncrono (`queueMicrotask(() => world.free())`) pode rodar antes/durante desmontagens do `RobotChassis`. Toda chamada a `world` dentro de `useFrame` ou `cleanup()` DEVE checar `isWorldAlive(world)`.
-3. **Raycasting da Protoboard (`BreadboardMesh.tsx`):** os 420 furos em `instancedMesh` interceptam cliques (`onClick`) e iniciam `pendingWireStart`, enquanto `PartMesh3D` usa `onPointerDown` para seleção/arraste. Qualquer melhoria em UX (E5) precisa distinguir clique de arraste (`> 4px`) para não iniciar fios acidentalmente ao mover ou clicar na protoboard.
+3. **Raycasting da Protoboard (`BreadboardMesh.tsx`):** os 420 furos em `instancedMesh` interceptam cliques (`onClick`), enquanto `PartMesh3D` + `WorkbenchScene` usam `onPointerDown` + limiar `> 4px` para arraste. Mantenha a supressão de `onPinClick` após arraste (`suppressClickRef` / `e.delta > 4`) e `e.stopPropagation()` no `onClick` de `PartMesh3D` para preservar seleção limpa sem fios acidentais.
 4. **Chunks Vite (`vite.config.ts`):** `avr8js` e `rp2040js` só existem no bundle do `simWorker.ts`; colocá-los em `build.rollupOptions.output.manualChunks` gera aviso de chunk vazio (`0 kB`).
 5. **Ferramentas externas neste ambiente Windows:** `arduino-cli` e Docker/`em++` não estão no `PATH` desta máquina (testes em `server/__tests__/compilerMiddleware.test.ts` injetam executores mockados), e `git push` falha por certificado proxy (`SEC_E_UNTRUSTED_ROOT`), devendo os commits ficarem locais.
 
@@ -33,21 +33,10 @@ Documento de referência arquitetural para agentes trabalhando nas etapas **E5�
 
 ## 3. Especificação das Próximas Etapas (Implementar Uma Por Vez)
 
-### Etapa E5 — UX Intuitiva, Bancada Livre & Qualidade de Vida (PRÓXIMA)
-**Objetivo:** Permitir criar circuitos do zero com facilidade e corrigir o atrito atual para selecionar, mover e apagar peças (especialmente a protoboard).
-- **Bancada Vazia & Gestão (`projectStore.ts`, `App.tsx`):**
-  - Criar `BLANK_PROJECT` (`id: 'blank-workbench'`, `components: []`, `wires: []`) e botões na barra superior: `+ Nova Bancada`, `Limpar Bancada`, `Duplicar Projeto`, `Excluir Projeto Salvo` (`deleteSavedProject(id)`) + edição do nome do projeto.
-  - Posicionamento inteligente (`findFreeSlotXZ`) para novas peças não nascerem empilhadas em cima de protoboard/MCU.
-- **Seleção, Exclusão & Histórico (`useCircuitHistory.ts`, `WorkbenchScene.tsx`, `BreadboardMesh.tsx`, `SelectionToolbar.tsx`, `App.tsx`):**
-  - Registrar `pointerDown` vs `pointerUp`; se distância > `4px` (ou arraste da protoboard), suprimir `onPinClick` / `pendingWireStart`. Borda plástica externa da protoboard seleciona o componente sem abrir modo de fio.
-  - Atalhos globais (apenas quando foco não está em `INPUT`/`TEXTAREA`/`SELECT`): `Delete`/`Backspace` apaga peça selecionada (+ seus fios) ou fio selecionado; `R` gira `90°` mantendo snap na protoboard; `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) Undo/Redo (`useCircuitHistory` com até 50 snapshots, registrando só no fim do arraste); `Ctrl+D` duplica peça; `Escape` limpa fio pendente/captura/seleção.
-  - Componente flutuante `SelectionToolbar.tsx` dentro da viewport 3D exibindo ações diretas (`Girar 90°`, `Duplicar`, `Excluir`) sempre que houver item ou fio selecionado.
-- **Paleta & Painel Compacto (`ComponentPalette.tsx`, `ControlPanel.tsx`):**
-  - Campo de busca/filtro na paleta e categorias recolhíveis.
-  - Reorganizar `ControlPanel.tsx`: cabeçalho fixo (`Play/Pause`, `Reset`, `Som`, `Velocidade` + card do **Item Selecionado** sempre no topo) e abas abaixo (`Código` | `Lab & IoT` | `Inspetor` | `Serial`) com indicador quando houver `telemetry.faults`.
-- **Verificação E5:** testes unitários em `useCircuitHistory.test.ts` e `projectStore.test.ts`; checagem visual em `vite dev` criando bancada vazia, arrastando protoboard, apagando por tecla `Delete` e barra flutuante, e restaurando com `Ctrl+Z`.
+### Etapa E5 — UX Intuitiva, Bancada Livre & Qualidade de Vida (CONCLUÍDA)
+- Implementada com `BLANK_PROJECT`, `deleteSavedProject`, `duplicateProject`, `findFreeSlotXZ`, `useCircuitHistory`, distinção clique vs. arraste (`> 4px`), `SelectionToolbar.tsx`, atalhos globais, busca/categorias recolhíveis em `ComponentPalette.tsx` e abas com indicador de falhas em `ControlPanel.tsx`.
 
-### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos
+### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos (PRÓXIMA)
 **Objetivo:** Expandir para múltiplas famílias Arduino/ESP32 e Raspberry Pi programável em Python, com SPI, UART inter-placas e proteção elétrica realista.
 - **Novas Placas (`components.ts`, `McuMeshes.tsx`, `avrRunner.ts`, `compilerMiddleware.ts`):**
   - `arduino_nano` (`D0–D13`, `A0–A7`, FQBN `arduino:avr:nano`, footprint opcional na protoboard).

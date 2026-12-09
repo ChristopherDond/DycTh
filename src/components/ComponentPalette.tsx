@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, ComponentType } from '../catalog/components';
 
 interface ComponentPaletteProps {
@@ -23,15 +24,49 @@ const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
   { title: 'Robótica & Drivers', types: ['robot_chassis', 'l298n_module'] },
 ];
 
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export function ComponentPalette({
   wireColor,
   onWireColorChange,
   onAddComponent,
 }: ComponentPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const normalizedQuery = normalizeText(query.trim());
+
+  const filteredGroups = useMemo(() => {
+    if (!normalizedQuery) return GROUPS;
+    return GROUPS.map((g) => {
+      const groupMatch = normalizeText(g.title).includes(normalizedQuery);
+      const types = groupMatch
+        ? g.types
+        : g.types.filter((type) => {
+            const def = COMPONENT_CATALOG[type];
+            return (
+              normalizeText(def.name).includes(normalizedQuery) ||
+              normalizeText(def.description).includes(normalizedQuery) ||
+              normalizeText(type).includes(normalizedQuery)
+            );
+          });
+      return { ...g, types };
+    }).filter((g) => g.types.length > 0);
+  }, [normalizedQuery]);
+
+  const toggleGroup = (title: string) => {
+    setCollapsed((prev) => ({ ...prev, [title]: !prev[title] }));
+  };
+
   return (
     <aside
       style={{
-        width: 220,
+        width: 224,
         height: '100%',
         background: '#0f172a',
         borderRight: '1px solid #1e293b',
@@ -39,7 +74,7 @@ export function ComponentPalette({
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
-        gap: 12,
+        gap: 10,
         overflowY: 'auto',
       }}
     >
@@ -48,6 +83,47 @@ export function ComponentPalette({
         <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
           Clique para adicionar na bancada
         </div>
+      </div>
+
+      {/* Search / filter */}
+      <div style={{ position: 'relative' }}>
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar peça..."
+          aria-label="Buscar peça"
+          style={{
+            width: '100%',
+            boxSizing: 'border-box',
+            padding: '6px 24px 6px 8px',
+            borderRadius: 6,
+            background: '#020617',
+            border: '1px solid #334155',
+            color: '#f8fafc',
+            fontSize: 12,
+          }}
+        />
+        {query && (
+          <button
+            onClick={() => setQuery('')}
+            title="Limpar busca"
+            style={{
+              position: 'absolute',
+              right: 4,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              background: 'transparent',
+              border: 'none',
+              color: '#94a3b8',
+              cursor: 'pointer',
+              fontSize: 13,
+              padding: '0 4px',
+            }}
+          >
+            ×
+          </button>
+        )}
       </div>
 
       {/* Wire color picker */}
@@ -79,35 +155,64 @@ export function ComponentPalette({
         </div>
       </div>
 
-      {GROUPS.map((g) => (
-        <div key={g.title} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-            {g.title}
-          </div>
-          {g.types.map((type) => {
-            const def = COMPONENT_CATALOG[type];
-            return (
+      {filteredGroups.length === 0 ? (
+        <div style={{ fontSize: 12, color: '#64748b', textAlign: 'center', padding: '12px 4px' }}>
+          Nenhuma peça encontrada.
+        </div>
+      ) : (
+        filteredGroups.map((g) => {
+          const isCollapsed = !normalizedQuery && Boolean(collapsed[g.title]);
+          return (
+            <div key={g.title} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <button
-                key={type}
-                title={def.description}
-                onClick={() => onAddComponent(type)}
+                onClick={() => toggleGroup(g.title)}
                 style={{
-                  textAlign: 'left',
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  border: '1px solid #1e293b',
-                  background: '#1e293b',
-                  color: '#e2e8f0',
-                  fontSize: 12,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: '2px 0',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: '#94a3b8',
+                  textTransform: 'uppercase',
                   cursor: 'pointer',
+                  textAlign: 'left',
                 }}
               >
-                + {def.name}
+                <span>
+                  {isCollapsed ? '▸' : '▾'} {g.title}
+                </span>
+                <span style={{ fontSize: 10, color: '#475569' }}>{g.types.length}</span>
               </button>
-            );
-          })}
-        </div>
-      ))}
+              {!isCollapsed &&
+                g.types.map((type) => {
+                  const def = COMPONENT_CATALOG[type];
+                  return (
+                    <button
+                      key={type}
+                      title={def.description}
+                      onClick={() => onAddComponent(type)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '6px 8px',
+                        borderRadius: 6,
+                        border: '1px solid #1e293b',
+                        background: '#1e293b',
+                        color: '#e2e8f0',
+                        fontSize: 12,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      + {def.name}
+                    </button>
+                  );
+                })}
+            </div>
+          );
+        })
+      )}
     </aside>
   );
 }

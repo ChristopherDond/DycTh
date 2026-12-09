@@ -1,4 +1,4 @@
-import type { PlacedComponent, WireConnection } from '../catalog/components';
+import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
@@ -13,6 +13,15 @@ export interface SimProject {
   components: PlacedComponent[];
   wires: WireConnection[];
 }
+
+export const BLANK_PROJECT: SimProject = {
+  id: 'blank-workbench',
+  name: 'Bancada Vazia — Novo Projeto',
+  description: 'Bancada 3D limpa para montar circuitos e robôs do zero.',
+  viewMode: 'workbench',
+  components: [],
+  wires: [],
+};
 
 const getAvrPreset = (id: string) => FIRMWARE_PRESETS.find((p) => p.id === id)!;
 
@@ -297,4 +306,88 @@ export function saveProjectToStorage(project: SimProject): SimProject[] {
   const next = [project, ...existing];
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   return next;
+}
+
+export function deleteSavedProject(id: string): SimProject[] {
+  const next = loadSavedProjects().filter((p) => p.id !== id);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function duplicateProject(project: SimProject, newId: string, newName?: string): SimProject {
+  return {
+    ...structuredClone(project),
+    id: newId,
+    name: newName ?? `${project.name} (Cópia)`,
+    description: project.description || 'Cópia de projeto',
+  };
+}
+
+function getFootprintHalfExtents(type: ComponentType, rotationY: number): [number, number] {
+  const [w, , d] = COMPONENT_CATALOG[type].size;
+  const c = Math.abs(Math.cos(rotationY));
+  const s = Math.abs(Math.sin(rotationY));
+  return [(w * c + d * s) / 2, (w * s + d * c) / 2];
+}
+
+const WORKBENCH_HALF_X = 0.25;
+const WORKBENCH_HALF_Z = 0.18;
+const PLACEMENT_MARGIN = 0.012;
+const PLACEMENT_STEP = 0.02;
+
+/**
+ * Finds a free [x, z] slot on the 3D workbench that does not overlap existing components.
+ */
+export function findFreeSlotXZ(
+  existing: PlacedComponent[],
+  type: ComponentType,
+  preferredXZ: [number, number] = [0, -0.02],
+): [number, number] {
+  const [hw, hd] = getFootprintHalfExtents(type, 0);
+  const minX = -WORKBENCH_HALF_X + hw;
+  const maxX = WORKBENCH_HALF_X - hw;
+  const minZ = -WORKBENCH_HALF_Z + hd;
+  const maxZ = WORKBENCH_HALF_Z - hd;
+  const snap5mm = (v: number) => Math.round(v / 0.005) * 0.005;
+
+  const occupied = existing.map((comp) => {
+    const [chw, chd] = getFootprintHalfExtents(comp.type, comp.rotationY);
+    return { x: comp.position[0], z: comp.position[2], hw: chw, hd: chd };
+  });
+
+  const fits = (cx: number, cz: number): boolean => {
+    if (cx < minX - 1e-6 || cx > maxX + 1e-6 || cz < minZ - 1e-6 || cz > maxZ + 1e-6) {
+      return false;
+    }
+    return !occupied.some(
+      (o) =>
+        Math.abs(cx - o.x) < hw + o.hw + PLACEMENT_MARGIN &&
+        Math.abs(cz - o.z) < hd + o.hd + PLACEMENT_MARGIN,
+    );
+  };
+
+  const clampX = (v: number) => Math.max(minX, Math.min(maxX, v));
+  const clampZ = (v: number) => Math.max(minZ, Math.min(maxZ, v));
+  const px = snap5mm(clampX(preferredXZ[0]));
+  const pz = snap5mm(clampZ(preferredXZ[1]));
+  if (fits(px, pz)) return [px, pz];
+
+  const candidates: Array<{ x: number; z: number; dist: number }> = [];
+  for (let x = minX; x <= maxX + 1e-6; x += PLACEMENT_STEP) {
+    for (let z = minZ; z <= maxZ + 1e-6; z += PLACEMENT_STEP) {
+      const sx = snap5mm(clampX(x));
+      const sz = snap5mm(clampZ(z));
+      candidates.push({ x: sx, z: sz, dist: Math.hypot(sx - px, sz - pz) });
+    }
+  }
+  candidates.sort((a, b) => a.dist - b.dist);
+
+  for (const c of candidates) {
+    if (fits(c.x, c.z)) return [c.x, c.z];
+  }
+
+  // Fallback when workbench is completely packed: staggered offset inside bounds
+  const fallbackX = snap5mm(clampX(px + ((existing.length % 5) - 2) * 0.025));
+  const fallbackZ = snap5mm(clampZ(pz + (Math.floor(existing.length / 5) % 4) * 0.025));
+  return [fallbackX, fallbackZ];
 }

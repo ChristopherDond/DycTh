@@ -23,17 +23,16 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
   - Compilador multi-placa (`server/compilerMiddleware.ts` + `CodeEditorPanel.tsx`) com suporte a `arduino:avr:uno`, `rp2040:rp2040:rpipico` (`.uf2`/`.bin`), `@hdevlop/esp32-wasm` (`.wasm`) e cache em disco SHA-256.
   - Bridge IoT para ESP32 (`src/sim/iot/mqttBridge.ts` + `IotTelemetryPanel.tsx`): `VirtualMqttBroker` local embutido sobre `Esp32Socket`, `httpOverFetch`, relay WebSocket opcional (`wss://...`) e painel de telemetria ao vivo.
   - Code-Splitting (`vite.config.ts` `manualChunks` + `React.lazy` em `SceneCanvas`, `LabInstrumentsPanel` e `IotTelemetryPanel`).
+- **Etapa E5 (UX Intuitiva, Bancada Livre & Qualidade de Vida):**
+  - Bancada livre & gestão de projetos (`projectStore.ts` + `App.tsx`): `BLANK_PROJECT` (`blank-workbench`), `+ Nova Bancada`, `Limpar Bancada`, `Duplicar`, `Excluir Projeto` (`deleteSavedProject`), edição inline do nome e posicionamento inteligente sem sobreposição (`findFreeSlotXZ`).
+  - Seleção, arraste 3D & histórico (`useCircuitHistory.ts`, `WorkbenchScene.tsx`, `BreadboardMesh.tsx`, `PartMesh3D.tsx`, `SelectionToolbar.tsx`): distinção clique vs. arraste (`> 4px`) na protoboard e peças evitando fios acidentais, barra flutuante 3D (`Girar 90°`, `Duplicar`, `Excluir`) e atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+D`, `Escape`) com até 50 snapshots.
+  - Paleta & painel organizados (`ComponentPalette.tsx`, `ControlPanel.tsx`): busca com normalização de acentos e categorias recolhíveis na paleta; cabeçalho fixo com card do item selecionado no topo e abas compactas (`Código`, `Lab & IoT`, `Inspetor`, `Serial`) com indicador de `telemetry.faults`.
 
 ---
 
-## Próximas Etapas (Visão E5–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
+## Próximas Etapas (Visão E6–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
 
-### Etapa E5 — UX Intuitiva, Bancada Livre & Qualidade de Vida (Próxima)
-- [ ] **Bancada Vazia & Gestão de Projetos:** `BLANK_PROJECT` ("Bancada Vazia — Novo Projeto"), botões `+ Nova Bancada`, `Limpar Bancada`, `Duplicar` e `Excluir Projeto Salvo` em `App.tsx` + `projectStore.ts`.
-- [ ] **Seleção, Exclusão & Atalhos 3D:** diferenciar clique vs. arraste (`> 4px`) na protoboard (`BreadboardMesh`/`WorkbenchScene`) para nunca iniciar fio acidental ao selecionar/mover; barra rápida flutuante (`SelectionToolbar.tsx`) no canvas com `Girar 90°`, `Duplicar` e `Excluir`; atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+D`, `Escape`) com `useCircuitHistory.ts`.
-- [ ] **Paleta & Painel Organizados:** filtro/busca na `ComponentPalette.tsx` e `ControlPanel.tsx` em abas compactas (`Código`, `Lab & IoT`, `Inspetor`, `Serial`) mantendo controles do item selecionado visíveis no topo.
-
-### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos
+### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos (Próxima)
 - [ ] **Novas Placas Arduino & ESP32/Pico:** `arduino_nano` (footprint compacto + `A6`/`A7`), `arduino_mega` (`54` digitais, `A0–A15`, 4 UARTs em `avrRunner.ts`), `rpi_pico_w` (`rp2040js` + ponte Wi-Fi `VirtualMqttBroker`) e `esp32_s3` (mapeamento + FQBNs em `compilerMiddleware.ts`).
 - [ ] **Raspberry Pi SBC com Python:** `rpi_sbc` (header 40 pinos GPIO/I2C/SPI/UART) + `rpiPythonRunner.ts` no Web Worker suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial` e `paho.mqtt` cooperativamente (sem boot Linux ARM64 pesado).
 - [ ] **Protocolos SPI, UART Inter-Placas & Energia Realista:** `src/sim/spi/spiBus.ts` (`microsd_module`, `nrf24_radio`), ponte `TX ↔ RX` entre múltiplas MCUs em `circuitSolver.ts`/`simWorker.ts`, baterias `LiPo 7.4V`/`11.1V`, regulador `7805` e orçamento de corrente em `mA` + polaridade reversa.
