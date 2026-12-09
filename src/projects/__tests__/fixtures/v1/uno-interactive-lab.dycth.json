@@ -1,0 +1,274 @@
+{
+  "id": "uno-interactive-lab",
+  "name": "Arduino Uno: Botão + Potenciômetro + Servo + Buzzer",
+  "description": "Clique no Botão 3D para tocar o Buzzer/LED; gire o Potenciômetro para mover o braço do Servo.",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "uno",
+      "type": "arduino_uno",
+      "label": "Arduino Uno",
+      "position": [
+        -0.09,
+        0,
+        0.03
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "uno-interactive",
+        "code": "void loop() {\n  int val = analogRead(A0);\n  servoWriteUs(9, map(val, 0, 1023, 600, 2385));\n  if (digitalRead(2)) {\n    digitalWrite(13, HIGH);\n    tone(8, 500);\n  } else {\n    digitalWrite(13, LOW);\n    noTone(8);\n  }\n}",
+        "hexOrBin": ":100000000FEF0DBF08E00EBF03E204B900E00AB92C\n:1000100000E600937C0007E800937A000BC02BE118\n:100020002A95F1F7089540E15AEF5A95F1F74A956C\n:10003000D9F7089507EC00937A0000917A0006FD45\n:10004000FCCF6091780060917900299A76E5E7DF2E\n:100050007A95E9F7603009F403C0E1DF6A95E9F7C2\n:10006000299809B1047009F409C02D9A89E0289AE9\n:10007000DADF2898D8DF8A95D1F706C02D9828981E\n:0A00800082E1D1DF8A95E9F7D5CFC0\n:00000001FF",
+        "binaryFormat": "hex"
+      }
+    },
+    {
+      "id": "bb",
+      "type": "breadboard",
+      "label": "Protoboard",
+      "position": [
+        0.06,
+        0,
+        0.03
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "btn1",
+      "type": "button",
+      "label": "Botão (D2)",
+      "position": [
+        0.01,
+        0.014,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "pressed": false
+      }
+    },
+    {
+      "id": "r_pd",
+      "type": "resistor",
+      "label": "Pull-down 10kΩ",
+      "position": [
+        0.01,
+        0.014,
+        -0.015
+      ],
+      "rotationY": 0,
+      "props": {
+        "resistanceOhm": 10000
+      }
+    },
+    {
+      "id": "r_led",
+      "type": "resistor",
+      "label": "Resistor 220Ω",
+      "position": [
+        0.08,
+        0.014,
+        -0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "resistanceOhm": 220
+      }
+    },
+    {
+      "id": "led1",
+      "type": "led",
+      "label": "LED Status",
+      "position": [
+        0.115,
+        0.014,
+        -0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "color": "#22c55e"
+      }
+    },
+    {
+      "id": "pot1",
+      "type": "potentiometer",
+      "label": "Potenciômetro",
+      "position": [
+        -0.02,
+        0,
+        -0.06
+      ],
+      "rotationY": 0,
+      "props": {
+        "potValue": 0.5
+      }
+    },
+    {
+      "id": "servo1",
+      "type": "servo",
+      "label": "Micro Servo SG90",
+      "position": [
+        0.04,
+        0,
+        -0.06
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "buz1",
+      "type": "buzzer",
+      "label": "Buzzer Piezo",
+      "position": [
+        0.1,
+        0,
+        -0.06
+      ],
+      "rotationY": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "wp1",
+      "fromComponentId": "uno",
+      "fromPinId": "5V",
+      "toComponentId": "bb",
+      "toPinId": "bp_1",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wg1",
+      "fromComponentId": "uno",
+      "fromPinId": "GND",
+      "toComponentId": "bb",
+      "toPinId": "bn_1",
+      "color": "#111827"
+    },
+    {
+      "id": "wb1",
+      "fromComponentId": "bb",
+      "fromPinId": "bp_4",
+      "toComponentId": "btn1",
+      "toPinId": "A",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wb2",
+      "fromComponentId": "btn1",
+      "fromPinId": "B",
+      "toComponentId": "bb",
+      "toPinId": "5a",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "wb3",
+      "fromComponentId": "bb",
+      "fromPinId": "5b",
+      "toComponentId": "uno",
+      "toPinId": "D2",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "wb4",
+      "fromComponentId": "bb",
+      "fromPinId": "5e",
+      "toComponentId": "r_pd",
+      "toPinId": "P1",
+      "color": "#64748b"
+    },
+    {
+      "id": "wb5",
+      "fromComponentId": "r_pd",
+      "fromPinId": "P2",
+      "toComponentId": "bb",
+      "toPinId": "bn_6",
+      "color": "#111827"
+    },
+    {
+      "id": "wpot1",
+      "fromComponentId": "bb",
+      "fromPinId": "bp_2",
+      "toComponentId": "pot1",
+      "toPinId": "VCC",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wpot2",
+      "fromComponentId": "bb",
+      "fromPinId": "bn_2",
+      "toComponentId": "pot1",
+      "toPinId": "GND",
+      "color": "#111827"
+    },
+    {
+      "id": "wpot3",
+      "fromComponentId": "pot1",
+      "fromPinId": "WIPER",
+      "toComponentId": "uno",
+      "toPinId": "A0",
+      "color": "#22c55e"
+    },
+    {
+      "id": "ws1",
+      "fromComponentId": "bb",
+      "fromPinId": "bp_10",
+      "toComponentId": "servo1",
+      "toPinId": "VCC",
+      "color": "#ef4444"
+    },
+    {
+      "id": "ws2",
+      "fromComponentId": "bb",
+      "fromPinId": "bn_10",
+      "toComponentId": "servo1",
+      "toPinId": "GND",
+      "color": "#111827"
+    },
+    {
+      "id": "ws3",
+      "fromComponentId": "uno",
+      "fromPinId": "D9",
+      "toComponentId": "servo1",
+      "toPinId": "SIG",
+      "color": "#eab308"
+    },
+    {
+      "id": "wbz1",
+      "fromComponentId": "uno",
+      "fromPinId": "D8",
+      "toComponentId": "buz1",
+      "toPinId": "POS",
+      "color": "#a855f7"
+    },
+    {
+      "id": "wbz2",
+      "fromComponentId": "bb",
+      "fromPinId": "bn_18",
+      "toComponentId": "buz1",
+      "toPinId": "NEG",
+      "color": "#111827"
+    },
+    {
+      "id": "wl1",
+      "fromComponentId": "uno",
+      "fromPinId": "D13",
+      "toComponentId": "r_led",
+      "toPinId": "P1",
+      "color": "#22c55e"
+    },
+    {
+      "id": "wl2",
+      "fromComponentId": "r_led",
+      "fromPinId": "P2",
+      "toComponentId": "led1",
+      "toPinId": "A",
+      "color": "#22c55e"
+    },
+    {
+      "id": "wl3",
+      "fromComponentId": "led1",
+      "fromPinId": "K",
+      "toComponentId": "bb",
+      "toPinId": "bn_24",
+      "color": "#111827"
+    }
+  ]
+}

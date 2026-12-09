@@ -1,0 +1,145 @@
+{
+  "id": "uno-obstacle-robot",
+  "name": "Robô 3D: Desvio de Obstáculos (HC-SR04)",
+  "description": "Arduino Uno ligado ao Chassi L298N e ao ultrassônico HC-SR04 rodando na Arena Física Rapier3D.",
+  "viewMode": "obstacles",
+  "components": [
+    {
+      "id": "uno",
+      "type": "arduino_uno",
+      "label": "Arduino Uno",
+      "position": [
+        -0.07,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "obstacle-avoider",
+        "code": "// Pinos: IN1=2, IN2=4, ENA=5 | IN3=7, IN4=8, ENB=6 | TRIG=9, ECHO=10\nvoid loop() {\n  long dist = readUltrasonicCm(9, 10);\n  if (dist < 40) {\n    digitalWrite(13, HIGH);\n    spinRight();\n    Serial.println(\"OBS\");\n  } else {\n    digitalWrite(13, LOW);\n    driveForward();\n    Serial.println(\"FWD\");\n  }\n  delay(50);\n}",
+        "hexOrBin": ":100000000FEF0DBF08E00EBF04EF0AB903E204B919\n:1000100007E60093C40008E00093C10012C02091DD\n:10002000C00025FFFCCF1093C600089527E22A9553\n:10003000F1F7089548E853E1F9DF41505040E1F706\n:100040000895299AF3DF299868EB7BE01A9B02C098\n:1000500004C061507040D1F71CC080E090E01A9954\n:1000600001C006C0E3DF839509F493959A30B8F395\n:10007000903079F4863E68F42D9A289800EF0BB9F9\n:100080001FE4CDDF12E4CBDF13E5C9DF1AE0C7DFE1\n:100090000CC02D98289804EE0BB916E4C0DF17E5C4\n:0E00A000BEDF14E4BCDF1AE0BADFC4DFCACF53\n:00000001FF",
+        "binaryFormat": "hex"
+      }
+    },
+    {
+      "id": "chassis",
+      "type": "robot_chassis",
+      "label": "Chassi 2WD + L298N",
+      "position": [
+        0.06,
+        0,
+        0.02
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "sonar",
+      "type": "hcsr04",
+      "label": "HC-SR04 Frontal",
+      "position": [
+        0.06,
+        0,
+        -0.06
+      ],
+      "rotationY": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "wr1",
+      "fromComponentId": "uno",
+      "fromPinId": "5V",
+      "toComponentId": "chassis",
+      "toPinId": "VCC",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wr2",
+      "fromComponentId": "uno",
+      "fromPinId": "GND",
+      "toComponentId": "chassis",
+      "toPinId": "GND",
+      "color": "#111827"
+    },
+    {
+      "id": "wr3",
+      "fromComponentId": "uno",
+      "fromPinId": "D2",
+      "toComponentId": "chassis",
+      "toPinId": "IN1",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "wr4",
+      "fromComponentId": "uno",
+      "fromPinId": "D4",
+      "toComponentId": "chassis",
+      "toPinId": "IN2",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "wr5",
+      "fromComponentId": "uno",
+      "fromPinId": "D5",
+      "toComponentId": "chassis",
+      "toPinId": "ENA",
+      "color": "#eab308"
+    },
+    {
+      "id": "wr6",
+      "fromComponentId": "uno",
+      "fromPinId": "D7",
+      "toComponentId": "chassis",
+      "toPinId": "IN3",
+      "color": "#22c55e"
+    },
+    {
+      "id": "wr7",
+      "fromComponentId": "uno",
+      "fromPinId": "D8",
+      "toComponentId": "chassis",
+      "toPinId": "IN4",
+      "color": "#22c55e"
+    },
+    {
+      "id": "wr8",
+      "fromComponentId": "uno",
+      "fromPinId": "D6",
+      "toComponentId": "chassis",
+      "toPinId": "ENB",
+      "color": "#eab308"
+    },
+    {
+      "id": "ws1",
+      "fromComponentId": "uno",
+      "fromPinId": "5V",
+      "toComponentId": "sonar",
+      "toPinId": "VCC",
+      "color": "#ef4444"
+    },
+    {
+      "id": "ws2",
+      "fromComponentId": "uno",
+      "fromPinId": "GND_TOP",
+      "toComponentId": "sonar",
+      "toPinId": "GND",
+      "color": "#111827"
+    },
+    {
+      "id": "ws3",
+      "fromComponentId": "uno",
+      "fromPinId": "D9",
+      "toComponentId": "sonar",
+      "toPinId": "TRIG",
+      "color": "#06b6d4"
+    },
+    {
+      "id": "ws4",
+      "fromComponentId": "uno",
+      "fromPinId": "D10",
+      "toComponentId": "sonar",
+      "toPinId": "ECHO",
+      "color": "#a855f7"
+    }
+  ]
+}

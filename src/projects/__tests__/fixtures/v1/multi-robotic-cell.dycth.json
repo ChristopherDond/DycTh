@@ -1,0 +1,554 @@
+{
+  "id": "multi-robotic-cell",
+  "name": "Célula Robótica 3-DOF (Mega 2560 + Braço + NEMA 17 + LiPo)",
+  "description": "Arduino Mega 2560 controlando Braço 3-DOF e NEMA 17/A4988 alimentados por LiPo 7.4V + Regulador 7805, OLED I2C e Keypad 4×4.",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "mega",
+      "type": "arduino_mega",
+      "label": "Arduino Mega 2560",
+      "position": [
+        -0.14,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "uno-interactive",
+        "code": "void loop() {\n  int val = analogRead(A0);\n  servoWriteUs(9, map(val, 0, 1023, 600, 2385));\n  if (digitalRead(2)) {\n    digitalWrite(13, HIGH);\n    tone(8, 500);\n  } else {\n    digitalWrite(13, LOW);\n    noTone(8);\n  }\n}",
+        "files": {
+          "kinematics.h": "#pragma once\n// Limites das juntas 3-DOF (graus)\n#define BASE_MIN 10\n#define BASE_MAX 170\n"
+        },
+        "hexOrBin": ":100000000FEF0DBF08E00EBF03E204B900E00AB92C\n:1000100000E600937C0007E800937A000BC02BE118\n:100020002A95F1F7089540E15AEF5A95F1F74A956C\n:10003000D9F7089507EC00937A0000917A0006FD45\n:10004000FCCF6091780060917900299A76E5E7DF2E\n:100050007A95E9F7603009F403C0E1DF6A95E9F7C2\n:10006000299809B1047009F409C02D9A89E0289AE9\n:10007000DADF2898D8DF8A95D1F706C02D9828981E\n:0A00800082E1D1DF8A95E9F7D5CFC0\n:00000001FF",
+        "binaryFormat": "hex"
+      }
+    },
+    {
+      "id": "lipo",
+      "type": "battery_lipo",
+      "label": "LiPo 7.4V 2S",
+      "position": [
+        -0.15,
+        0,
+        -0.1
+      ],
+      "rotationY": 0,
+      "props": {
+        "batteryVoltage": 7.4
+      }
+    },
+    {
+      "id": "reg7805",
+      "type": "regulator_7805",
+      "label": "Regulador 7805",
+      "position": [
+        -0.06,
+        0,
+        -0.1
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "arm",
+      "type": "robot_arm_3dof",
+      "label": "Braço 3-DOF",
+      "position": [
+        0.06,
+        0,
+        -0.07
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "drv",
+      "type": "a4988",
+      "label": "Driver A4988",
+      "position": [
+        0.06,
+        0,
+        0.06
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "nema",
+      "type": "stepper_nema17",
+      "label": "NEMA 17",
+      "position": [
+        0.16,
+        0,
+        0.06
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "oled",
+      "type": "oled_ssd1306",
+      "label": "OLED Status",
+      "position": [
+        -0.02,
+        0,
+        0.1
+      ],
+      "rotationY": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "rc_p1",
+      "fromComponentId": "lipo",
+      "fromPinId": "VCC",
+      "toComponentId": "reg7805",
+      "toPinId": "IN",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_p2",
+      "fromComponentId": "lipo",
+      "fromPinId": "GND",
+      "toComponentId": "reg7805",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_p3",
+      "fromComponentId": "reg7805",
+      "fromPinId": "GND",
+      "toComponentId": "mega",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_a1",
+      "fromComponentId": "reg7805",
+      "fromPinId": "OUT",
+      "toComponentId": "arm",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_a2",
+      "fromComponentId": "reg7805",
+      "fromPinId": "GND",
+      "toComponentId": "arm",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_a3",
+      "fromComponentId": "mega",
+      "fromPinId": "D9",
+      "toComponentId": "arm",
+      "toPinId": "BASE",
+      "color": "#eab308",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "rc_a4",
+      "fromComponentId": "mega",
+      "fromPinId": "D10",
+      "toComponentId": "arm",
+      "toPinId": "SHOULDER",
+      "color": "#22c55e",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "rc_a5",
+      "fromComponentId": "mega",
+      "fromPinId": "D11",
+      "toComponentId": "arm",
+      "toPinId": "ELBOW",
+      "color": "#3b82f6",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "rc_a6",
+      "fromComponentId": "mega",
+      "fromPinId": "D12",
+      "toComponentId": "arm",
+      "toPinId": "GRIP",
+      "color": "#a855f7",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "rc_s1",
+      "fromComponentId": "lipo",
+      "fromPinId": "VCC",
+      "toComponentId": "drv",
+      "toPinId": "VMOT",
+      "color": "#f97316",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_s2",
+      "fromComponentId": "reg7805",
+      "fromPinId": "OUT",
+      "toComponentId": "drv",
+      "toPinId": "VDD",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_s3",
+      "fromComponentId": "reg7805",
+      "fromPinId": "GND",
+      "toComponentId": "drv",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_s4",
+      "fromComponentId": "mega",
+      "fromPinId": "D22",
+      "toComponentId": "drv",
+      "toPinId": "STEP",
+      "color": "#06b6d4",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_s5",
+      "fromComponentId": "mega",
+      "fromPinId": "D23",
+      "toComponentId": "drv",
+      "toPinId": "DIR",
+      "color": "#a855f7",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_m1",
+      "fromComponentId": "drv",
+      "fromPinId": "1A",
+      "toComponentId": "nema",
+      "toPinId": "A+",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_m2",
+      "fromComponentId": "drv",
+      "fromPinId": "1B",
+      "toComponentId": "nema",
+      "toPinId": "A-",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_m3",
+      "fromComponentId": "drv",
+      "fromPinId": "2A",
+      "toComponentId": "nema",
+      "toPinId": "B+",
+      "color": "#22c55e",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_m4",
+      "fromComponentId": "drv",
+      "fromPinId": "2B",
+      "toComponentId": "nema",
+      "toPinId": "B-",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_o1",
+      "fromComponentId": "mega",
+      "fromPinId": "5V",
+      "toComponentId": "oled",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_o2",
+      "fromComponentId": "mega",
+      "fromPinId": "GND",
+      "toComponentId": "oled",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_o3",
+      "fromComponentId": "mega",
+      "fromPinId": "D20",
+      "toComponentId": "oled",
+      "toPinId": "SDA",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rc_o4",
+      "fromComponentId": "mega",
+      "fromPinId": "D21",
+      "toComponentId": "oled",
+      "toPinId": "SCL",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    }
+  ],
+  "arenaConfig": {
+    "obstacles": [
+      {
+        "id": "obs-1",
+        "position": [
+          0,
+          0.15,
+          1.4
+        ],
+        "halfExtents": [
+          0.35,
+          0.15,
+          0.15
+        ],
+        "color": "#f97316"
+      },
+      {
+        "id": "obs-2",
+        "position": [
+          1.1,
+          0.15,
+          0.4
+        ],
+        "halfExtents": [
+          0.2,
+          0.15,
+          0.35
+        ],
+        "color": "#eab308"
+      },
+      {
+        "id": "obs-3",
+        "position": [
+          -1,
+          0.15,
+          -0.5
+        ],
+        "halfExtents": [
+          0.25,
+          0.15,
+          0.25
+        ],
+        "color": "#06b6d4"
+      },
+      {
+        "id": "obs-4",
+        "position": [
+          0.4,
+          0.15,
+          -1.2
+        ],
+        "halfExtents": [
+          0.4,
+          0.15,
+          0.15
+        ],
+        "color": "#ec4899"
+      },
+      {
+        "id": "wall-n",
+        "position": [
+          0,
+          0.2,
+          2.5
+        ],
+        "halfExtents": [
+          2.5,
+          0.2,
+          0.05
+        ],
+        "color": "#334155"
+      },
+      {
+        "id": "wall-s",
+        "position": [
+          0,
+          0.2,
+          -2.5
+        ],
+        "halfExtents": [
+          2.5,
+          0.2,
+          0.05
+        ],
+        "color": "#334155"
+      },
+      {
+        "id": "wall-e",
+        "position": [
+          2.5,
+          0.2,
+          0
+        ],
+        "halfExtents": [
+          0.05,
+          0.2,
+          2.5
+        ],
+        "color": "#334155"
+      },
+      {
+        "id": "wall-w",
+        "position": [
+          -2.5,
+          0.2,
+          0
+        ],
+        "halfExtents": [
+          0.05,
+          0.2,
+          2.5
+        ],
+        "color": "#334155"
+      }
+    ],
+    "terrains": [
+      {
+        "id": "zone-asphalt",
+        "kind": "asphalt",
+        "label": "Asfalto",
+        "center": [
+          0,
+          0.2
+        ],
+        "halfExtents": [
+          0.45,
+          0.8
+        ],
+        "friction": 1.2,
+        "rollingDragFactor": 1,
+        "linearDamping": 0.6,
+        "color": "#1e293b"
+      },
+      {
+        "id": "zone-grass",
+        "kind": "grass",
+        "label": "Grama",
+        "center": [
+          1.55,
+          -0.95
+        ],
+        "halfExtents": [
+          0.6,
+          0.75
+        ],
+        "friction": 0.65,
+        "rollingDragFactor": 0.72,
+        "linearDamping": 2.4,
+        "color": "#166534"
+      },
+      {
+        "id": "zone-ice",
+        "kind": "ice",
+        "label": "Gelo",
+        "center": [
+          -1.45,
+          -1.45
+        ],
+        "halfExtents": [
+          0.65,
+          0.55
+        ],
+        "friction": 0.04,
+        "rollingDragFactor": 1,
+        "linearDamping": 0.15,
+        "color": "#bae6fd"
+      }
+    ],
+    "ramps": [
+      {
+        "id": "ramp-up",
+        "position": [
+          -1.45,
+          0.032398298239834936,
+          0.4380306376496762
+        ],
+        "halfExtents": [
+          0.32,
+          0.02,
+          0.3
+        ],
+        "rotationEuler": [
+          -0.17453292519943295,
+          0,
+          0
+        ],
+        "friction": 1,
+        "color": "#475569"
+      },
+      {
+        "id": "ramp-plateau",
+        "position": [
+          -1.45,
+          0.0841889066001582,
+          0.95
+        ],
+        "halfExtents": [
+          0.32,
+          0.02,
+          0.22
+        ],
+        "rotationEuler": [
+          0,
+          0,
+          0
+        ],
+        "friction": 1,
+        "color": "#64748b"
+      },
+      {
+        "id": "ramp-down",
+        "position": [
+          -1.45,
+          0.032398298239834936,
+          1.4619693623503236
+        ],
+        "halfExtents": [
+          0.32,
+          0.02,
+          0.3
+        ],
+        "rotationEuler": [
+          0.17453292519943295,
+          0,
+          0
+        ],
+        "friction": 1,
+        "color": "#475569"
+      }
+    ],
+    "grabbables": [
+      {
+        "id": "grab-cube-1",
+        "shape": "cube",
+        "position": [
+          0.35,
+          0.04,
+          0.55
+        ],
+        "radius": 0.035,
+        "mass": 0.08,
+        "color": "#22c55e"
+      },
+      {
+        "id": "grab-sphere-1",
+        "shape": "sphere",
+        "position": [
+          -0.35,
+          0.04,
+          0.65
+        ],
+        "radius": 0.035,
+        "mass": 0.06,
+        "color": "#38bdf8"
+      }
+    ]
+  }
+}

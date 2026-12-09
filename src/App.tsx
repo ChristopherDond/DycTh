@@ -11,6 +11,8 @@ import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
+import { StorageQuotaError } from './projects/projectRepository';
+import { CURRENT_SCHEMA_VERSION, parseProjectFile } from './projects/projectSchema';
 import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
@@ -94,11 +96,26 @@ const headerBtnStyle = {
 } as const;
 
 export function App() {
-  const [savedProjects, setSavedProjects] = useState<SimProject[]>(() => loadSavedProjects());
+  const [savedProjects, setSavedProjects] = useState<SimProject[]>([]);
+  const [alertBanner, setAlertBanner] = useState<{ title: string; details: string[]; offerExport?: boolean } | null>(null);
   const allProjects = useMemo(
     () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS, ...savedProjects],
     [savedProjects],
   );
+
+  useEffect(() => {
+    let active = true;
+    loadSavedProjects()
+      .then((list) => { if (active) setSavedProjects(list); })
+      .catch((err) => {
+        if (!active) return;
+        setAlertBanner({
+          title: 'Não foi possível carregar os projetos salvos',
+          details: [err instanceof Error ? err.message : String(err)],
+        });
+      });
+    return () => { active = false; };
+  }, []);
 
   const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
   const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
@@ -497,7 +514,7 @@ export function App() {
 
   const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
 
-  const handleSaveProject = () => {
+  const handleSaveProject = async () => {
     const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS].find(
       (p) => p.id === currentProjectId,
     );
@@ -512,6 +529,7 @@ export function App() {
       : trimmed || 'Projeto sem nome';
 
     const proj: SimProject = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       id: saveId,
       name: saveName,
       description: 'Projeto salvo no navegador',
@@ -520,14 +538,24 @@ export function App() {
       wires: structuredClone(wires),
       arenaConfig: structuredClone(arenaConfig),
     };
-    const next = saveProjectToStorage(proj);
-    setSavedProjects(next);
-    setCurrentProjectId(saveId);
-    setProjectName(saveName);
+    try {
+      const next = await saveProjectToStorage(proj);
+      setSavedProjects(next);
+      setCurrentProjectId(saveId);
+      setProjectName(saveName);
+      setAlertBanner(null);
+    } catch (err) {
+      setAlertBanner({
+        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao salvar projeto',
+        details: [err instanceof Error ? err.message : String(err)],
+        offerExport: err instanceof StorageQuotaError,
+      });
+    }
   };
 
-  const handleDuplicateProject = () => {
+  const handleDuplicateProject = async () => {
     const current: SimProject = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
       name: projectName.trim() || 'Projeto',
       description: 'Projeto duplicado',
@@ -537,20 +565,38 @@ export function App() {
       arenaConfig,
     };
     const copy = duplicateProject(current, uid('proj'));
-    const next = saveProjectToStorage(copy);
-    setSavedProjects(next);
-    loadProject(copy);
+    try {
+      const next = await saveProjectToStorage(copy);
+      setSavedProjects(next);
+      loadProject(copy);
+      setAlertBanner(null);
+    } catch (err) {
+      setAlertBanner({
+        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao duplicar projeto',
+        details: [err instanceof Error ? err.message : String(err)],
+        offerExport: err instanceof StorageQuotaError,
+      });
+    }
   };
 
-  const handleDeleteSavedProject = () => {
+  const handleDeleteSavedProject = async () => {
     if (!isSavedProject) return;
-    const next = deleteSavedProject(currentProjectId);
-    setSavedProjects(next);
-    loadProject(BLANK_PROJECT);
+    try {
+      const next = await deleteSavedProject(currentProjectId);
+      setSavedProjects(next);
+      loadProject(BLANK_PROJECT);
+      setAlertBanner(null);
+    } catch (err) {
+      setAlertBanner({
+        title: 'Falha ao excluir projeto',
+        details: [err instanceof Error ? err.message : String(err)],
+      });
+    }
   };
 
   const handleExportJson = () => {
     const proj: SimProject = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
       name: projectName,
       description: 'Exportado do DycTh Lab 3D',
@@ -570,16 +616,26 @@ export function App() {
 
   const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text()) as SimProject;
-      if (Array.isArray(parsed.components) && Array.isArray(parsed.wires)) {
-        loadProject({ ...parsed, id: uid('import') });
+      const text = await file.text();
+      const result = parseProjectFile(text, file.size);
+      if (!result.ok) {
+        setAlertBanner({
+          title: `Não foi possível importar "${file.name}"`,
+          details: result.issues.slice(0, 8).map((iss) => `${iss.path}: ${iss.message}`),
+        });
+        return;
       }
-    } catch {
-      // Ignore malformed JSON
+      setAlertBanner(null);
+      loadProject({ ...result.project, id: uid('import') });
+    } catch (err) {
+      setAlertBanner({
+        title: `Falha ao ler "${file.name}"`,
+        details: [err instanceof Error ? err.message : String(err)],
+      });
     }
-    e.target.value = '';
   };
 
   const selectedComp = useMemo(
@@ -758,6 +814,65 @@ export function App() {
           ))}
         </div>
       </header>
+
+      {alertBanner && (
+        <div
+          role="alert"
+          style={{
+            background: '#450a0a',
+            borderBottom: '1px solid #ef4444',
+            color: '#fecaca',
+            padding: '8px 14px',
+            fontSize: 12,
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div>
+            <strong style={{ color: '#fca5a5' }}>{alertBanner.title}</strong>
+            <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+              {alertBanner.details.map((msg, i) => (
+                <li key={i}>{msg}</li>
+              ))}
+            </ul>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            {alertBanner.offerExport && (
+              <button
+                onClick={handleExportJson}
+                style={{
+                  padding: '3px 8px',
+                  borderRadius: 4,
+                  border: '1px solid #f87171',
+                  background: '#7f1d1d',
+                  color: '#fef2f2',
+                  fontSize: 11,
+                  cursor: 'pointer',
+                }}
+              >
+                Exportar .json
+              </button>
+            )}
+            <button
+              onClick={() => setAlertBanner(null)}
+              aria-label="Fechar aviso"
+              style={{
+                padding: '3px 8px',
+                borderRadius: 4,
+                border: '1px solid #7f1d1d',
+                background: '#1e293b',
+                color: '#f8fafc',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Workspace */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>

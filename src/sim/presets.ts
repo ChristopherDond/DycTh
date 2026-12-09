@@ -1,9 +1,30 @@
+import { GENERATED_PRESET_BINARIES } from './generated/presetBinaries';
+
+export type BinarySource = 'compiled' | 'handwritten';
+
 export interface FirmwarePreset {
   id: string;
   name: string;
   description: string;
   inoSource: string;
   hex: string;
+  handwrittenHex: string;
+  binarySource: BinarySource;
+  sourceHash?: string;
+}
+
+function makeAvrPreset(
+  id: string,
+  name: string,
+  description: string,
+  inoSource: string,
+  handwrittenHex: string,
+): FirmwarePreset {
+  const generated = GENERATED_PRESET_BINARIES[id];
+  if (generated?.hex) {
+    return { id, name, description, inoSource, hex: generated.hex, handwrittenHex, binarySource: 'compiled', sourceHash: generated.sourceHash };
+  }
+  return { id, name, description, inoSource, hex: handwrittenHex, handwrittenHex, binarySource: 'handwritten' };
 }
 
 /**
@@ -594,11 +615,11 @@ function buildOledI2cHex(): string {
 }
 
 export const FIRMWARE_PRESETS: FirmwarePreset[] = [
-  {
-    id: 'uno-blink',
-    name: 'Uno Blink (LED D13)',
-    description: 'Pisca o pino D13 e imprime ON/OFF na Serial.',
-    inoSource: `void setup() {
+  makeAvrPreset(
+    'uno-blink',
+    'Uno Blink (LED D13)',
+    'Pisca o pino D13 e imprime ON/OFF na Serial.',
+    `void setup() {
   pinMode(13, OUTPUT);
   Serial.begin(9600);
 }
@@ -608,15 +629,25 @@ void loop() {
   digitalWrite(13, LOW);  Serial.println("OFF");
   delay(300);
 }`,
-    hex: buildBlinkHex(),
-  },
-  {
-    id: 'uno-interactive',
-    name: 'Uno Interativo (Pot A0→Servo D9, Botão D2→Buzzer D8)',
-    description: 'Potenciômetro em A0 gira Servo em D9 (0°–180°); Botão em D2 aciona Buzzer D8 e LED D13.',
-    inoSource: `void loop() {
+    buildBlinkHex(),
+  ),
+  makeAvrPreset(
+    'uno-interactive',
+    'Uno Interativo (Pot A0→Servo D9, Botão D2→Buzzer D8)',
+    'Potenciômetro em A0 gira Servo em D9 (0°–180°); Botão em D2 aciona Buzzer D8 e LED D13.',
+    `void setup() {
+  pinMode(2, INPUT);
+  pinMode(8, OUTPUT);
+  pinMode(9, OUTPUT);
+  pinMode(13, OUTPUT);
+}
+void loop() {
   int val = analogRead(A0);
-  servoWriteUs(9, map(val, 0, 1023, 600, 2385));
+  int us = map(val, 0, 1023, 600, 2385);
+  digitalWrite(9, HIGH);
+  delayMicroseconds(us);
+  digitalWrite(9, LOW);
+  delayMicroseconds(20000 - us);
   if (digitalRead(2)) {
     digitalWrite(13, HIGH);
     tone(8, 500);
@@ -625,74 +656,110 @@ void loop() {
     noTone(8);
   }
 }`,
-    hex: buildInteractiveLabHex(),
-  },
-  {
-    id: 'obstacle-avoider',
-    name: 'Obstacle Avoider (HC-SR04)',
-    description: 'Anda para frente, lê o ultrassônico em D9/D10 e gira ao detectar obstáculo < 0.40m.',
-    inoSource: `// Pinos: IN1=2, IN2=4, ENA=5 | IN3=7, IN4=8, ENB=6 | TRIG=9, ECHO=10
+    buildInteractiveLabHex(),
+  ),
+  makeAvrPreset(
+    'obstacle-avoider',
+    'Obstacle Avoider (HC-SR04)',
+    'Anda para frente, lê o ultrassônico em D9/D10 e gira ao detectar obstáculo < 0.40m.',
+    `// Pinos: IN1=2, IN2=4, ENA=5 | IN3=7, IN4=8, ENB=6 | TRIG=9, ECHO=10
+void setup() {
+  for (int p : {2, 4, 5, 6, 7, 8, 9, 13}) pinMode(p, OUTPUT);
+  pinMode(10, INPUT);
+  Serial.begin(9600);
+}
 void loop() {
-  long dist = readUltrasonicCm(9, 10);
-  if (dist < 40) {
+  digitalWrite(9, HIGH); delayMicroseconds(10); digitalWrite(9, LOW);
+  long distCm = pulseIn(10, HIGH, 30000) / 58;
+  digitalWrite(5, HIGH); digitalWrite(6, HIGH);
+  if (distCm > 0 && distCm < 40) {
     digitalWrite(13, HIGH);
-    spinRight();
+    digitalWrite(2, HIGH); digitalWrite(4, LOW);
+    digitalWrite(7, LOW);  digitalWrite(8, HIGH);
     Serial.println("OBS");
   } else {
     digitalWrite(13, LOW);
-    driveForward();
+    digitalWrite(2, HIGH); digitalWrite(4, LOW);
+    digitalWrite(7, HIGH); digitalWrite(8, LOW);
     Serial.println("FWD");
   }
   delay(50);
 }`,
-    hex: buildObstacleAvoiderHex(),
-  },
-  {
-    id: 'line-follower',
-    name: 'Line Follower (2× IR A0/A1)',
-    description: 'Segue a faixa preta usando sensores IR em A0 (esq) e A1 (dir).',
-    inoSource: `// Pinos IR: A0 (Esq), A1 (Dir) | HIGH = linha preta detectada
+    buildObstacleAvoiderHex(),
+  ),
+  makeAvrPreset(
+    'line-follower',
+    'Line Follower (2× IR A0/A1)',
+    'Segue a faixa preta usando sensores IR em A0 (esq) e A1 (dir).',
+    `// Pinos IR: A0 (Esq), A1 (Dir) | HIGH = linha preta detectada
+void setup() {
+  for (int p : {2, 4, 5, 6, 7, 8}) pinMode(p, OUTPUT);
+  pinMode(A0, INPUT); pinMode(A1, INPUT);
+  Serial.begin(9600);
+}
 void loop() {
   bool irL = digitalRead(A0);
   bool irR = digitalRead(A1);
+  digitalWrite(5, HIGH); digitalWrite(6, HIGH);
   if (irL && !irR) {
-    turnLeft();  // Serial.println("LFT");
+    digitalWrite(2, LOW);  digitalWrite(4, HIGH);
+    digitalWrite(7, HIGH); digitalWrite(8, LOW);
+    Serial.println("LFT");
   } else if (!irL && irR) {
-    turnRight(); // Serial.println("RGT");
+    digitalWrite(2, HIGH); digitalWrite(4, LOW);
+    digitalWrite(7, LOW);  digitalWrite(8, HIGH);
+    Serial.println("RGT");
   } else {
-    driveForward(); // Serial.println("FWD");
+    digitalWrite(2, HIGH); digitalWrite(4, LOW);
+    digitalWrite(7, HIGH); digitalWrite(8, LOW);
+    Serial.println("FWD");
   }
   delay(10);
 }`,
-    hex: buildLineFollowerHex(),
-  },
-  {
-    id: 'motor-test',
-    name: 'Motor Test (Frente & Giro)',
-    description: 'Alterna entre andar para frente (FWD) e girar no eixo (TRN) sem usar sensores.',
-    inoSource: `void loop() {
-  digitalWrite(13, LOW);
-  driveForward(); // Serial.println("FWD");
-  delay(500);
-  digitalWrite(13, HIGH);
-  spinRight();    // Serial.println("TRN");
-  delay(500);
-}`,
-    hex: buildMotorTestHex(),
-  },
-  {
-    id: 'uno-oled-i2c',
-    name: 'Uno OLED SSD1306 (I2C A4/A5)',
-    description: 'Inicializa display OLED 0x3C via barramento TWI/I2C e desenha padrão gráfico ao vivo.',
-    inoSource: `#include <Wire.h>
-void setup() {
-  Wire.begin(); // SDA=A4, SCL=A5
-  oledInit0x3C();
+    buildLineFollowerHex(),
+  ),
+  makeAvrPreset(
+    'motor-test',
+    'Motor Test (Frente & Giro)',
+    'Alterna entre andar para frente (FWD) e girar no eixo (TRN) sem usar sensores.',
+    `void setup() {
+  for (int p : {2, 4, 5, 6, 7, 8, 13}) pinMode(p, OUTPUT);
+  Serial.begin(9600);
 }
 void loop() {
-  oledStreamPattern();
-  digitalWrite(13, !digitalRead(13));
+  digitalWrite(5, HIGH); digitalWrite(6, HIGH);
+  digitalWrite(13, LOW);
+  digitalWrite(2, HIGH); digitalWrite(4, LOW);
+  digitalWrite(7, HIGH); digitalWrite(8, LOW);
+  Serial.println("FWD");
+  delay(500);
+  digitalWrite(13, HIGH);
+  digitalWrite(2, HIGH); digitalWrite(4, LOW);
+  digitalWrite(7, LOW);  digitalWrite(8, HIGH);
+  Serial.println("TRN");
+  delay(500);
 }`,
-    hex: buildOledI2cHex(),
-  },
+    buildMotorTestHex(),
+  ),
+  makeAvrPreset(
+    'uno-oled-i2c',
+    'Uno OLED SSD1306 (I2C A4/A5)',
+    'Inicializa display OLED 0x3C via barramento TWI/I2C e desenha padrão gráfico ao vivo.',
+    `#include <Wire.h>
+void oledCmd(uint8_t c) { Wire.beginTransmission(0x3C); Wire.write(0x00); Wire.write(c); Wire.endTransmission(); }
+void setup() {
+  pinMode(13, OUTPUT);
+  Wire.begin(); // SDA=A4, SCL=A5
+  oledCmd(0xAF); // Display ON
+}
+void loop() {
+  Wire.beginTransmission(0x3C);
+  Wire.write(0x40);
+  for (uint8_t i = 0; i < 16; i++) Wire.write(0xAA);
+  Wire.endTransmission();
+  digitalWrite(13, !digitalRead(13));
+  delay(200);
+}`,
+    buildOledI2cHex(),
+  ),
 ];

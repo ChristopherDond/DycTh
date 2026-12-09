@@ -368,6 +368,7 @@ export const ESP32_PRESETS = {
   blink: {
     id: 'esp32-blink',
     name: 'ESP32 Blink G2 & G4',
+    binarySource: 'handwritten' as const,
     wasmBase64: buildEsp32BlinkBase64(),
     code: `// ESP32 DevKit (@hdevlop/esp32-wasm)
 void setup() {
@@ -387,6 +388,7 @@ void loop() {
   dimmerAlert: {
     id: 'esp32-dimmer',
     name: 'ESP32 Potenciômetro G34 → PWM G4 + Buzzer G25',
+    binarySource: 'handwritten' as const,
     wasmBase64: buildEsp32DimmerAlertBase64(),
     code: `// ESP32: Lê potenciômetro em G34, controla brilho PWM em G4 e toca Buzzer em G25 > 50%
 void setup() {

@@ -1,6 +1,7 @@
-import { type ChangeEvent, lazy, Suspense, useMemo, useState } from 'react';
+import { type ChangeEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import type { ArenaConfig } from '../scene/PhysicsWorld';
+import { computeSourceHash, isMcuCodeDirty } from '../sim/hash';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
@@ -114,6 +115,55 @@ export function ControlPanel({
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
 
+  const [autoCompileOnRun, setAutoCompileOnRun] = useState(false);
+  const [currentCodeHash, setCurrentCodeHash] = useState<string | null>(null);
+  const compileNowRef = useRef<(() => Promise<boolean>) | null>(null);
+
+  const activePresetMeta = useMemo(() => {
+    const pid = activeMcu?.props?.firmwarePresetId;
+    if (!pid || !activeMcu) return undefined;
+    if (activeMcu.type === 'arduino_uno' || activeMcu.type === 'arduino_nano' || activeMcu.type === 'arduino_mega') {
+      const p = FIRMWARE_PRESETS.find((x) => x.id === pid);
+      return p ? { source: p.inoSource, binarySource: p.binarySource } : undefined;
+    }
+    if (activeMcu.type === 'rpi_pico' || activeMcu.type === 'rpi_pico_w') {
+      const p = Object.values(RP2040_PRESETS).find((x) => x.id === pid);
+      return p ? { source: p.code, binarySource: p.binarySource } : undefined;
+    }
+    if (activeMcu.type === 'esp32_devkit' || activeMcu.type === 'esp32_s3') {
+      const p = Object.values(ESP32_PRESETS).find((x) => x.id === pid);
+      return p ? { source: p.code, binarySource: p.binarySource } : undefined;
+    }
+    return undefined;
+  }, [activeMcu]);
+
+  useEffect(() => {
+    let active = true;
+    const code = activeMcu?.props?.code ?? '';
+    computeSourceHash(code, activeMcu?.props?.files)
+      .then((h) => { if (active) setCurrentCodeHash(h); })
+      .catch(() => { if (active) setCurrentCodeHash(null); });
+    return () => { active = false; };
+  }, [activeMcu?.id, activeMcu?.props?.code, activeMcu?.props?.files]);
+
+  const isCodeDirty =
+    Boolean(activeMcu) &&
+    activeMcu!.type !== 'rpi_sbc' &&
+    isMcuCodeDirty({
+      code: activeMcu!.props?.code ?? '',
+      currentCodeHash,
+      sourceHash: activeMcu!.props?.sourceHash,
+      presetSource: activePresetMeta?.source,
+    });
+
+  const handlePlayPause = async () => {
+    if (!telemetry.running && autoCompileOnRun && isCodeDirty && compileNowRef.current) {
+      const ok = await compileNowRef.current();
+      if (!ok) return;
+    }
+    onToggleRun();
+  };
+
   const handleBinaryUpload = async (e: ChangeEvent<HTMLInputElement>, mcu: PlacedComponent) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -201,11 +251,16 @@ export function ControlPanel({
               board={mcu.type}
               code={mcu.props?.code ?? ''}
               files={mcu.props?.files}
+              isDirty={isCodeDirty}
+              binarySource={activePresetMeta?.binarySource}
+              autoCompileOnRun={autoCompileOnRun}
+              onAutoCompileOnRunChange={setAutoCompileOnRun}
+              compileNowRef={compileNowRef}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
-              onCompiledBinary={(binary, format) =>
+              onCompiledBinary={(binary, format, sourceHash, binaryHash) =>
                 onUpdateComponent(mcu.id, {
-                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, sourceHash, binaryHash, firmwarePresetId: undefined },
                 })
               }
             />
@@ -251,11 +306,16 @@ export function ControlPanel({
               board={mcu.type}
               code={mcu.props?.code ?? ''}
               files={mcu.props?.files}
+              isDirty={isCodeDirty}
+              binarySource={activePresetMeta?.binarySource}
+              autoCompileOnRun={autoCompileOnRun}
+              onAutoCompileOnRunChange={setAutoCompileOnRun}
+              compileNowRef={compileNowRef}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
-              onCompiledBinary={(binary, format) =>
+              onCompiledBinary={(binary, format, sourceHash, binaryHash) =>
                 onUpdateComponent(mcu.id, {
-                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, sourceHash, binaryHash, firmwarePresetId: undefined },
                 })
               }
             />
@@ -301,11 +361,16 @@ export function ControlPanel({
               board={mcu.type}
               code={mcu.props?.code ?? ''}
               files={mcu.props?.files}
+              isDirty={isCodeDirty}
+              binarySource={activePresetMeta?.binarySource}
+              autoCompileOnRun={autoCompileOnRun}
+              onAutoCompileOnRunChange={setAutoCompileOnRun}
+              compileNowRef={compileNowRef}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
-              onCompiledBinary={(binary, format) =>
+              onCompiledBinary={(binary, format, sourceHash, binaryHash) =>
                 onUpdateComponent(mcu.id, {
-                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                  props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, sourceHash, binaryHash, firmwarePresetId: undefined },
                 })
               }
             />
@@ -464,19 +529,19 @@ export function ControlPanel({
       >
         <div style={{ display: 'flex', gap: 6 }}>
           <button
-            onClick={onToggleRun}
+            onClick={handlePlayPause}
             style={{
               flex: 1,
               padding: '8px 12px',
               borderRadius: 6,
-              border: 'none',
+              border: isCodeDirty && !telemetry.running ? '1px solid #f59e0b' : 'none',
               cursor: 'pointer',
               fontWeight: 600,
               background: telemetry.running ? '#dc2626' : '#16a34a',
               color: '#fff',
             }}
           >
-            {telemetry.running ? 'Pause' : 'Play'}
+            {telemetry.running ? 'Pause' : isCodeDirty ? 'Play (código antigo)' : 'Play'}
           </button>
           <button
             onClick={onReset}
@@ -507,6 +572,22 @@ export function ControlPanel({
             {muted ? 'Mudo' : 'Som'}
           </button>
         </div>
+
+        {isCodeDirty && (
+          <div
+            role="status"
+            style={{
+              padding: '4px 8px',
+              borderRadius: 4,
+              fontSize: 11,
+              background: '#451a03',
+              border: '1px solid #f59e0b',
+              color: '#fde68a',
+            }}
+          >
+            Código editado ainda não compilado.
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
           <span style={{ color: '#94a3b8' }}>Velocidade:</span>

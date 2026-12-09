@@ -5,9 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:presets": "vite-node scripts/build-presets.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",
@@ -18,9 +22,12 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "rp2040js": "^1.4.3",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^20.19.43",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@types/three": "^0.170.0",

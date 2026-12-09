@@ -1,13 +1,26 @@
-import { useEffect, useState } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { compileSketchRemote, fetchCapabilities, type CompileCapabilities } from '../sim/compileClient';
+import { computeSourceHash, sha256Hex } from '../sim/hash';
 import type { McuBoardType } from '../sim/mcu/types';
+import type { BinarySource } from '../sim/presets';
 
 interface CodeEditorPanelProps {
   board?: McuBoardType;
   code: string;
   files?: Record<string, string>;
+  isDirty?: boolean;
+  binarySource?: BinarySource;
+  autoCompileOnRun?: boolean;
+  onAutoCompileOnRunChange?: (enabled: boolean) => void;
+  compileNowRef?: MutableRefObject<(() => Promise<boolean>) | null>;
   onChange: (code: string) => void;
   onFilesChange?: (files: Record<string, string>) => void;
-  onCompiledBinary: (binary: string, format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py') => void;
+  onCompiledBinary: (
+    binary: string,
+    format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py',
+    sourceHash?: string,
+    binaryHash?: string,
+  ) => void;
 }
 
 const BOARD_LABELS: Record<McuBoardType, string> = {
@@ -25,6 +38,11 @@ export function CodeEditorPanel({
   board = 'arduino_uno',
   code,
   files = {},
+  isDirty = false,
+  binarySource,
+  autoCompileOnRun = false,
+  onAutoCompileOnRunChange,
+  compileNowRef,
   onChange,
   onFilesChange,
   onCompiledBinary,
@@ -36,6 +54,21 @@ export function CodeEditorPanel({
   const [newFileName, setNewFileName] = useState('');
   const [compiling, setCompiling] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [capabilities, setCapabilities] = useState<CompileCapabilities | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCapabilities(controller.signal).then((caps) => {
+      if (!controller.signal.aborted && caps) setCapabilities(caps);
+    });
+    return () => controller.abort();
+  }, []);
+
+  const isEsp32 = board === 'esp32_devkit' || board === 'esp32_s3';
+  const boardCap = board !== 'rpi_sbc' ? capabilities?.boards[board] : undefined;
+  const compileUnavailable = board !== 'rpi_sbc' && (boardCap ? !boardCap.available : false);
+  const allowExtraFiles = !isEsp32 && (boardCap?.supportsExtraFiles ?? true);
 
   useEffect(() => {
     if (activeFile !== mainFileName && !(activeFile in files)) {
@@ -93,73 +126,149 @@ export function CodeEditorPanel({
     if (activeFile === fname) setActiveFile(mainFileName);
   };
 
-  const handleCompile = async () => {
+  const handleCancelCompile = () => {
+    abortRef.current?.abort();
+  };
+
+  const handleCompile = useCallback(async (): Promise<boolean> => {
     if (board === 'rpi_sbc') {
-      onCompiledBinary(code, 'py');
+      const [srcHash, binHash] = await Promise.all([computeSourceHash(code, files), sha256Hex(code)]);
+      onCompiledBinary(code, 'py', srcHash, binHash);
       setStatus({ ok: true, text: 'Script Python (+ módulos) carregado na Raspberry Pi SBC' });
-      return;
+      return true;
     }
+    if (compileUnavailable) {
+      setStatus({ ok: false, text: boardCap?.reason ?? 'Compilação indisponível para esta placa neste servidor.' });
+      return false;
+    }
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setCompiling(true);
     setStatus(null);
     const t0 = performance.now();
     try {
-      const res = await fetch('/api/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, board, files: extraNames.length > 0 ? files : undefined }),
-      });
-      const data = (await res.json()) as {
-        binary?: string;
-        hex?: string;
-        format?: 'hex' | 'uf2' | 'bin' | 'wasm';
-        cached?: boolean;
-        error?: string;
-      };
-      const payload = data.binary ?? data.hex;
-      const fmt = data.format ?? 'hex';
-      if (!res.ok || !payload) {
-        setStatus({ ok: false, text: data.error ?? `Erro HTTP ${res.status}` });
-        return;
+      const result = await compileSketchRemote(
+        { board, code, files: Object.keys(files).length > 0 ? files : undefined },
+        controller.signal,
+      );
+      if (!result.ok) {
+        setStatus({ ok: false, text: result.message });
+        return false;
       }
+      const [srcHash, binHash] = await Promise.all([computeSourceHash(code, files), sha256Hex(result.binary)]);
       const ms = Math.round(performance.now() - t0);
-      onCompiledBinary(payload, fmt);
+      onCompiledBinary(result.binary, result.format, srcHash, binHash);
       setStatus({
         ok: true,
-        text: data.cached
+        text: result.cached
           ? `Carregado do cache SHA-256 em ${ms} ms`
-          : `Compilado (${fmt.toUpperCase()}) em ${ms} ms`,
+          : `Compilado (${result.format.toUpperCase()}) em ${ms} ms`,
       });
-    } catch (err) {
-      setStatus({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Falha ao conectar em /api/compile',
-      });
+      return true;
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setCompiling(false);
     }
-  };
+  }, [board, boardCap?.reason, code, compileUnavailable, files, onCompiledBinary]);
+
+  useEffect(() => {
+    if (compileNowRef) compileNowRef.current = handleCompile;
+    return () => {
+      if (compileNowRef) compileNowRef.current = null;
+    };
+  }, [compileNowRef, handleCompile]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
         <span style={{ fontSize: 11, color: '#94a3b8' }}>{BOARD_LABELS[board]}</span>
-        <button
-          onClick={handleCompile}
-          disabled={compiling}
+        <div style={{ display: 'flex', gap: 4 }}>
+          {compiling && (
+            <button
+              onClick={handleCancelCompile}
+              style={{
+                padding: '4px 8px',
+                borderRadius: 4,
+                border: '1px solid #ef4444',
+                background: '#450a0a',
+                color: '#fecaca',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              Cancelar
+            </button>
+          )}
+          <button
+            onClick={handleCompile}
+            disabled={compiling || compileUnavailable}
+            title={compileUnavailable ? boardCap?.reason : undefined}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 4,
+              border: 'none',
+              background: compiling || compileUnavailable ? '#334155' : isDirty ? '#d97706' : '#0284c7',
+              color: compiling || compileUnavailable ? '#94a3b8' : '#f8fafc',
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: compiling ? 'wait' : compileUnavailable ? 'not-allowed' : 'pointer',
+            }}
+          >
+            {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
+          </button>
+        </div>
+      </div>
+
+      {compileUnavailable && (
+        <div
+          role="status"
           style={{
-            padding: '4px 10px',
+            padding: '4px 8px',
             borderRadius: 4,
-            border: 'none',
-            background: compiling ? '#334155' : '#0284c7',
-            color: '#f8fafc',
             fontSize: 11,
-            fontWeight: 600,
-            cursor: compiling ? 'wait' : 'pointer',
+            background: '#1e293b',
+            border: '1px solid #475569',
+            color: '#cbd5e1',
           }}
         >
-          {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
-        </button>
-      </div>
+          {boardCap?.reason ?? 'Compilação indisponível neste servidor; use um preset.'}
+        </div>
+      )}
+
+      {binarySource === 'handwritten' && !isDirty && (
+        <div
+          style={{
+            padding: '4px 8px',
+            borderRadius: 4,
+            fontSize: 11,
+            background: '#172554',
+            border: '1px solid #1d4ed8',
+            color: '#bfdbfe',
+          }}
+        >
+          Preset com binário manual (equivalente didático ao código abaixo).
+        </div>
+      )}
+
+      {isDirty && board !== 'rpi_sbc' && (
+        <div
+          role="status"
+          style={{
+            padding: '5px 8px',
+            borderRadius: 4,
+            fontSize: 11,
+            background: '#451a03',
+            border: '1px solid #f59e0b',
+            color: '#fde68a',
+          }}
+        >
+          Você editou o código. Compile para executar a versão nova.
+        </div>
+      )}
 
       {/* Multi-file tab bar */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
@@ -226,7 +335,7 @@ export function CodeEditorPanel({
             </span>
           );
         })}
-        {onFilesChange && !addingFile && (
+        {onFilesChange && allowExtraFiles && !addingFile && (
           <button
             onClick={() => setAddingFile(true)}
             title={board === 'rpi_sbc' ? 'Adicionar módulo .py' : 'Adicionar arquivo .h / .cpp'}
@@ -317,8 +426,20 @@ export function CodeEditorPanel({
           resize: 'vertical',
         }}
       />
+      {board !== 'rpi_sbc' && onAutoCompileOnRunChange && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#94a3b8', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={autoCompileOnRun}
+            disabled={compileUnavailable}
+            onChange={(e) => onAutoCompileOnRunChange(e.target.checked)}
+          />
+          Compilar automaticamente ao rodar
+        </label>
+      )}
       {status && (
         <div
+          role={status.ok ? 'status' : 'alert'}
           style={{
             padding: '5px 8px',
             borderRadius: 4,
