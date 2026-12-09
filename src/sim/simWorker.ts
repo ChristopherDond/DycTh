@@ -2,6 +2,7 @@ import { PlacedComponent, WireConnection } from '../catalog/components';
 import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
 import { computeHBridgeDrive, MotorCommand } from './hbridge';
 import { I2cControllerBridge } from './i2c/i2cBus';
+import { Lcd1602Device, type Lcd1602State } from './i2c/lcd1602';
 import { Mpu6050Device } from './i2c/mpu6050';
 import { Ssd1306Device } from './i2c/ssd1306';
 import { createEsp32TcpRouter, type IotEvent, VirtualMqttBroker } from './iot/mqttBridge';
@@ -11,6 +12,7 @@ import { Rp2040PicoRunner } from './mcu/rp2040Runner';
 import { RpiPythonRunner } from './mcu/rpiPythonRunner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
 import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from './spi/spiBus';
+import { advanceA4988Stepper, createStepperState, type StepperMotorState } from './stepper';
 
 export interface ImuMotionSample {
   axG: number;
@@ -21,6 +23,13 @@ export interface ImuMotionSample {
   gzDegS: number;
 }
 
+export interface WheelEncoderSample {
+  leftA: boolean;
+  leftB: boolean;
+  rightA: boolean;
+  rightB: boolean;
+}
+
 export type SimWorkerInMessage =
   | { type: 'syncCircuit'; components: PlacedComponent[]; wires: WireConnection[]; resetMcus?: boolean }
   | {
@@ -29,6 +38,7 @@ export type SimWorkerInMessage =
       distancesBySensorId: Record<string, number | null>;
       irBlackBySensorId: Record<string, boolean>;
       imuMotionBySensorId?: Record<string, ImuMotionSample>;
+      wheelEncoders?: WheelEncoderSample;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'reset' };
@@ -54,6 +64,9 @@ export interface SimTickSnapshot {
   relayStates: Record<string, boolean>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
+  lcdDisplays: Record<string, Lcd1602State>;
+  stepperAngles: Record<string, number>;
+  armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
   iotEvents: IotEvent[];
   serialLines: string[];
@@ -72,7 +85,9 @@ const runnerKeys = new Map<string, string>();
 const i2cBridges = new Map<string, I2cControllerBridge>();
 const spiBridges = new Map<string, SpiControllerBridge>();
 const oledDevices = new Map<string, Ssd1306Device>();
+const lcdDevices = new Map<string, Lcd1602Device>();
 const mpuDevices = new Map<string, Mpu6050Device>();
+const stepperStates = new Map<string, StepperMotorState>();
 const microSdDevices = new Map<string, MicroSdSpiDevice>();
 const nrf24Devices = new Map<string, Nrf24RadioDevice>();
 const rfAir = new VirtualRfAir();
@@ -80,6 +95,7 @@ const mqttBroker = new VirtualMqttBroker();
 const espTcpRouter = createEsp32TcpRouter(mqttBroker);
 let activeUartLinks: SolvedCircuit['uartLinks'] = [];
 let oledFrames: Record<string, Uint8Array> = {};
+let lcdFrames: Record<string, Lcd1602State> = {};
 let neopixelColors: Record<string, string[]> = {};
 let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
 
@@ -201,6 +217,13 @@ function syncI2cPeripherals(
           oledDevices.set(b.deviceId, dev);
         }
         bridge.registerDevice(dev);
+      } else if (b.deviceType === 'lcd_16x2') {
+        let dev = lcdDevices.get(b.deviceId);
+        if (!dev) {
+          dev = new Lcd1602Device(b.address);
+          lcdDevices.set(b.deviceId, dev);
+        }
+        bridge.registerDevice(dev);
       } else if (b.deviceType === 'mpu6050') {
         let dev = mpuDevices.get(b.deviceId);
         if (!dev) {
@@ -271,7 +294,16 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
       const dev = oledDevices.get(b.deviceId);
       const frame = dev?.getFrameIfDirty();
       if (frame) oledFrames[b.deviceId] = frame;
+    } else if (b.deviceType === 'lcd_16x2' && b.powered) {
+      const dev = lcdDevices.get(b.deviceId);
+      const frame = dev?.getStateIfDirty();
+      if (frame) lcdFrames[b.deviceId] = frame;
     }
+  }
+
+  const stepperAngles: Record<string, number> = {};
+  for (const [id, st] of stepperStates.entries()) {
+    stepperAngles[id] = st.angleDeg;
   }
 
   return {
@@ -295,6 +327,9 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
     relayStates: solved.relayStates,
     l298nMotors,
     oledBuffers: { ...oledFrames },
+    lcdDisplays: { ...lcdFrames },
+    stepperAngles,
+    armAngles: solved.armAngles,
     neopixelColors: { ...neopixelColors },
     iotEvents: mqttBroker.drainEvents(),
     serialLines,
@@ -311,11 +346,14 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
       syncRunners(Boolean(msg.resetMcus));
       if (msg.resetMcus) {
         oledDevices.clear();
+        lcdDevices.clear();
         mpuDevices.clear();
+        stepperStates.clear();
         microSdDevices.clear();
         nrf24Devices.clear();
         rfAir.clear();
         oledFrames = {};
+        lcdFrames = {};
         neopixelColors = {};
       }
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
@@ -325,11 +363,14 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
     } else if (msg.type === 'reset') {
       mcuOutputs = {};
       oledDevices.clear();
+      lcdDevices.clear();
       mpuDevices.clear();
+      stepperStates.clear();
       microSdDevices.clear();
       nrf24Devices.clear();
       rfAir.clear();
       oledFrames = {};
+      lcdFrames = {};
       neopixelColors = {};
       for (const r of runners.values()) r.reset();
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
@@ -360,9 +401,20 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
               detectedBlack: msg.irBlackBySensorId[b.sensorId] ?? false,
             }));
 
+          const inputs = { ...(preSolved.mcuInputs[mcuId] ?? {}) };
+          // Inject quadrature wheel encoder A/B pulses if wired to this MCU
+          if (msg.wheelEncoders && preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
+            const p = preSolved.robotBindings.pins;
+            const vHigh = runner.logicVoltage;
+            if (p.encLA) inputs[p.encLA] = { voltage: msg.wheelEncoders.leftA ? vHigh : 0, high: msg.wheelEncoders.leftA };
+            if (p.encLB) inputs[p.encLB] = { voltage: msg.wheelEncoders.leftB ? vHigh : 0, high: msg.wheelEncoders.leftB };
+            if (p.encRA) inputs[p.encRA] = { voltage: msg.wheelEncoders.rightA ? vHigh : 0, high: msg.wheelEncoders.rightA };
+            if (p.encRB) inputs[p.encRB] = { voltage: msg.wheelEncoders.rightB ? vHigh : 0, high: msg.wheelEncoders.rightB };
+          }
+
           const stepRes = runner.step(
             msg.durationUs,
-            preSolved.mcuInputs[mcuId] ?? {},
+            inputs,
             hcsr,
             irs,
           );
@@ -376,6 +428,29 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
           }
           serialLines.push(...stepRes.serialLines);
           diagnostics.push(...stepRes.diagnostics);
+        }
+
+        // Advance A4988 + NEMA 17 stepper motors
+        const dtSec = msg.durationUs / 1_000_000;
+        for (const sb of preSolved.stepperBindings) {
+          if (!sb.motorId || !sb.mcuId || !sb.stepPin) continue;
+          const drive = mcuOutputs[sb.mcuId] ?? {};
+          const stepDrive = drive[sb.stepPin];
+          const dirDrive = sb.dirPin ? drive[sb.dirPin] : undefined;
+          const enDrive = sb.enPin ? drive[sb.enPin] : undefined;
+          const enabled = enDrive?.outputActive ? !enDrive.high : true;
+          const cur = stepperStates.get(sb.motorId) ?? createStepperState();
+          stepperStates.set(
+            sb.motorId,
+            advanceA4988Stepper(cur, {
+              powered: sb.powered,
+              enabled,
+              dirHigh: Boolean(dirDrive?.high),
+              stepHigh: Boolean(stepDrive?.high),
+              stepFreqHz: stepDrive?.freqHz,
+              dtSec,
+            }),
+          );
         }
       }
 

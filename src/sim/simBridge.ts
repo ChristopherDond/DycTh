@@ -1,8 +1,15 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
+import type { Lcd1602State } from './i2c/lcd1602';
 import { buildMqttPublishPacket, type IotEvent } from './iot/mqttBridge';
-import type { ImuMotionSample, SimTickSnapshot, SimWorkerInMessage, SimWorkerOutMessage } from './simWorker';
+import type {
+  ImuMotionSample,
+  SimTickSnapshot,
+  SimWorkerInMessage,
+  SimWorkerOutMessage,
+  WheelEncoderSample,
+} from './simWorker';
 
 export interface SimTelemetry {
   running: boolean;
@@ -27,6 +34,9 @@ export interface SimTelemetry {
   relayStates: Record<string, boolean>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
+  lcdDisplays: Record<string, Lcd1602State>;
+  stepperAngles: Record<string, number>;
+  armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
   pwmHistory: Record<string, number[]>;
   iotLogs: IotEvent[];
@@ -58,6 +68,9 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   relayStates: {},
   l298nMotors: {},
   oledBuffers: {},
+  lcdDisplays: {},
+  stepperAngles: {},
+  armAngles: {},
   neopixelColors: {},
   iotEvents: [],
   serialLines: [],
@@ -242,6 +255,7 @@ export class SimBridge {
     distancesBySensorId: Record<string, number | null>,
     irBlackBySensorId: Record<string, boolean>,
     imuMotionBySensorId?: Record<string, ImuMotionSample>,
+    wheelEncoders?: WheelEncoderSample,
   ) {
     const firstDist = Object.values(distancesBySensorId)[0] ?? null;
     this.latestDistanceM = firstDist;
@@ -258,6 +272,7 @@ export class SimBridge {
       distancesBySensorId,
       irBlackBySensorId,
       imuMotionBySensorId,
+      wheelEncoders,
     };
     this.ensureWorker().postMessage(msg);
   }
@@ -290,6 +305,9 @@ export class SimBridge {
       relayStates: this.latestSnapshot.relayStates,
       l298nMotors: this.latestSnapshot.l298nMotors,
       oledBuffers: this.latestSnapshot.oledBuffers,
+      lcdDisplays: this.latestSnapshot.lcdDisplays,
+      stepperAngles: this.latestSnapshot.stepperAngles,
+      armAngles: this.latestSnapshot.armAngles,
       neopixelColors: this.latestSnapshot.neopixelColors,
       pwmHistory: { ...this.pwmHistory },
       iotLogs: this.iotLogs,

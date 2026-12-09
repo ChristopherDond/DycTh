@@ -22,6 +22,7 @@ import {
   WorkspaceViewMode,
 } from './projects/projectStore';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
+import { type ArenaConfig, createDefaultArenaConfig } from './scene/PhysicsWorld';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
@@ -56,6 +57,9 @@ const INITIAL_TELEMETRY: SimTelemetry = {
   relayStates: {},
   l298nMotors: {},
   oledBuffers: {},
+  lcdDisplays: {},
+  stepperAngles: {},
+  armAngles: {},
   neopixelColors: {},
   pwmHistory: {},
   iotLogs: [],
@@ -97,6 +101,12 @@ export function App() {
   const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
   const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(STARTER_PROJECTS[0].viewMode);
+  const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(() =>
+    STARTER_PROJECTS[0].arenaConfig
+      ? structuredClone(STARTER_PROJECTS[0].arenaConfig)
+      : createDefaultArenaConfig(),
+  );
+  const [workbenchPhysics, setWorkbenchPhysics] = useState(false);
 
   const {
     components,
@@ -167,6 +177,7 @@ export function App() {
       setCurrentProjectId(proj.id);
       setProjectName(proj.name);
       setViewMode(proj.viewMode);
+      setArenaConfig(proj.arenaConfig ? structuredClone(proj.arenaConfig) : createDefaultArenaConfig());
       const clonedComps = structuredClone(proj.components);
       const clonedWires = structuredClone(proj.wires);
       resetHistory({ components: clonedComps, wires: clonedWires });
@@ -362,6 +373,10 @@ export function App() {
       props = { firmwarePresetId: p.id, code: p.code, hexOrBin: p.code, binaryFormat: 'py' };
     } else if (type === 'battery_lipo') {
       props = { batteryVoltage: 7.4 };
+    } else if (type === 'dht22') {
+      props = { temperatureC: 24, humidityPct: 55 };
+    } else if (type === 'robot_chassis') {
+      props = { chassisDrive: '2wd' };
     } else if (type === 'resistor') {
       props = { resistanceOhm: 220 };
     } else if (type === 'led') {
@@ -487,6 +502,7 @@ export function App() {
       viewMode,
       components: structuredClone(components),
       wires: structuredClone(wires),
+      arenaConfig: structuredClone(arenaConfig),
     };
     const next = saveProjectToStorage(proj);
     setSavedProjects(next);
@@ -502,6 +518,7 @@ export function App() {
       viewMode,
       components,
       wires,
+      arenaConfig,
     };
     const copy = duplicateProject(current, uid('proj'));
     const next = saveProjectToStorage(copy);
@@ -524,6 +541,7 @@ export function App() {
       viewMode,
       components,
       wires,
+      arenaConfig,
     };
     const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -743,6 +761,8 @@ export function App() {
               telemetry={telemetry}
               bridge={bridge}
               resetCounter={resetCounter}
+              arenaConfig={arenaConfig}
+              workbenchPhysics={workbenchPhysics}
               selectedComponentId={selectedComponentId}
               selectedWireId={selectedWireId}
               pendingWireStart={pendingWireStart}
@@ -758,6 +778,14 @@ export function App() {
                   ...prev,
                   components: prev.components.map((c) =>
                     c.id === id ? { ...c, props: { ...c.props, pressed } } : c,
+                  ),
+                }))
+              }
+              onKeypadPress={(id, pressedKey) =>
+                replace((prev) => ({
+                  ...prev,
+                  components: prev.components.map((c) =>
+                    c.id === id ? { ...c, props: { ...c.props, pressedKey } } : c,
                   ),
                 }))
               }
@@ -879,6 +907,10 @@ export function App() {
           probeCaptureSlot={probeCaptureSlot}
           probeA={probeA}
           probeB={probeB}
+          arenaConfig={arenaConfig}
+          workbenchPhysics={workbenchPhysics}
+          onArenaConfigChange={setArenaConfig}
+          onToggleWorkbenchPhysics={setWorkbenchPhysics}
           onProbeAChange={setProbeA}
           onProbeBChange={setProbeB}
           onRequestProbeCapture={setProbeCaptureSlot}

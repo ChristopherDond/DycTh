@@ -57,6 +57,10 @@ export interface SolvedCircuit {
       in3?: string;
       in4?: string;
       enb?: string;
+      encLA?: string;
+      encLB?: string;
+      encRA?: string;
+      encRB?: string;
     };
   };
   /** Dynamic bindings for HC-SR04 sensors */
@@ -81,10 +85,10 @@ export interface SolvedCircuit {
     sigPin: string;
     powered: boolean;
   }>;
-  /** Dynamic bindings for I2C devices (OLED SSD1306, MPU6050) */
+  /** Dynamic bindings for I2C devices (OLED SSD1306, MPU6050, LCD 16x2) */
   i2cBindings: Array<{
     deviceId: string;
-    deviceType: 'oled_ssd1306' | 'mpu6050';
+    deviceType: 'oled_ssd1306' | 'mpu6050' | 'lcd_16x2';
     mcuId: string;
     address: number;
     powered: boolean;
@@ -120,6 +124,30 @@ export interface SolvedCircuit {
     toMcuId: string;
     toRxPin: string;
   }>;
+  /** Dynamic bindings for A4988 + NEMA 17 stepper motors (E7) */
+  stepperBindings: Array<{
+    driverId: string;
+    motorId?: string;
+    mcuId?: string;
+    stepPin?: string;
+    dirPin?: string;
+    enPin?: string;
+    powered: boolean;
+  }>;
+  /** Dynamic bindings for DHT22 ambient sensors (E7) */
+  dht22Bindings: Array<{
+    sensorId: string;
+    mcuId: string;
+    dataPin: string;
+    temperatureC: number;
+    humidityPct: number;
+    powered: boolean;
+  }>;
+  /** Dynamic bindings & live joint angles for 3-DOF articulated robot arms (E7) */
+  armAngles: Record<
+    string,
+    { baseDeg: number; shoulderDeg: number; elbowDeg: number; gripDeg: number; powered: boolean }
+  >;
   /** Estimated total load vs available supply current in mA */
   powerBudget: PowerBudget;
 }
@@ -133,6 +161,13 @@ export interface NodeMeasurement {
   continuity: boolean;
   resistanceOhm: number | null;
 }
+
+const KEYPAD_4X4_LAYOUT = [
+  ['1', '2', '3', 'A'],
+  ['4', '5', '6', 'B'],
+  ['7', '8', '9', 'C'],
+  ['*', '0', '#', 'D'],
+];
 
 const keyOf = (compId: string, pinId: string) => `${compId}:${pinId}`;
 
@@ -210,6 +245,16 @@ function buildCircuitGraph(
     }
     if (comp.type === 'button' && comp.props?.pressed) {
       uf.union(keyOf(comp.id, 'A'), keyOf(comp.id, 'B'));
+    }
+    if (comp.type === 'keypad_4x4' && comp.props?.pressedKey) {
+      const k = comp.props.pressedKey;
+      for (let r = 0; r < 4; r++) {
+        const c = KEYPAD_4X4_LAYOUT[r].indexOf(k);
+        if (c >= 0) {
+          uf.union(keyOf(comp.id, `R${r + 1}`), keyOf(comp.id, `C${c + 1}`));
+          break;
+        }
+      }
     }
   }
 
@@ -633,6 +678,9 @@ export function solveCircuit(
     relay_5v: 5.5,
     l298n_module: 24,
     robot_chassis: 24,
+    dht22: 5.5,
+    lcd_16x2: 5.5,
+    robot_arm_3dof: 6.5,
   };
 
   for (const comp of components) {
@@ -758,6 +806,21 @@ export function solveCircuit(
         }
       }
     }
+    if (comp.type === 'robot_chassis') {
+      const encMap = [
+        ['ENC_LA', 'encLA'],
+        ['ENC_LB', 'encLB'],
+        ['ENC_RA', 'encRA'],
+        ['ENC_RB', 'encRB'],
+      ] as const;
+      for (const [pinName, keyName] of encMap) {
+        const hit = findConnectedMcuPin(uf.find(keyOf(comp.id, pinName)));
+        if (hit && (!mcuId || hit.mcuId === mcuId)) {
+          mcuId = mcuId ?? hit.mcuId;
+          resolvedPins[keyName] = hit.pinId;
+        }
+      }
+    }
     return {
       mcuId,
       supplyVoltage: netVoltages.get(vccNet) ?? 0,
@@ -822,7 +885,7 @@ export function solveCircuit(
 
   const i2cBindings: SolvedCircuit['i2cBindings'] = [];
   for (const comp of components) {
-    if (comp.type !== 'oled_ssd1306' && comp.type !== 'mpu6050') continue;
+    if (comp.type !== 'oled_ssd1306' && comp.type !== 'mpu6050' && comp.type !== 'lcd_16x2') continue;
     const vccNet = uf.find(keyOf(comp.id, 'VCC'));
     const gndNet = uf.find(keyOf(comp.id, 'GND'));
     const sdaHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'SDA')));
@@ -832,7 +895,7 @@ export function solveCircuit(
         deviceId: comp.id,
         deviceType: comp.type,
         mcuId: sdaHit.mcuId,
-        address: comp.type === 'oled_ssd1306' ? 0x3c : 0x68,
+        address: comp.type === 'oled_ssd1306' ? 0x3c : comp.type === 'lcd_16x2' ? 0x27 : 0x68,
         powered: isPoweredPair(vccNet, gndNet),
       });
     }
@@ -929,6 +992,81 @@ export function solveCircuit(
     }
   }
 
+  // E7: Resolve A4988 + NEMA 17 stepper bindings, DHT22 sensors, and 3-DOF robot arm joint angles
+  const stepperBindings: SolvedCircuit['stepperBindings'] = [];
+  const steppers = components.filter((c) => c.type === 'stepper_nema17');
+  for (const drv of components) {
+    if (drv.type !== 'a4988') continue;
+    const gndNet = uf.find(keyOf(drv.id, 'GND'));
+    const vddOk = isPoweredPair(uf.find(keyOf(drv.id, 'VDD')), gndNet);
+    const vmotOk = isPoweredPair(uf.find(keyOf(drv.id, 'VMOT')), gndNet);
+    const stepHit = findConnectedMcuPin(uf.find(keyOf(drv.id, 'STEP')));
+    const dirHit = findConnectedMcuPin(uf.find(keyOf(drv.id, 'DIR')));
+    const enHit = findConnectedMcuPin(uf.find(keyOf(drv.id, 'EN')));
+    const mcuId = stepHit?.mcuId ?? dirHit?.mcuId ?? enHit?.mcuId;
+
+    const n1a = uf.find(keyOf(drv.id, '1A'));
+    const n1b = uf.find(keyOf(drv.id, '1B'));
+    const motor = steppers.find(
+      (m) =>
+        uf.find(keyOf(m.id, 'A+')) === n1a ||
+        uf.find(keyOf(m.id, 'A-')) === n1b ||
+        uf.find(keyOf(m.id, 'B+')) === uf.find(keyOf(drv.id, '2A')),
+    );
+    stepperBindings.push({
+      driverId: drv.id,
+      motorId: motor?.id,
+      mcuId,
+      stepPin: stepHit && stepHit.mcuId === mcuId ? stepHit.pinId : undefined,
+      dirPin: dirHit && dirHit.mcuId === mcuId ? dirHit.pinId : undefined,
+      enPin: enHit && enHit.mcuId === mcuId ? enHit.pinId : undefined,
+      powered: vddOk && vmotOk,
+    });
+  }
+
+  const dht22Bindings: SolvedCircuit['dht22Bindings'] = [];
+  for (const comp of components) {
+    if (comp.type !== 'dht22') continue;
+    const powered = isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')));
+    const dataHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'DATA')));
+    if (dataHit) {
+      dht22Bindings.push({
+        sensorId: comp.id,
+        mcuId: dataHit.mcuId,
+        dataPin: dataHit.pinId,
+        temperatureC: comp.props?.temperatureC ?? 24,
+        humidityPct: comp.props?.humidityPct ?? 55,
+        powered,
+      });
+    }
+  }
+
+  const driveToServoDeg = (drive?: McuPinDrive, fallbackDeg = 90): number => {
+    if (!drive || !drive.outputActive) return fallbackDeg;
+    if (drive.pulseWidthUs >= 400 && drive.pulseWidthUs <= 2600) {
+      const norm = Math.max(0, Math.min(1, (drive.pulseWidthUs - 544) / (2400 - 544)));
+      return norm * 180;
+    }
+    return Math.max(0, Math.min(1, drive.duty)) * 180;
+  };
+
+  const armAngles: SolvedCircuit['armAngles'] = {};
+  for (const comp of components) {
+    if (comp.type !== 'robot_arm_3dof') continue;
+    const powered = isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')));
+    const baseHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'BASE')));
+    const shoulderHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'SHOULDER')));
+    const elbowHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'ELBOW')));
+    const gripHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'GRIP')));
+    armAngles[comp.id] = {
+      baseDeg: powered ? driveToServoDeg(baseHit?.drive, 90) : 90,
+      shoulderDeg: powered ? driveToServoDeg(shoulderHit?.drive, 90) : 90,
+      elbowDeg: powered ? driveToServoDeg(elbowHit?.drive, 90) : 90,
+      gripDeg: powered ? driveToServoDeg(gripHit?.drive, 90) : 90,
+      powered,
+    };
+  }
+
   // Estimate total circuit current draw (mA) vs supply capacity
   let totalLoadMa = 0;
   let maxSupplyMa = 0;
@@ -971,8 +1109,14 @@ export function solveCircuit(
       isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))
     ) {
       totalLoadMa += 250;
+    } else if (comp.type === 'robot_arm_3dof' && isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))) {
+      totalLoadMa += 320;
+    } else if (comp.type === 'a4988' && isPoweredPair(uf.find(keyOf(comp.id, 'VMOT')), uf.find(keyOf(comp.id, 'GND')))) {
+      totalLoadMa += 350;
     } else if (
       (comp.type === 'oled_ssd1306' ||
+        comp.type === 'lcd_16x2' ||
+        comp.type === 'dht22' ||
         comp.type === 'mpu6050' ||
         comp.type === 'hcsr04' ||
         comp.type === 'ir_sensor' ||
@@ -980,7 +1124,8 @@ export function solveCircuit(
         comp.type === 'nrf24_radio') &&
       isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))
     ) {
-      totalLoadMa += comp.type === 'microsd_module' ? 45 : comp.type === 'oled_ssd1306' ? 20 : 15;
+      totalLoadMa +=
+        comp.type === 'microsd_module' ? 45 : comp.type === 'lcd_16x2' ? 25 : comp.type === 'oled_ssd1306' ? 20 : 15;
     }
   }
 
@@ -1017,6 +1162,9 @@ export function solveCircuit(
     l298nBindings,
     spiBindings,
     uartLinks,
+    stepperBindings,
+    dht22Bindings,
+    armAngles,
     powerBudget: {
       totalLoadMa: Math.round(totalLoadMa),
       maxSupplyMa,

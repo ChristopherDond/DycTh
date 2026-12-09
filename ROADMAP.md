@@ -31,17 +31,16 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
   - 5 novas placas (`components.ts`, `McuMeshes.tsx`, `avrRunner.ts`, `rp2040Runner.ts`, `esp32Runner.ts`, `compilerMiddleware.ts`): `arduino_nano` (`A6`/`A7` + encaixe na protoboard), `arduino_mega` (ATmega2560 `D0–D53`, `A0–A15`, 4 UARTs `USART0–3`), `rpi_pico_w` (CYW43 virtual ligado ao `VirtualMqttBroker`), `esp32_s3` (pinagem S3) e `rpi_sbc` (header 40 pinos).
   - VM Python cooperativa offline (`src/sim/mcu/rpiPythonRunner.ts` + `rpiPresets.ts`) no `simWorker.ts` suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial`, `paho.mqtt` e `print`.
   - Protocolos & Energia (`src/sim/spi/spiBus.ts`, `circuitSolver.ts`, `simWorker.ts`, `ModulesE6Meshes.tsx`): barramento SPI compartilhado (`AVRSPI`, `RPSPI`, ESP32, `spidev`) com `microsd_module` e `nrf24_radio` (`VirtualRfAir`), ponte UART inter-placas `TX ↔ RX`, `battery_lipo` (`7.4V`/`11.1V`), `regulator_7805` (`5V` / `1000 mA`), orçamento de corrente em `mA` (`powerBudget`) e detecção de `reverse_polarity` / `power_overload`.
+- **Etapa E7 (Física Avançada `Rapier3D`, Robótica Articulada, Editor de Arena & Ícones na Paleta):**
+  - Atuadores & sensores (`src/sim/stepper.ts`, `src/sim/i2c/lcd1602.ts`, `circuitSolver.ts`, `ModulesE7Meshes.tsx`): `stepper_nema17` + driver `a4988` (`STEP`/`DIR`/`EN`), encoders de quadratura A/B nas rodas (`ENC_LA/LB/RA/RB`), `dht22` (sliders temperatura/umidade), `lcd_16x2` (`I2C 0x27` PCF8574 com textura ao vivo) e `keypad_4x4` clicável em 3D.
+  - Robótica articulada & tração (`ArticulatedArmPhysics.tsx`, `RobotChassis.tsx`): `robot_arm_3dof` com `RevoluteImpulseJoint` (base/ombro/cotovelo) e `PrismaticImpulseJoint` (garra) interagindo com cubos/esferas dinâmicas, e chassi configurável (`2wd`, `4wd` e `tracked`).
+  - Editor de Arena 3D & Paleta Visual (`PhysicsWorld.tsx`, `ArenaEditorPanel.tsx`, `projectStore.ts`, `ComponentIcon.tsx`, `ComponentPalette.tsx`): `arenaConfig?: ArenaConfig` opcional no `.dycth.json`, toggle experimental *"Física na Bancada"* e miniaturas SVG customizadas para todos os componentes na paleta.
 
 ---
 
-## Próximas Etapas (Visão E7–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
+## Próximas Etapas (Visão E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
 
-### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D (Próxima)
-- [ ] **Atuadores & Sensores Mecânicos:** Motor de Passo (`stepper_nema17` + driver `a4988`), **Encoder de quadratura** acoplado às rodas do `Rapier3D`, sensor `dht22` (sliders ambiente), `lcd_16x2` (`I2C 0x27`) e `keypad_4x4`.
-- [ ] **Mecanismos Articulados no `Rapier3D`:** `robot_arm_3dof` com garra usando `RevoluteImpulseJoint`/`PrismaticImpulseJoint` capaz de pegar e mover blocos dinâmicos, mais chassi configurável (`2WD` / `4WD` / `Esteira`).
-- [ ] **Editor de Arena 3D:** `arenaConfig` opcional salvo no `.dycth.json` para adicionar/mover/remover obstáculos, rampas, zonas de terreno e blocos pegáveis via `ArenaEditorPanel.tsx`, com toggle experimental de física na bancada.
-
-### Etapa E8 — Acabamento Visual 3D PBR, Roteamento de Fios & Ecossistema Complexo
+### Etapa E8 — Acabamento Visual 3D PBR, Roteamento de Fios & Ecossistema Complexo (Próxima)
 - [ ] **Detalhamento 3D PBR & Assets:** conectores metálicos USB-B/C e P4, serigrafia `CanvasTexture` com nomes de pinos legíveis nas bordas de todas as placas e pipeline opcional Draco `.glb` em `public/models/`.
 - [ ] **Roteamento Limpo de Fios 3D:** `wireRouting.ts` evitando interseção de cabos através de placas/protoboards (rotas elevadas/ortogonais 90° e tooltip no fio selecionado).
 - [ ] **Projetos Multi-Placa Complexos:** editor multi-arquivo por placa (`.ino`/`.h` ou `.py`) e templates avançados integrando `Arduino + ESP32 + Raspberry Pi` + braço/arena.
