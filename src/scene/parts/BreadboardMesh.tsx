@@ -11,9 +11,12 @@ interface BreadboardMeshProps {
   onHoverPin: (text: string | null) => void;
 }
 
+const DRAG_THRESHOLD_PX = 4;
+
 export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin }: BreadboardMeshProps) {
   const pins = COMPONENT_CATALOG.breadboard.pins;
   const instRef = useRef<THREE.InstancedMesh>(null);
+  const holeDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const topTex = getBreadboardTopTexture();
 
@@ -50,9 +53,17 @@ export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin 
       <instancedMesh
         ref={instRef}
         args={[undefined, undefined, pins.length]}
+        onPointerDown={(e) => {
+          if (e.button === 0) {
+            holeDownPosRef.current = { x: e.clientX, y: e.clientY };
+          }
+        }}
         onClick={(e) => {
-          if (draggingActive) return;
           e.stopPropagation();
+          const down = holeDownPosRef.current;
+          holeDownPosRef.current = null;
+          const distPx = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : e.delta;
+          if (draggingActive || distPx > DRAG_THRESHOLD_PX || e.delta > DRAG_THRESHOLD_PX) return;
           if (e.instanceId !== undefined && pins[e.instanceId]) {
             onPinClick(compId, pins[e.instanceId].id);
           }

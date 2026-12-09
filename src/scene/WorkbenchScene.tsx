@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
@@ -24,6 +24,8 @@ interface WorkbenchSceneProps {
   onSelectComponent: (id: string | null) => void;
   onSelectWire: (id: string | null) => void;
   onMoveComponent: (id: string, position: [number, number, number]) => void;
+  onDragStart?: () => void;
+  onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onHoverPin: (text: string | null) => void;
@@ -31,6 +33,7 @@ interface WorkbenchSceneProps {
 }
 
 const SNAP = 0.005;
+const DRAG_THRESHOLD_PX = 4;
 const snapVal = (v: number) => Math.round(v / SNAP) * SNAP;
 
 export function WorkbenchScene({
@@ -45,12 +48,17 @@ export function WorkbenchScene({
   onSelectComponent,
   onSelectWire,
   onMoveComponent,
+  onDragStart,
+  onDragEnd,
   onPinClick,
   onButtonPress,
   onHoverPin,
   onDraggingChange,
 }: WorkbenchSceneProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [pointerPressed, setPointerPressed] = useState(false);
+  const pendingDragRef = useRef<{ id: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
   const [cursorWorld, setCursorWorld] = useState<[number, number, number] | null>(null);
   const [targetBlockPos, setTargetBlockPos] = useState<[number, number, number]>([0.06, 0.015, -0.22]);
   const [draggingTarget, setDraggingTarget] = useState(false);
@@ -136,28 +144,55 @@ export function WorkbenchScene({
     }
   };
 
-  const stopDrag = () => {
-    if (draggingId || draggingTarget) {
+  const stopDrag = useCallback(() => {
+    const pending = pendingDragRef.current;
+    pendingDragRef.current = null;
+    if (pending || draggingId || draggingTarget || pointerPressed) {
+      setPointerPressed(false);
       setDraggingId(null);
       setDraggingTarget(false);
       setSnapHoleMarkers([]);
       onHoverPin(null);
       onDraggingChange(false);
+      if (pending) {
+        if (pending.moved) {
+          suppressClickRef.current = true;
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
+        }
+        onDragEnd?.(pending.moved);
+      }
     }
-  };
+  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onDraggingChange, onDragEnd]);
 
   useEffect(() => {
-    if (!isDragging) return;
-    const onUp = () => {
-      setDraggingId(null);
-      setDraggingTarget(false);
-      setSnapHoleMarkers([]);
-      onHoverPin(null);
-      onDraggingChange(false);
+    if (!pointerPressed && !isDragging) return;
+    const onWinMove = (ev: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || pending.moved) return;
+      if (Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY) > DRAG_THRESHOLD_PX) {
+        pending.moved = true;
+        suppressClickRef.current = true;
+        onDragStart?.();
+        setDraggingId(pending.id);
+      }
     };
-    window.addEventListener('pointerup', onUp);
-    return () => window.removeEventListener('pointerup', onUp);
-  }, [isDragging, onDraggingChange, onHoverPin]);
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', stopDrag);
+    return () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', stopDrag);
+    };
+  }, [pointerPressed, isDragging, onDragStart, stopDrag]);
+
+  const handleSafePinClick = useCallback(
+    (componentId: string, pinId: string) => {
+      if (suppressClickRef.current || draggingId) return;
+      onPinClick(componentId, pinId);
+    },
+    [draggingId, onPinClick],
+  );
 
   return (
     <group>
@@ -169,6 +204,7 @@ export function WorkbenchScene({
         onPointerMove={handlePlanePointerMove}
         onPointerUp={stopDrag}
         onClick={(e) => {
+          if (suppressClickRef.current || e.delta > DRAG_THRESHOLD_PX) return;
           e.stopPropagation();
           onSelectComponent(null);
           onSelectWire(null);
@@ -205,11 +241,12 @@ export function WorkbenchScene({
             onSelectWire(null);
             onSelectComponent(id);
           }}
-          onStartDrag={(id) => {
-            setDraggingId(id);
+          onStartDrag={(id, clientX, clientY) => {
+            pendingDragRef.current = { id, startX: clientX, startY: clientY, moved: false };
+            setPointerPressed(true);
             onDraggingChange(true);
           }}
-          onPinClick={onPinClick}
+          onPinClick={handleSafePinClick}
           onButtonPress={onButtonPress}
           onHoverPin={onHoverPin}
         />

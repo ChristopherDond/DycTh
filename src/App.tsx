@@ -1,4 +1,4 @@
-import { type ChangeEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { buzzerAudio } from './audio/buzzerAudio';
 import {
   COMPONENT_CATALOG,
@@ -8,7 +8,13 @@ import {
 } from './catalog/components';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
+import { SelectionToolbar } from './components/SelectionToolbar';
+import { useCircuitHistory } from './hooks/useCircuitHistory';
 import {
+  BLANK_PROJECT,
+  deleteSavedProject,
+  duplicateProject,
+  findFreeSlotXZ,
   loadSavedProjects,
   saveProjectToStorage,
   SimProject,
@@ -59,15 +65,50 @@ function uid(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+const headerBtnStyle = {
+  padding: '4px 8px',
+  borderRadius: 5,
+  border: '1px solid #334155',
+  background: '#1e293b',
+  color: '#e2e8f0',
+  fontSize: 11,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+} as const;
+
 export function App() {
   const [savedProjects, setSavedProjects] = useState<SimProject[]>(() => loadSavedProjects());
-  const allProjects = useMemo(() => [...STARTER_PROJECTS, ...savedProjects], [savedProjects]);
+  const allProjects = useMemo(
+    () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...savedProjects],
+    [savedProjects],
+  );
 
   const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
   const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(STARTER_PROJECTS[0].viewMode);
-  const [components, setComponents] = useState<PlacedComponent[]>(STARTER_PROJECTS[0].components);
-  const [wires, setWires] = useState<WireConnection[]>(STARTER_PROJECTS[0].wires);
+
+  const {
+    components,
+    wires,
+    canUndo,
+    canRedo,
+    commit,
+    replace,
+    beginDrag,
+    endDrag,
+    undo,
+    redo,
+    reset: resetHistory,
+  } = useCircuitHistory({
+    components: STARTER_PROJECTS[0].components,
+    wires: STARTER_PROJECTS[0].wires,
+  });
 
   const [telemetry, setTelemetry] = useState<SimTelemetry>(INITIAL_TELEMETRY);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>('uno');
@@ -88,21 +129,22 @@ export function App() {
     bridge.syncCircuit(components, wires, false);
   }, [bridge, components, wires]);
 
+  // Keep selection valid after undo/redo or clear
+  useEffect(() => {
+    if (selectedComponentId && !components.some((c) => c.id === selectedComponentId)) {
+      setSelectedComponentId(null);
+    }
+    if (selectedWireId && !wires.some((w) => w.id === selectedWireId)) {
+      setSelectedWireId(null);
+    }
+  }, [components, wires, selectedComponentId, selectedWireId]);
+
   useEffect(() => {
     return () => {
       buzzerAudio.dispose();
       bridge.dispose();
     };
   }, [bridge]);
-
-  // Cancel wire drawing on Escape
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPendingWireStart(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // Drive Web Audio buzzer from active buzzers
   useEffect(() => {
@@ -114,21 +156,188 @@ export function App() {
     buzzerAudio.update(activeFreq, muted);
   }, [telemetry.running, telemetry.halted, telemetry.buzzerFreqs, muted]);
 
-  const loadProject = (proj: SimProject) => {
-    bridge.setRunning(false);
-    setCurrentProjectId(proj.id);
-    setProjectName(proj.name);
-    setViewMode(proj.viewMode);
-    const clonedComps = structuredClone(proj.components);
-    const clonedWires = structuredClone(proj.wires);
-    setComponents(clonedComps);
-    setWires(clonedWires);
-    setSelectedComponentId(clonedComps[0]?.id ?? null);
-    setSelectedWireId(null);
-    setPendingWireStart(null);
-    bridge.syncCircuit(clonedComps, clonedWires, true);
-    setResetCounter((c) => c + 1);
-  };
+  const loadProject = useCallback(
+    (proj: SimProject) => {
+      bridge.setRunning(false);
+      setCurrentProjectId(proj.id);
+      setProjectName(proj.name);
+      setViewMode(proj.viewMode);
+      const clonedComps = structuredClone(proj.components);
+      const clonedWires = structuredClone(proj.wires);
+      resetHistory({ components: clonedComps, wires: clonedWires });
+      setSelectedComponentId(clonedComps[0]?.id ?? null);
+      setSelectedWireId(null);
+      setPendingWireStart(null);
+      setProbeCaptureSlot(null);
+      bridge.syncCircuit(clonedComps, clonedWires, true);
+      setResetCounter((c) => c + 1);
+    },
+    [bridge, resetHistory],
+  );
+
+  const applyComponentPatch = useCallback(
+    (prev: PlacedComponent[], id: string, patch: Partial<PlacedComponent>): PlacedComponent[] => {
+      const target = prev.find((c) => c.id === id);
+      if (!target) return prev;
+      const nextComp = { ...target, ...patch };
+      if (
+        patch.rotationY !== undefined &&
+        COMPONENT_CATALOG[nextComp.type].breadboardFootprint &&
+        findBreadboardPinContacts(prev).some((ct) => ct.componentId === id)
+      ) {
+        const bbs = prev.filter((c) => c.type === 'breadboard');
+        const snap = snapComponentToBreadboards(nextComp, [nextComp.position[0], nextComp.position[2]], bbs);
+        if (snap.snapped) nextComp.position = snap.position;
+      }
+      return prev.map((c) => (c.id === id ? nextComp : c));
+    },
+    [],
+  );
+
+  const handleUpdateComponent = useCallback(
+    (id: string, patch: Partial<PlacedComponent>) => {
+      commit((prev) => ({
+        ...prev,
+        components: applyComponentPatch(prev.components, id, patch),
+      }));
+    },
+    [commit, applyComponentPatch],
+  );
+
+  const handleLiveUpdateComponent = useCallback(
+    (id: string, patch: Partial<PlacedComponent>) => {
+      replace((prev) => ({
+        ...prev,
+        components: applyComponentPatch(prev.components, id, patch),
+      }));
+    },
+    [replace, applyComponentPatch],
+  );
+
+  const handleRotateComponent = useCallback(
+    (id: string) => {
+      commit((prev) => {
+        const target = prev.components.find((c) => c.id === id);
+        if (!target) return prev;
+        return {
+          ...prev,
+          components: applyComponentPatch(prev.components, id, {
+            rotationY: target.rotationY + Math.PI / 2,
+          }),
+        };
+      });
+    },
+    [commit, applyComponentPatch],
+  );
+
+  const handleDuplicateComponent = useCallback(
+    (id: string) => {
+      const newId = uid('dup');
+      let created = false;
+      commit((prev) => {
+        const source = prev.components.find((c) => c.id === id);
+        if (!source) return prev;
+        created = true;
+        const [x, z] = findFreeSlotXZ(prev.components, source.type, [
+          source.position[0] + 0.03,
+          source.position[2] + 0.03,
+        ]);
+        const copy: PlacedComponent = {
+          ...structuredClone(source),
+          id: newId,
+          position: [x, 0, z],
+        };
+        return { ...prev, components: [...prev.components, copy] };
+      });
+      if (created) {
+        setSelectedComponentId(newId);
+        setSelectedWireId(null);
+      }
+    },
+    [commit],
+  );
+
+  const handleDeleteComponent = useCallback(
+    (id: string) => {
+      commit((prev) => ({
+        components: prev.components.filter((c) => c.id !== id),
+        wires: prev.wires.filter((w) => w.fromComponentId !== id && w.toComponentId !== id),
+      }));
+      setSelectedComponentId((curr) => (curr === id ? null : curr));
+    },
+    [commit],
+  );
+
+  const handleDeleteWire = useCallback(
+    (wid: string) => {
+      commit((prev) => ({
+        ...prev,
+        wires: prev.wires.filter((w) => w.id !== wid),
+      }));
+      setSelectedWireId((curr) => (curr === wid ? null : curr));
+    },
+    [commit],
+  );
+
+  // Global keyboard shortcuts (disabled while typing in inputs/textareas/selects)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPendingWireStart(null);
+        setProbeCaptureSlot(null);
+        setSelectedComponentId(null);
+        setSelectedWireId(null);
+        return;
+      }
+      if (isEditableElement(e.target)) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if ((mod && key === 'y') || (mod && e.shiftKey && key === 'z')) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (mod && key === 'd') {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleDuplicateComponent(selectedComponentId);
+        }
+        return;
+      }
+      if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleDeleteComponent(selectedComponentId);
+        } else if (selectedWireId) {
+          e.preventDefault();
+          handleDeleteWire(selectedWireId);
+        }
+        return;
+      }
+      if (!mod && !e.altKey && key === 'r' && selectedComponentId) {
+        e.preventDefault();
+        handleRotateComponent(selectedComponentId);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    selectedComponentId,
+    selectedWireId,
+    undo,
+    redo,
+    handleDuplicateComponent,
+    handleDeleteComponent,
+    handleDeleteWire,
+    handleRotateComponent,
+  ]);
 
   const handleAddComponent = (type: ComponentType) => {
     const def = COMPONENT_CATALOG[type];
@@ -157,64 +366,144 @@ export function App() {
       props = { pressed: false };
     }
 
-    const offset = (components.length % 5) * 0.025 - 0.05;
-    const comp: PlacedComponent = {
-      id,
-      type,
-      label: def.name.split(' ')[0],
-      position: [offset, 0, -0.06],
-      rotationY: 0,
-      props,
-    };
-    setComponents((prev) => [...prev, comp]);
+    commit((prev) => {
+      const [x, z] = findFreeSlotXZ(prev.components, type);
+      const comp: PlacedComponent = {
+        id,
+        type,
+        label: def.name.split(' ')[0],
+        position: [x, 0, z],
+        rotationY: 0,
+        props,
+      };
+      return { ...prev, components: [...prev.components, comp] };
+    });
     setSelectedComponentId(id);
     setSelectedWireId(null);
   };
 
-  const handlePinClick = (componentId: string, pinId: string) => {
-    if (probeCaptureSlot) {
-      const node = `${componentId}:${pinId}`;
-      if (probeCaptureSlot === 'A') setProbeA(node);
-      else setProbeB(node);
-      setProbeCaptureSlot(null);
-      return;
-    }
-    if (!pendingWireStart) {
-      setPendingWireStart({ componentId, pinId });
-      return;
-    }
-    if (pendingWireStart.componentId === componentId && pendingWireStart.pinId === pinId) {
+  const handlePinClick = useCallback(
+    (componentId: string, pinId: string) => {
+      if (probeCaptureSlot) {
+        const node = `${componentId}:${pinId}`;
+        if (probeCaptureSlot === 'A') setProbeA(node);
+        else setProbeB(node);
+        setProbeCaptureSlot(null);
+        return;
+      }
+      if (!pendingWireStart) {
+        setPendingWireStart({ componentId, pinId });
+        return;
+      }
+      if (pendingWireStart.componentId === componentId && pendingWireStart.pinId === pinId) {
+        setPendingWireStart(null);
+        return;
+      }
+      const wire: WireConnection = {
+        id: uid('wire'),
+        fromComponentId: pendingWireStart.componentId,
+        fromPinId: pendingWireStart.pinId,
+        toComponentId: componentId,
+        toPinId: pinId,
+        color: wireColor,
+      };
+      commit((prev) => ({ ...prev, wires: [...prev.wires, wire] }));
       setPendingWireStart(null);
-      return;
-    }
-    const wire: WireConnection = {
-      id: uid('wire'),
-      fromComponentId: pendingWireStart.componentId,
-      fromPinId: pendingWireStart.pinId,
-      toComponentId: componentId,
-      toPinId: pinId,
-      color: wireColor,
-    };
-    setWires((prev) => [...prev, wire]);
+    },
+    [probeCaptureSlot, pendingWireStart, wireColor, commit],
+  );
+
+  const handleMoveComponent = useCallback(
+    (id: string, pos: [number, number, number]) => {
+      replace((prev) => {
+        const moved = prev.components.find((c) => c.id === id);
+        if (!moved) return prev;
+        if (moved.type === 'breadboard') {
+          const dx = pos[0] - moved.position[0];
+          const dy = pos[1] - moved.position[1];
+          const dz = pos[2] - moved.position[2];
+          const mountedIds = new Set(
+            findBreadboardPinContacts(prev.components)
+              .filter((ct) => ct.breadboardId === id)
+              .map((ct) => ct.componentId),
+          );
+          return {
+            ...prev,
+            components: prev.components.map((c) => {
+              if (c.id === id) return { ...c, position: pos };
+              if (mountedIds.has(c.id)) {
+                return { ...c, position: [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz] };
+              }
+              return c;
+            }),
+          };
+        }
+        return {
+          ...prev,
+          components: prev.components.map((c) => (c.id === id ? { ...c, position: pos } : c)),
+        };
+      });
+    },
+    [replace],
+  );
+
+  const handleClearWorkbench = () => {
+    if (components.length === 0 && wires.length === 0) return;
+    bridge.setRunning(false);
+    commit({ components: [], wires: [] });
+    setSelectedComponentId(null);
+    setSelectedWireId(null);
     setPendingWireStart(null);
   };
 
+  const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
+
   const handleSaveProject = () => {
-    const isStarter = STARTER_PROJECTS.some((p) => p.id === currentProjectId);
-    const saveId = isStarter ? uid('proj') : currentProjectId;
-    const saveName = isStarter ? `${projectName} (Meu)` : projectName;
+    const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS].find((p) => p.id === currentProjectId);
+    const saveId = builtIn ? uid('proj') : currentProjectId;
+    const trimmed = projectName.trim();
+    const saveName = builtIn
+      ? trimmed && trimmed !== builtIn.name
+        ? trimmed
+        : builtIn.id === BLANK_PROJECT.id
+          ? 'Novo Projeto'
+          : `${builtIn.name} (Meu)`
+      : trimmed || 'Projeto sem nome';
+
     const proj: SimProject = {
       id: saveId,
       name: saveName,
       description: 'Projeto salvo no navegador',
       viewMode,
-      components,
-      wires,
+      components: structuredClone(components),
+      wires: structuredClone(wires),
     };
     const next = saveProjectToStorage(proj);
     setSavedProjects(next);
     setCurrentProjectId(saveId);
     setProjectName(saveName);
+  };
+
+  const handleDuplicateProject = () => {
+    const current: SimProject = {
+      id: currentProjectId,
+      name: projectName.trim() || 'Projeto',
+      description: 'Projeto duplicado',
+      viewMode,
+      components,
+      wires,
+    };
+    const copy = duplicateProject(current, uid('proj'));
+    const next = saveProjectToStorage(copy);
+    setSavedProjects(next);
+    loadProject(copy);
+  };
+
+  const handleDeleteSavedProject = () => {
+    if (!isSavedProject) return;
+    const next = deleteSavedProject(currentProjectId);
+    setSavedProjects(next);
+    loadProject(BLANK_PROJECT);
   };
 
   const handleExportJson = () => {
@@ -249,6 +538,14 @@ export function App() {
     e.target.value = '';
   };
 
+  const selectedComp = useMemo(
+    () => components.find((c) => c.id === selectedComponentId) ?? null,
+    [components, selectedComponentId],
+  );
+  const selectedWire = useMemo(
+    () => wires.find((w) => w.id === selectedWireId) ?? null,
+    [wires, selectedWireId],
+  );
   const hasRobot = components.some((c) => c.type === 'robot_chassis');
 
   return (
@@ -256,34 +553,39 @@ export function App() {
       {/* Top Studio Bar */}
       <header
         style={{
-          height: 44,
+          minHeight: 44,
           background: '#020617',
           borderBottom: '1px solid #1e293b',
-          padding: '0 14px',
+          padding: '4px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 8,
+          flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <strong style={{ fontSize: 15, color: '#38bdf8' }}>DycTh 3D</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: 15, color: '#38bdf8', marginRight: 2 }}>DycTh 3D</strong>
           <select
+            aria-label="Selecionar projeto"
             value={currentProjectId}
             onChange={(e) => {
               const found = allProjects.find((p) => p.id === e.target.value);
               if (found) loadProject(found);
             }}
             style={{
-              padding: '4px 8px',
+              padding: '4px 6px',
               borderRadius: 6,
               background: '#0f172a',
               color: '#f8fafc',
               border: '1px solid #334155',
-              fontSize: 12,
-              maxWidth: 320,
+              fontSize: 11.5,
+              maxWidth: 230,
             }}
           >
+            <optgroup label="Novo">
+              <option value={BLANK_PROJECT.id}>{BLANK_PROJECT.name}</option>
+            </optgroup>
             <optgroup label="Exemplos Prontos (Arduino / Pico / ESP32)">
               {STARTER_PROJECTS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -302,45 +604,76 @@ export function App() {
             )}
           </select>
 
-          <button
-            onClick={handleSaveProject}
+          <input
+            type="text"
+            aria-label="Nome do projeto"
+            value={projectName}
+            onChange={(e) => setProjectName(e.target.value)}
+            placeholder="Nome do projeto"
             style={{
-              padding: '4px 10px',
+              padding: '4px 7px',
               borderRadius: 5,
+              background: '#0f172a',
+              color: '#f8fafc',
               border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#e2e8f0',
-              fontSize: 11,
-              cursor: 'pointer',
+              fontSize: 11.5,
+              width: 150,
+            }}
+          />
+
+          <button
+            onClick={() => loadProject(BLANK_PROJECT)}
+            title="Abrir Bancada Vazia"
+            style={{ ...headerBtnStyle, background: '#0369a1', border: '1px solid #0284c7', color: '#f8fafc' }}
+          >
+            + Nova Bancada
+          </button>
+          <button
+            onClick={handleClearWorkbench}
+            disabled={components.length === 0 && wires.length === 0}
+            title="Limpar peças e fios da bancada (desfazível com Ctrl+Z)"
+            style={{
+              ...headerBtnStyle,
+              opacity: components.length === 0 && wires.length === 0 ? 0.45 : 1,
             }}
           >
+            Limpar Bancada
+          </button>
+          <button onClick={handleDuplicateProject} title="Duplicar projeto atual" style={headerBtnStyle}>
+            Duplicar
+          </button>
+          <button onClick={handleSaveProject} title="Salvar projeto no navegador" style={headerBtnStyle}>
             Salvar
           </button>
+          {isSavedProject && (
+            <button
+              onClick={handleDeleteSavedProject}
+              title="Excluir projeto salvo"
+              style={{ ...headerBtnStyle, background: '#7f1d1d', border: '1px solid #dc2626', color: '#fecaca' }}
+            >
+              Excluir Projeto
+            </button>
+          )}
           <button
-            onClick={handleExportJson}
-            style={{
-              padding: '4px 10px',
-              borderRadius: 5,
-              border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#e2e8f0',
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
+            onClick={undo}
+            disabled={!canUndo}
+            title="Desfazer (Ctrl+Z)"
+            style={{ ...headerBtnStyle, opacity: canUndo ? 1 : 0.4 }}
           >
+            ↶
+          </button>
+          <button
+            onClick={redo}
+            disabled={!canRedo}
+            title="Refazer (Ctrl+Y)"
+            style={{ ...headerBtnStyle, opacity: canRedo ? 1 : 0.4 }}
+          >
+            ↷
+          </button>
+          <button onClick={handleExportJson} style={headerBtnStyle}>
             Exportar .json
           </button>
-          <label
-            style={{
-              padding: '4px 10px',
-              borderRadius: 5,
-              border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#e2e8f0',
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
-          >
+          <label style={headerBtnStyle}>
             Importar
             <input type="file" accept=".json" onChange={handleImportJson} style={{ display: 'none' }} />
           </label>
@@ -406,39 +739,33 @@ export function App() {
               wireColor={wireColor}
               onSelectComponent={setSelectedComponentId}
               onSelectWire={setSelectedWireId}
-              onMoveComponent={(id, pos) =>
-                setComponents((prev) => {
-                  const moved = prev.find((c) => c.id === id);
-                  if (!moved) return prev;
-                  if (moved.type === 'breadboard') {
-                    const dx = pos[0] - moved.position[0];
-                    const dy = pos[1] - moved.position[1];
-                    const dz = pos[2] - moved.position[2];
-                    const mountedIds = new Set(
-                      findBreadboardPinContacts(prev)
-                        .filter((ct) => ct.breadboardId === id)
-                        .map((ct) => ct.componentId),
-                    );
-                    return prev.map((c) => {
-                      if (c.id === id) return { ...c, position: pos };
-                      if (mountedIds.has(c.id)) {
-                        return { ...c, position: [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz] };
-                      }
-                      return c;
-                    });
-                  }
-                  return prev.map((c) => (c.id === id ? { ...c, position: pos } : c));
-                })
-              }
+              onMoveComponent={handleMoveComponent}
+              onDragStart={beginDrag}
+              onDragEnd={endDrag}
               onPinClick={handlePinClick}
               onButtonPress={(id, pressed) =>
-                setComponents((prev) =>
-                  prev.map((c) => (c.id === id ? { ...c, props: { ...c.props, pressed } } : c)),
-                )
+                replace((prev) => ({
+                  ...prev,
+                  components: prev.components.map((c) =>
+                    c.id === id ? { ...c, props: { ...c.props, pressed } } : c,
+                  ),
+                }))
               }
               onHoverPin={setHoverPin}
             />
           </Suspense>
+
+          {/* Floating quick-action toolbar for selected part / wire */}
+          {viewMode === 'workbench' && (
+            <SelectionToolbar
+              selectedComponent={selectedComp}
+              selectedWire={selectedWire}
+              onRotate={handleRotateComponent}
+              onDuplicate={handleDuplicateComponent}
+              onDeleteComponent={handleDeleteComponent}
+              onDeleteWire={handleDeleteWire}
+            />
+          )}
 
           {/* Top-left floating status pills inside 3D viewport */}
           <div
@@ -555,32 +882,13 @@ export function App() {
           }}
           onTimeScale={(s) => bridge.setTimeScale(s)}
           onClearSerial={() => bridge.clearSerial()}
-          onUpdateComponent={(id, patch) =>
-            setComponents((prev) => {
-              const target = prev.find((c) => c.id === id);
-              if (!target) return prev;
-              const nextComp = { ...target, ...patch };
-              if (
-                patch.rotationY !== undefined &&
-                COMPONENT_CATALOG[nextComp.type].breadboardFootprint &&
-                findBreadboardPinContacts(prev).some((ct) => ct.componentId === id)
-              ) {
-                const bbs = prev.filter((c) => c.type === 'breadboard');
-                const snap = snapComponentToBreadboards(nextComp, [nextComp.position[0], nextComp.position[2]], bbs);
-                if (snap.snapped) nextComp.position = snap.position;
-              }
-              return prev.map((c) => (c.id === id ? nextComp : c));
-            })
-          }
-          onDeleteComponent={(id) => {
-            setComponents((prev) => prev.filter((c) => c.id !== id));
-            setWires((prev) => prev.filter((w) => w.fromComponentId !== id && w.toComponentId !== id));
-            if (selectedComponentId === id) setSelectedComponentId(null);
-          }}
-          onDeleteWire={(wid) => {
-            setWires((prev) => prev.filter((w) => w.id !== wid));
-            if (selectedWireId === wid) setSelectedWireId(null);
-          }}
+          onSelectComponent={setSelectedComponentId}
+          onSelectWire={setSelectedWireId}
+          onUpdateComponent={handleUpdateComponent}
+          onLiveUpdateComponent={handleLiveUpdateComponent}
+          onDuplicateComponent={handleDuplicateComponent}
+          onDeleteComponent={handleDeleteComponent}
+          onDeleteWire={handleDeleteWire}
         />
       </div>
     </div>

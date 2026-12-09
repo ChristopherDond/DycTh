@@ -33,6 +33,8 @@ interface SceneCanvasProps {
   onSelectComponent: (id: string | null) => void;
   onSelectWire: (id: string | null) => void;
   onMoveComponent: (id: string, pos: [number, number, number]) => void;
+  onDragStart?: () => void;
+  onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onHoverPin: (text: string | null) => void;
@@ -52,6 +54,8 @@ export function SceneCanvas({
   onSelectComponent,
   onSelectWire,
   onMoveComponent,
+  onDragStart,
+  onDragEnd,
   onPinClick,
   onButtonPress,
   onHoverPin,
@@ -139,6 +143,8 @@ export function SceneCanvas({
               onSelectComponent={onSelectComponent}
               onSelectWire={onSelectWire}
               onMoveComponent={onMoveComponent}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
               onPinClick={onPinClick}
               onButtonPress={onButtonPress}
               onHoverPin={onHoverPin}
