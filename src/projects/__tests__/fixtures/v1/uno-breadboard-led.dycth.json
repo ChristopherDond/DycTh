@@ -1,0 +1,114 @@
+{
+  "id": "uno-breadboard-led",
+  "name": "Arduino Uno: LED + Resistor na Protoboard",
+  "description": "Circuito clássico na protoboard 3D. Experimente remover o resistor para ver a proteção de sobrecorrente!",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "uno",
+      "type": "arduino_uno",
+      "label": "Arduino Uno",
+      "position": [
+        -0.09,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "uno-blink",
+        "code": "void setup() {\n  pinMode(13, OUTPUT);\n  Serial.begin(9600);\n}\nvoid loop() {\n  digitalWrite(13, HIGH); Serial.println(\"ON\");\n  delay(300);\n  digitalWrite(13, LOW);  Serial.println(\"OFF\");\n  delay(300);\n}",
+        "hexOrBin": ":100000000FEF0DBF08E00EBF00E204B907E6009352\n:10001000C40008E00093C10011C02091C00025FF7A\n:10002000FCCF1093C60008954CE05FEF6FEF6A9528\n:10003000F1F75A95D9F74A95C1F708952D9A1FE41B\n:10004000ECDF1EE4EADF1AE0E8DFEEDF2D981FE4C4\n:10005000E4DF16E4E2DF16E4E0DF1AE0DEDFE4DFEF\n:02006000EDCFE2\n:00000001FF",
+        "binaryFormat": "hex"
+      }
+    },
+    {
+      "id": "bb",
+      "type": "breadboard",
+      "label": "Protoboard",
+      "position": [
+        0.06,
+        0,
+        0.02
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "r1",
+      "type": "resistor",
+      "label": "Resistor 220Ω",
+      "position": [
+        0.025,
+        0.014,
+        0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "resistanceOhm": 220
+      }
+    },
+    {
+      "id": "led1",
+      "type": "led",
+      "label": "LED Vermelho",
+      "position": [
+        0.075,
+        0.014,
+        0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "color": "#ef4444"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "fromComponentId": "uno",
+      "fromPinId": "D13",
+      "toComponentId": "bb",
+      "toPinId": "6a",
+      "color": "#ef4444"
+    },
+    {
+      "id": "w2",
+      "fromComponentId": "bb",
+      "fromPinId": "6c",
+      "toComponentId": "r1",
+      "toPinId": "P1",
+      "color": "#f59e0b"
+    },
+    {
+      "id": "w3",
+      "fromComponentId": "r1",
+      "fromPinId": "P2",
+      "toComponentId": "bb",
+      "toPinId": "13c",
+      "color": "#f59e0b"
+    },
+    {
+      "id": "w4",
+      "fromComponentId": "bb",
+      "fromPinId": "13e",
+      "toComponentId": "led1",
+      "toPinId": "A",
+      "color": "#ef4444"
+    },
+    {
+      "id": "w5",
+      "fromComponentId": "led1",
+      "fromPinId": "K",
+      "toComponentId": "bb",
+      "toPinId": "tn_15",
+      "color": "#111827"
+    },
+    {
+      "id": "w6",
+      "fromComponentId": "bb",
+      "fromPinId": "tn_2",
+      "toComponentId": "uno",
+      "toPinId": "GND",
+      "color": "#111827"
+    }
+  ]
+}

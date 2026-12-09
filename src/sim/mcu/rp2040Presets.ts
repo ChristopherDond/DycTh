@@ -194,6 +194,7 @@ export const RP2040_PRESETS = {
   blink: {
     id: 'pico-blink',
     name: 'Pico Blink GP15 & GP25',
+    binarySource: 'handwritten' as const,
     binBase64: buildPicoBlinkBase64(),
     code: `// Raspberry Pi Pico (RP2040 ARM Cortex-M0+)
 void setup() {
@@ -213,6 +214,7 @@ void loop() {
   buttonLed: {
     id: 'pico-button',
     name: 'Pico Botão GP14 → LED GP15',
+    binarySource: 'handwritten' as const,
     binBase64: buildPicoButtonBase64(),
     code: `// Raspberry Pi Pico: Botão em GP14 controla LED em GP15 e LED onboard GP25
 void setup() {

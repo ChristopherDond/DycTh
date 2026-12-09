@@ -1,0 +1,37 @@
+services:
+  compile-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dycth-compile-service:latest
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      # Bind only to loopback; expose publicly through a TLS reverse proxy (Caddy/Nginx).
+      - "127.0.0.1:8787:8787"
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-https://seu-app.vercel.app}"
+      COMPILE_CONCURRENCY: "${COMPILE_CONCURRENCY:-1}"
+      COMPILE_TIMEOUT_MS: "${COMPILE_TIMEOUT_MS:-30000}"
+      RATE_LIMIT_WINDOW_MS: "${RATE_LIMIT_WINDOW_MS:-60000}"
+      RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-20}"
+      COMPILE_CACHE_DIR: "/tmp/dycth-compile-cache"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

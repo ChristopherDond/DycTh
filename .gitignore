@@ -1,8 +1,14 @@
 node_modules
 dist
+dist-server
 .vite
 *.local
 .DS_Store
+.env*
+!.env.example
+playwright-report/
+test-results/
+coverage/
 AGENTS.md
 ROADMAP.md
 contexto.md

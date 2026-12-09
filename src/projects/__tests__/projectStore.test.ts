@@ -69,21 +69,21 @@ describe('projectStore CRUD & BLANK_PROJECT (E5)', () => {
     expect(solved.faults).toEqual([]);
   });
 
-  it('saves, duplicates, and deletes saved projects in localStorage', () => {
+  it('saves, duplicates, and deletes saved projects in repository', async () => {
     const p1 = duplicateProject(STARTER_PROJECTS[0], 'saved-1', 'Meu Teste');
     expect(p1.id).toBe('saved-1');
     expect(p1.name).toBe('Meu Teste');
     expect(p1.components).not.toBe(STARTER_PROJECTS[0].components);
 
-    saveProjectToStorage(p1);
+    await saveProjectToStorage(p1);
     const p2 = duplicateProject(BLANK_PROJECT, 'saved-2');
-    saveProjectToStorage(p2);
+    await saveProjectToStorage(p2);
 
-    expect(loadSavedProjects().map((p) => p.id)).toEqual(['saved-2', 'saved-1']);
+    expect((await loadSavedProjects()).map((p) => p.id)).toEqual(['saved-2', 'saved-1']);
 
-    const remaining = deleteSavedProject('saved-1');
+    const remaining = await deleteSavedProject('saved-1');
     expect(remaining.map((p) => p.id)).toEqual(['saved-2']);
-    expect(loadSavedProjects().map((p) => p.id)).toEqual(['saved-2']);
+    expect((await loadSavedProjects()).map((p) => p.id)).toEqual(['saved-2']);
   });
 });
 

@@ -1,0 +1,196 @@
+{
+  "id": "multi-iot-gateway",
+  "name": "Gateway IoT Multi-Placa (RPi Python + ESP32 + Nano)",
+  "description": "Raspberry Pi SBC (Python multi-arquivo) trocando dados UART com ESP32 + Display LCD 16×2 I2C e nó Arduino Nano na bancada.",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "rpi",
+      "type": "rpi_sbc",
+      "label": "Raspberry Pi SBC",
+      "position": [
+        -0.14,
+        0,
+        -0.05
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "rpi-mqtt-uart",
+        "code": "import paho.mqtt.client as mqtt\nimport serial\nimport time\nfrom helpers import format_msg\n\nser = serial.Serial(\"/dev/ttyS0\", 9600)\nclient = mqtt.Client()\nclient.connect(\"localhost\", 1883)\nclient.publish(\"dycth/gateway/boot\", format_msg(\"RPI\", \"ONLINE\"))\nprint(format_msg(\"RPI\", \"Gateway pronto\"))\n\nseq = 0\nwhile True:\n    seq += 1\n    msg = format_msg(\"PING\", seq)\n    ser.write(msg + \"\\n\")\n    client.publish(\"dycth/gateway/tx\", msg)\n    time.sleep(0.5)\n",
+        "files": {
+          "helpers.py": "# Módulo auxiliar do Gateway IoT\ndef format_msg(tag, value):\n    return f\"[{tag}] {value}\"\n"
+        },
+        "hexOrBin": "python",
+        "binaryFormat": "py"
+      }
+    },
+    {
+      "id": "esp",
+      "type": "esp32_devkit",
+      "label": "ESP32 Nó IoT",
+      "position": [
+        0.04,
+        0,
+        -0.08
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "esp32-blink",
+        "code": "// ESP32 DevKit (@hdevlop/esp32-wasm)\nvoid setup() {\n  pinMode(2, OUTPUT);\n  pinMode(4, OUTPUT);\n  Serial.begin(115200);\n}\nvoid loop() {\n  digitalWrite(2, HIGH); digitalWrite(4, HIGH);\n  Serial.println(\"ESP32 ON\");\n  delay(200);\n  digitalWrite(2, LOW); digitalWrite(4, LOW);\n  Serial.println(\"ESP32 OFF\");\n  delay(200);\n}",
+        "files": {
+          "config.h": "#pragma once\n#define NODE_ID \"ESP32-GW\"\n#define UART_BAUD 9600\n"
+        },
+        "hexOrBin": "AGFzbQEAAAABNgpgAABgAX8AYAABf2ACf38AYAF/AX9gAn9/AX9gBH9/f38Bf2ADf398AGADf39/AX9gAnx/AAKgAQoDZW52CHBpbl9tb2RlAAMDZW52CXBpbl93cml0ZQADA2VudghwaW5fcmVhZAAEA2VudghhZGNfcmVhZAAFA2VudgtsZWRjX2F0dGFjaAAGA2VudgpsZWRjX3dyaXRlAAUDZW52BHRvbmUABwNlbnYHbm9fdG9uZQABA2VudgxzZXJpYWxfd3JpdGUACANlbnYMdGltZV9hZHZhbmNlAAkDCAcCAgEAAQAABQMBAAIGEAN/AUEAC38BQQALfwFBAAsHmwEIBm1lbW9yeQIAEWVzcF9hc3luY2lmeV9kYXRhAAoSYXN5bmNpZnlfZ2V0X3N0YXRlAAsVYXN5bmNpZnlfc3RhcnRfdW53aW5kAAwUYXN5bmNpZnlfc3RvcF91bndpbmQADRVhc3luY2lmeV9zdGFydF9yZXdpbmQADhRhc3luY2lmeV9zdG9wX3Jld2luZAAPB2VzcF9ydW4AEAq/AQcFAEGACAsEACMACwYAQQEkAAsGAEEAJAALBgBBAiQACwYAQQAkAAuVAQAjAEECRgRAEA8LA0AjAUEARgRAQQJBAhAAQQRBAhAAQQJBARABQQRBARABQQBBgBBBCRAIGkQAAAAAAGoIQUEBEAkjAEEBRgRAQQEkAQ8LQQEkAQsjAUEBRgRAQQJBABABQQRBABABQQBBoBBBChAIGkQAAAAAAGoIQUEBEAkjAEEBRgRAQQAkAQ8LQQAkAQsMAAsLCyACAEGAEAsJRVNQMzIgT04KAEGgEAsKRVNQMzIgT0ZGCg==",
+        "binaryFormat": "wasm"
+      }
+    },
+    {
+      "id": "nano",
+      "type": "arduino_nano",
+      "label": "Arduino Nano",
+      "position": [
+        0.05,
+        0,
+        0.08
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "uno-blink",
+        "code": "void setup() {\n  pinMode(13, OUTPUT);\n  Serial.begin(9600);\n}\nvoid loop() {\n  digitalWrite(13, HIGH); Serial.println(\"ON\");\n  delay(300);\n  digitalWrite(13, LOW);  Serial.println(\"OFF\");\n  delay(300);\n}",
+        "hexOrBin": ":100000000FEF0DBF08E00EBF00E204B907E6009352\n:10001000C40008E00093C10011C02091C00025FF7A\n:10002000FCCF1093C60008954CE05FEF6FEF6A9528\n:10003000F1F75A95D9F74A95C1F708952D9A1FE41B\n:10004000ECDF1EE4EADF1AE0E8DFEEDF2D981FE4C4\n:10005000E4DF16E4E2DF16E4E0DF1AE0DEDFE4DFEF\n:02006000EDCFE2\n:00000001FF",
+        "binaryFormat": "hex"
+      }
+    },
+    {
+      "id": "lcd",
+      "type": "lcd_16x2",
+      "label": "LCD 16×2 (0x27)",
+      "position": [
+        -0.12,
+        0,
+        0.09
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "r_nano",
+      "type": "resistor",
+      "label": "R 220Ω",
+      "position": [
+        0.14,
+        0,
+        0.06
+      ],
+      "rotationY": 0,
+      "props": {
+        "resistanceOhm": 220
+      }
+    },
+    {
+      "id": "led_nano",
+      "type": "led",
+      "label": "LED Nano",
+      "position": [
+        0.18,
+        0,
+        0.06
+      ],
+      "rotationY": 0,
+      "props": {
+        "color": "#22c55e"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "id": "gw_u1",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO14",
+      "toComponentId": "esp",
+      "toPinId": "G16",
+      "color": "#06b6d4",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_u2",
+      "fromComponentId": "esp",
+      "fromPinId": "G17",
+      "toComponentId": "rpi",
+      "toPinId": "GPIO15",
+      "color": "#f97316",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_g1",
+      "fromComponentId": "rpi",
+      "fromPinId": "GND",
+      "toComponentId": "esp",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_l1",
+      "fromComponentId": "rpi",
+      "fromPinId": "5V",
+      "toComponentId": "lcd",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_l2",
+      "fromComponentId": "rpi",
+      "fromPinId": "GND_R",
+      "toComponentId": "lcd",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_l3",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO2",
+      "toComponentId": "lcd",
+      "toPinId": "SDA",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_l4",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO3",
+      "toComponentId": "lcd",
+      "toPinId": "SCL",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "gw_n1",
+      "fromComponentId": "nano",
+      "fromPinId": "D13",
+      "toComponentId": "r_nano",
+      "toPinId": "P1",
+      "color": "#22c55e",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "gw_n2",
+      "fromComponentId": "r_nano",
+      "fromPinId": "P2",
+      "toComponentId": "led_nano",
+      "toPinId": "A",
+      "color": "#22c55e",
+      "routeStyle": "curved"
+    },
+    {
+      "id": "gw_n3",
+      "fromComponentId": "led_nano",
+      "fromPinId": "K",
+      "toComponentId": "nano",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "curved"
+    }
+  ]
+}

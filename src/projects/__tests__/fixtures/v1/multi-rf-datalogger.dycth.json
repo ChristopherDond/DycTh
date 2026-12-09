@@ -1,0 +1,239 @@
+{
+  "id": "multi-rf-datalogger",
+  "name": "Rede RF 2.4GHz + MicroSD (RPi Python + Pico W + 2× nRF24)",
+  "description": "Raspberry Pi SBC transmitindo pacotes via nRF24L01 (SPI) e gravando em MicroSD enquanto o Raspberry Pi Pico W recebe no mesmo canal RF.",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "rpi",
+      "type": "rpi_sbc",
+      "label": "Raspberry Pi TX",
+      "position": [
+        -0.14,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "rpi-spidev-nrf24",
+        "code": "import spidev\nimport time\n\nspi = spidev.SpiDev()\nspi.open(0, 0)\nspi.max_speed_hz = 1000000\n\n# Configura canal 42 no nRF24L01 (W_REGISTER 0x20 | 0x05)\nspi.xfer2([0x25, 42])\nch = spi.xfer2([0x05, 0xFF])[1]\nprint(f\"nRF24 canal configurado: {ch}\")\n\nseq = 0\nwhile True:\n    seq += 1\n    spi.xfer2([0xA0, 65, 66, seq])\n    print(f\"TX RF pacote #{seq}\")\n    time.sleep(0.5)\n",
+        "hexOrBin": "import spidev\nimport time\n\nspi = spidev.SpiDev()\nspi.open(0, 0)\nspi.max_speed_hz = 1000000\n\n# Configura canal 42 no nRF24L01 (W_REGISTER 0x20 | 0x05)\nspi.xfer2([0x25, 42])\nch = spi.xfer2([0x05, 0xFF])[1]\nprint(f\"nRF24 canal configurado: {ch}\")\n\nseq = 0\nwhile True:\n    seq += 1\n    spi.xfer2([0xA0, 65, 66, seq])\n    print(f\"TX RF pacote #{seq}\")\n    time.sleep(0.5)\n",
+        "binaryFormat": "py"
+      }
+    },
+    {
+      "id": "rf_tx",
+      "type": "nrf24_radio",
+      "label": "nRF24 TX",
+      "position": [
+        -0.03,
+        0,
+        -0.06
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "sd",
+      "type": "microsd_module",
+      "label": "MicroSD Log",
+      "position": [
+        -0.03,
+        0,
+        0.08
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "picow",
+      "type": "rpi_pico_w",
+      "label": "Pico W RX",
+      "position": [
+        0.13,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "pico-blink",
+        "code": "// Raspberry Pi Pico (RP2040 ARM Cortex-M0+)\nvoid setup() {\n  pinMode(15, OUTPUT);\n  pinMode(25, OUTPUT);\n  Serial1.begin(115200);\n}\nvoid loop() {\n  digitalWrite(15, HIGH); digitalWrite(25, HIGH);\n  Serial1.println(\"ON\");\n  delay(150);\n  digitalWrite(15, LOW); digitalWrite(25, LOW);\n  Serial1.println(\"OFF\");\n  delay(150);\n}",
+        "hexOrBin": "D0gFIcFnD0gBYA9KD0tTYg9MU2FPJSVgTiUlYAolJWAMTgE+/dGTYU8lJWBGJSVgRiUlYAolJWAGTgE+/dHo5wBAAUDMQAFAAAAA0ACAAAIAQANAUMMAAA==",
+        "binaryFormat": "bin"
+      }
+    },
+    {
+      "id": "rf_rx",
+      "type": "nrf24_radio",
+      "label": "nRF24 RX",
+      "position": [
+        0.13,
+        0,
+        -0.08
+      ],
+      "rotationY": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "rf_1",
+      "fromComponentId": "rpi",
+      "fromPinId": "3V3",
+      "toComponentId": "rf_tx",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rf_2",
+      "fromComponentId": "rpi",
+      "fromPinId": "GND",
+      "toComponentId": "rf_tx",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rf_3",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO10",
+      "toComponentId": "rf_tx",
+      "toPinId": "MOSI",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rf_4",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO9",
+      "toComponentId": "rf_tx",
+      "toPinId": "MISO",
+      "color": "#22c55e",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rf_5",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO11",
+      "toComponentId": "rf_tx",
+      "toPinId": "SCK",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "rf_6",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO8",
+      "toComponentId": "rf_tx",
+      "toPinId": "CSN",
+      "color": "#a855f7",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_1",
+      "fromComponentId": "rpi",
+      "fromPinId": "3V3",
+      "toComponentId": "sd",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_2",
+      "fromComponentId": "rpi",
+      "fromPinId": "GND_R",
+      "toComponentId": "sd",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_3",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO10",
+      "toComponentId": "sd",
+      "toPinId": "MOSI",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_4",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO9",
+      "toComponentId": "sd",
+      "toPinId": "MISO",
+      "color": "#22c55e",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_5",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO11",
+      "toComponentId": "sd",
+      "toPinId": "SCK",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "sd_6",
+      "fromComponentId": "rpi",
+      "fromPinId": "GPIO7",
+      "toComponentId": "sd",
+      "toPinId": "CS",
+      "color": "#06b6d4",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_1",
+      "fromComponentId": "picow",
+      "fromPinId": "3V3",
+      "toComponentId": "rf_rx",
+      "toPinId": "VCC",
+      "color": "#ef4444",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_2",
+      "fromComponentId": "picow",
+      "fromPinId": "GND",
+      "toComponentId": "rf_rx",
+      "toPinId": "GND",
+      "color": "#111827",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_3",
+      "fromComponentId": "picow",
+      "fromPinId": "GP19",
+      "toComponentId": "rf_rx",
+      "toPinId": "MOSI",
+      "color": "#3b82f6",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_4",
+      "fromComponentId": "picow",
+      "fromPinId": "GP16",
+      "toComponentId": "rf_rx",
+      "toPinId": "MISO",
+      "color": "#22c55e",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_5",
+      "fromComponentId": "picow",
+      "fromPinId": "GP18",
+      "toComponentId": "rf_rx",
+      "toPinId": "SCK",
+      "color": "#eab308",
+      "routeStyle": "orthogonal"
+    },
+    {
+      "id": "pw_6",
+      "fromComponentId": "picow",
+      "fromPinId": "GP17",
+      "toComponentId": "rf_rx",
+      "toPinId": "CSN",
+      "color": "#a855f7",
+      "routeStyle": "orthogonal"
+    }
+  ]
+}

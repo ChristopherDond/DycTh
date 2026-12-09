@@ -1,3 +1,5 @@
+import { getDefaultProjectRepository } from './projectRepository';
+import { CURRENT_SCHEMA_VERSION } from './projectSchema';
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
 import { type ArenaConfig, createDefaultArenaConfig } from '../scene/PhysicsWorld';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
@@ -8,6 +10,7 @@ import { FIRMWARE_PRESETS } from '../sim/presets';
 export type WorkspaceViewMode = 'workbench' | 'obstacles' | 'line-track';
 
 export interface SimProject {
+  schemaVersion?: number; // absent = legacy v1
   id: string;
   name: string;
   description: string;
@@ -585,35 +588,22 @@ while True:
   },
 ];
 
-const STORAGE_KEY = 'dycth_saved_projects_v1';
-
-export function loadSavedProjects(): SimProject[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SimProject[]) : [];
-  } catch {
-    return [];
-  }
+export function loadSavedProjects(): Promise<SimProject[]> {
+  return getDefaultProjectRepository().list();
 }
 
-export function saveProjectToStorage(project: SimProject): SimProject[] {
-  const existing = loadSavedProjects().filter((p) => p.id !== project.id);
-  const next = [project, ...existing];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  return next;
+export function saveProjectToStorage(project: SimProject): Promise<SimProject[]> {
+  return getDefaultProjectRepository().save({ ...project, schemaVersion: CURRENT_SCHEMA_VERSION });
 }
 
-export function deleteSavedProject(id: string): SimProject[] {
-  const next = loadSavedProjects().filter((p) => p.id !== id);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  return next;
+export function deleteSavedProject(id: string): Promise<SimProject[]> {
+  return getDefaultProjectRepository().remove(id);
 }
 
 export function duplicateProject(project: SimProject, newId: string, newName?: string): SimProject {
   return {
     ...structuredClone(project),
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     id: newId,
     name: newName ?? `${project.name} (Cópia)`,
     description: project.description || 'Cópia de projeto',

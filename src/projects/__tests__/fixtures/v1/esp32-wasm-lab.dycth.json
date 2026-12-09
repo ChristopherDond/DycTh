@@ -1,0 +1,171 @@
+{
+  "id": "esp32-wasm-lab",
+  "name": "ESP32 DevKit: Potenciômetro G34 → PWM G4 + Buzzer G25",
+  "description": "ESP32 real via @hdevlop/esp32-wasm! Gire o Potenciômetro > 50% para acionar o Buzzer e LED.",
+  "viewMode": "workbench",
+  "components": [
+    {
+      "id": "esp",
+      "type": "esp32_devkit",
+      "label": "ESP32 DevKit",
+      "position": [
+        -0.08,
+        0,
+        0.02
+      ],
+      "rotationY": 0,
+      "props": {
+        "firmwarePresetId": "esp32-dimmer",
+        "code": "// ESP32: Lê potenciômetro em G34, controla brilho PWM em G4 e toca Buzzer em G25 > 50%\nvoid setup() {\n  pinMode(2, OUTPUT);\n  ledcAttach(4, 5000, 12);\n}\nvoid loop() {\n  int val = analogRead(34);\n  ledcWrite(4, val);\n  if (val > 2048) {\n    digitalWrite(2, HIGH);\n    tone(25, 880);\n  } else {\n    digitalWrite(2, LOW);\n    noTone(25);\n  }\n  delay(30);\n}",
+        "hexOrBin": "AGFzbQEAAAABNgpgAABgAX8AYAABf2ACf38AYAF/AX9gAn9/AX9gBH9/f38Bf2ADf398AGADf39/AX9gAnx/AAKgAQoDZW52CHBpbl9tb2RlAAMDZW52CXBpbl93cml0ZQADA2VudghwaW5fcmVhZAAEA2VudghhZGNfcmVhZAAFA2VudgtsZWRjX2F0dGFjaAAGA2VudgpsZWRjX3dyaXRlAAUDZW52BHRvbmUABwNlbnYHbm9fdG9uZQABA2VudgxzZXJpYWxfd3JpdGUACANlbnYMdGltZV9hZHZhbmNlAAkDCAcCAgEAAQAABQMBAAIGEAN/AUEAC38BQQALfwFBAAsHmwEIBm1lbW9yeQIAEWVzcF9hc3luY2lmeV9kYXRhAAoSYXN5bmNpZnlfZ2V0X3N0YXRlAAsVYXN5bmNpZnlfc3RhcnRfdW53aW5kAAwUYXN5bmNpZnlfc3RvcF91bndpbmQADRVhc3luY2lmeV9zdGFydF9yZXdpbmQADhRhc3luY2lmeV9zdG9wX3Jld2luZAAPB2VzcF9ydW4AEArJAQcFAEGACAsEACMACwYAQQEkAAsGAEEAJAALBgBBAiQACwYAQQAkAAufAQAjAEECRgRAEA8LIwFBAEYEQEECQQIQAEEiQQEQAEEEQYgnQQxBfxAEGkEBJAELA0BBIkEAEAMjAEEBRgRAQQEkAQ8LJAJBBCMCEAUaIwJBgBBKBEBBAkEBEAFBGUHwBkQAAAAAAAAAABAGQQBBgBBBDhAIGgVBAkEAEAFBGRAHC0QAAAAAAEzdQEEBEAkjAEEBRgRAQQEkAQ8LDAALCwsVAQBBgBALDkFMRVJUIEFEQz41MCUK",
+        "binaryFormat": "wasm"
+      }
+    },
+    {
+      "id": "bb",
+      "type": "breadboard",
+      "label": "Protoboard",
+      "position": [
+        0.06,
+        0,
+        0.02
+      ],
+      "rotationY": 0
+    },
+    {
+      "id": "pot1",
+      "type": "potentiometer",
+      "label": "Potenciômetro",
+      "position": [
+        0,
+        0,
+        -0.05
+      ],
+      "rotationY": 0,
+      "props": {
+        "potValue": 0.7
+      }
+    },
+    {
+      "id": "r1",
+      "type": "resistor",
+      "label": "Resistor 220Ω",
+      "position": [
+        0.05,
+        0.014,
+        0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "resistanceOhm": 220
+      }
+    },
+    {
+      "id": "led1",
+      "type": "led",
+      "label": "LED Amarelo",
+      "position": [
+        0.09,
+        0.014,
+        0.01
+      ],
+      "rotationY": 0,
+      "props": {
+        "color": "#eab308"
+      }
+    },
+    {
+      "id": "buz1",
+      "type": "buzzer",
+      "label": "Buzzer G25",
+      "position": [
+        0.09,
+        0,
+        -0.05
+      ],
+      "rotationY": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "wp1",
+      "fromComponentId": "esp",
+      "fromPinId": "3V3",
+      "toComponentId": "bb",
+      "toPinId": "bp_1",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wg1",
+      "fromComponentId": "esp",
+      "fromPinId": "GND",
+      "toComponentId": "bb",
+      "toPinId": "bn_1",
+      "color": "#111827"
+    },
+    {
+      "id": "wpot1",
+      "fromComponentId": "bb",
+      "fromPinId": "bp_3",
+      "toComponentId": "pot1",
+      "toPinId": "VCC",
+      "color": "#ef4444"
+    },
+    {
+      "id": "wpot2",
+      "fromComponentId": "bb",
+      "fromPinId": "bn_3",
+      "toComponentId": "pot1",
+      "toPinId": "GND",
+      "color": "#111827"
+    },
+    {
+      "id": "wpot3",
+      "fromComponentId": "pot1",
+      "fromPinId": "WIPER",
+      "toComponentId": "esp",
+      "toPinId": "G34",
+      "color": "#22c55e"
+    },
+    {
+      "id": "wl1",
+      "fromComponentId": "esp",
+      "fromPinId": "G4",
+      "toComponentId": "r1",
+      "toPinId": "P1",
+      "color": "#eab308"
+    },
+    {
+      "id": "wl2",
+      "fromComponentId": "r1",
+      "fromPinId": "P2",
+      "toComponentId": "led1",
+      "toPinId": "A",
+      "color": "#eab308"
+    },
+    {
+      "id": "wl3",
+      "fromComponentId": "led1",
+      "fromPinId": "K",
+      "toComponentId": "bb",
+      "toPinId": "bn_15",
+      "color": "#111827"
+    },
+    {
+      "id": "wbz1",
+      "fromComponentId": "esp",
+      "fromPinId": "G25",
+      "toComponentId": "buz1",
+      "toPinId": "POS",
+      "color": "#a855f7"
+    },
+    {
+      "id": "wbz2",
+      "fromComponentId": "bb",
+      "fromPinId": "bn_22",
+      "toComponentId": "buz1",
+      "toPinId": "NEG",
+      "color": "#111827"
+    }
+  ]
+}
