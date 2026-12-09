@@ -25,6 +25,7 @@ import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/b
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
+import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
 import { SimBridge, SimTelemetry } from './sim/simBridge';
 
@@ -48,6 +49,10 @@ const INITIAL_TELEMETRY: SimTelemetry = {
   servoBindings: [],
   i2cBindings: [],
   neopixelBindings: [],
+  spiBindings: [],
+  uartLinks: [],
+  powerBudget: { totalLoadMa: 0, maxSupplyMa: 0, overloaded: false },
+  rfPacketCount: 0,
   relayStates: {},
   l298nMotors: {},
   oledBuffers: {},
@@ -343,15 +348,20 @@ export function App() {
     const def = COMPONENT_CATALOG[type];
     const id = uid(type);
     let props: PlacedComponent['props'] = {};
-    if (type === 'arduino_uno') {
+    if (type === 'arduino_uno' || type === 'arduino_nano' || type === 'arduino_mega') {
       const p = FIRMWARE_PRESETS[0];
       props = { firmwarePresetId: p.id, code: p.inoSource, hexOrBin: p.hex, binaryFormat: 'hex' };
-    } else if (type === 'rpi_pico') {
+    } else if (type === 'rpi_pico' || type === 'rpi_pico_w') {
       const p = RP2040_PRESETS.blink;
       props = { firmwarePresetId: p.id, code: p.code, hexOrBin: p.binBase64, binaryFormat: 'bin' };
-    } else if (type === 'esp32_devkit') {
+    } else if (type === 'esp32_devkit' || type === 'esp32_s3') {
       const p = ESP32_PRESETS.blink;
       props = { firmwarePresetId: p.id, code: p.code, hexOrBin: p.wasmBase64, binaryFormat: 'wasm' };
+    } else if (type === 'rpi_sbc') {
+      const p = RPI_PYTHON_PRESETS.blinkButton;
+      props = { firmwarePresetId: p.id, code: p.code, hexOrBin: p.code, binaryFormat: 'py' };
+    } else if (type === 'battery_lipo') {
+      props = { batteryVoltage: 7.4 };
     } else if (type === 'resistor') {
       props = { resistanceOhm: 220 };
     } else if (type === 'led') {

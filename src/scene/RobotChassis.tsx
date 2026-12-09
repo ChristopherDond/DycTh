@@ -10,7 +10,16 @@ import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { ImuMotionSample } from '../sim/simWorker';
 import { ArenaMode, getTerrainZoneAt, isWorldAlive } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
-import { ArduinoUnoMesh, Esp32DevkitMesh, RpiPicoMesh } from './parts/McuMeshes';
+import {
+  ArduinoMegaMesh,
+  ArduinoNanoMesh,
+  ArduinoUnoMesh,
+  Esp32DevkitMesh,
+  Esp32S3Mesh,
+  RpiPicoMesh,
+  RpiPicoWMesh,
+  RpiSbcMesh,
+} from './parts/McuMeshes';
 import { Mpu6050Mesh, NeoPixelMesh, OledSsd1306Mesh } from './parts/ModulesE3Meshes';
 import { Hcsr04Mesh, ServoMesh } from './parts/SensorActuatorMeshes';
 
@@ -388,14 +397,39 @@ export function RobotChassis({
             <ArduinoUnoMesh mcuDrive={activeMcuDrive} />
           </group>
         )}
+        {hw.mcu?.type === 'arduino_nano' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.2}>
+            <ArduinoNanoMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
+        {hw.mcu?.type === 'arduino_mega' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={0.95}>
+            <ArduinoMegaMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
         {hw.mcu?.type === 'rpi_pico' && (
           <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.25}>
             <RpiPicoMesh mcuDrive={activeMcuDrive} />
           </group>
         )}
+        {hw.mcu?.type === 'rpi_pico_w' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.25}>
+            <RpiPicoWMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
         {hw.mcu?.type === 'esp32_devkit' && (
           <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.25}>
             <Esp32DevkitMesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
+        {hw.mcu?.type === 'esp32_s3' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.2}>
+            <Esp32S3Mesh mcuDrive={activeMcuDrive} />
+          </group>
+        )}
+        {hw.mcu?.type === 'rpi_sbc' && (
+          <group position={[0, 0.021, -0.005]} rotation={[0, Math.PI / 2, 0]} scale={1.0}>
+            <RpiSbcMesh mcuDrive={activeMcuDrive} />
           </group>
         )}
         {/* L298N Red Driver Heatsink */}

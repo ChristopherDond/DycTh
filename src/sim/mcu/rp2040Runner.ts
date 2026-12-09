@@ -1,10 +1,12 @@
 import { GPIOPinState, I2CMode, RP2040 } from 'rp2040js';
 import type { I2cControllerBridge } from '../i2c/i2cBus';
+import type { VirtualMqttBroker } from '../iot/mqttBridge';
 import { parseIntelHex } from '../hexLoader';
+import type { SpiControllerBridge } from '../spi/spiBus';
 import { distanceToEchoCycles } from '../ultrasonic';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker } from './types';
 
-const PICO_CPU_HZ = 12_000_000; // Effective virtual step budget per second for smooth browser emulation
+const PICO_CPU_HZ = 12_000_000;
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -42,26 +44,75 @@ export function parseUf2ToFlash(uf2Bytes: Uint8Array): Uint8Array {
 }
 
 export class Rp2040PicoRunner implements McuRunner {
-  readonly boardType = 'rpi_pico' as const;
+  readonly boardType: 'rpi_pico' | 'rpi_pico_w';
   readonly logicVoltage = 3.3;
 
   private payload: string;
   private format: 'bin' | 'hex' | 'uf2';
   private rp2040!: RP2040;
   private i2cBridge: I2cControllerBridge | null = null;
+  private spiBridge: SpiControllerBridge | null = null;
+  private uartTxCallback: ((txPin: string, byte: number) => void) | null = null;
+  private mqttHandle: ReturnType<VirtualMqttBroker['registerLocalClient']> | null = null;
   private serialLine = '';
   private serialLines: string[] = [];
   private tracker = new PinPulseTracker();
   private echoWindows = new Map<string, { start: number; end: number; lastTrig: boolean }>();
 
-  constructor(payload: string, format: 'bin' | 'hex' | 'uf2' = 'bin') {
+  constructor(
+    payload: string,
+    format: 'bin' | 'hex' | 'uf2' = 'bin',
+    boardType: 'rpi_pico' | 'rpi_pico_w' = 'rpi_pico',
+  ) {
     this.payload = payload;
     this.format = format;
+    this.boardType = boardType;
     this.reset();
   }
 
   attachI2cBridge(bridge: I2cControllerBridge): void {
     this.i2cBridge = bridge;
+  }
+
+  attachSpiBridge(bridge: SpiControllerBridge): void {
+    this.spiBridge = bridge;
+  }
+
+  attachUartTxCallback(cb: (txPin: string, byte: number) => void): void {
+    this.uartTxCallback = cb;
+  }
+
+  attachMqttBroker(broker: VirtualMqttBroker): void {
+    if (this.boardType !== 'rpi_pico_w') return;
+    this.mqttHandle?.disconnect();
+    this.mqttHandle = broker.registerLocalClient((topic, payload) => {
+      const msg = `MQTT:MSG:${topic}:${payload}\n`;
+      for (let i = 0; i < msg.length; i++) {
+        this.rp2040.uart[0].feedByte(msg.charCodeAt(i) & 0xff);
+      }
+    });
+  }
+
+  receiveUartByte(rxPin: string, byte: number): void {
+    if (rxPin === 'GP1') {
+      this.rp2040.uart[0].feedByte(byte & 0xff);
+    } else if (rxPin === 'GP5') {
+      this.rp2040.uart[1].feedByte(byte & 0xff);
+    }
+  }
+
+  private handleCyw43Line(line: string) {
+    if (this.boardType !== 'rpi_pico_w' || !this.mqttHandle) return;
+    if (line.startsWith('MQTT:PUB:')) {
+      const rest = line.slice('MQTT:PUB:'.length);
+      const idx = rest.indexOf(':');
+      if (idx > 0) {
+        this.mqttHandle.publish(rest.slice(0, idx), rest.slice(idx + 1));
+      }
+    } else if (line.startsWith('MQTT:SUB:')) {
+      const topic = line.slice('MQTT:SUB:'.length).trim();
+      if (topic) this.mqttHandle.subscribe(topic);
+    }
   }
 
   reset(): void {
@@ -76,10 +127,8 @@ export class Rp2040PicoRunner implements McuRunner {
       flashBytes = decodeBase64(this.payload);
     }
 
-    // Minimal Cortex-M0+ bootrom vectors pointing SP to SRAM top and PC to flash entry
     const bootrom = new Uint32Array(16);
     bootrom[0] = 0x20042000;
-    // Check if flash starts with a Cortex-M vector table at +0x100 (UF2 Pico SDK) or raw code at +0x00
     const dv = new DataView(flashBytes.buffer, flashBytes.byteOffset, flashBytes.byteLength);
     const hasBoot2 = flashBytes.length >= 264 && (dv.getUint32(0x100, true) & 0x20000000) === 0x20000000;
     if (hasBoot2) {
@@ -96,13 +145,18 @@ export class Rp2040PicoRunner implements McuRunner {
     this.serialLines = [];
     this.echoWindows.clear();
     this.rp2040.uart[0].onByte = (byte: number) => {
+      this.uartTxCallback?.('GP0', byte);
       const ch = String.fromCharCode(byte);
       if (ch === '\n') {
+        this.handleCyw43Line(this.serialLine);
         this.serialLines.push(this.serialLine);
         this.serialLine = '';
       } else if (ch !== '\r') {
         this.serialLine += ch;
       }
+    };
+    this.rp2040.uart[1].onByte = (byte: number) => {
+      this.uartTxCallback?.('GP4', byte);
     };
 
     for (const i2c of this.rp2040.i2c) {
@@ -122,6 +176,13 @@ export class Rp2040PicoRunner implements McuRunner {
       i2c.onStop = () => {
         this.i2cBridge?.stop();
         i2c.completeStop();
+      };
+    }
+
+    for (const spi of this.rp2040.spi) {
+      spi.onTransmit = (value: number) => {
+        const rx = this.spiBridge ? this.spiBridge.transferByte(value) : 0xff;
+        spi.completeTransmit(rx);
       };
     }
   }
@@ -178,10 +239,11 @@ export class Rp2040PicoRunner implements McuRunner {
       const nowUs = (this.rp2040.core.cycles * 1_000_000) / PICO_CPU_HZ;
       this.tracker.advanceWindow(deltaUs);
 
-      // Sample active GPIOs
       for (let gp = 0; gp <= 28; gp++) {
         const st = this.readPinState(gp);
-        this.tracker.sample(`GP${gp}`, st.high, deltaUs, nowUs);
+        const pid = `GP${gp}`;
+        this.tracker.sample(pid, st.high, deltaUs, nowUs);
+        if (st.outputActive) this.spiBridge?.setPinLevel(pid, st.high);
       }
 
       for (const sensor of hcsr04Sensors) {

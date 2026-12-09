@@ -2,6 +2,7 @@ import { type ChangeEvent, lazy, Suspense, useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
+import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
 import type { SimTelemetry } from '../sim/simBridge';
 import { CodeEditorPanel } from './CodeEditorPanel';
@@ -110,6 +111,11 @@ export function ControlPanel({
       onUpdateComponent(mcu.id, {
         props: { ...mcu.props, hexOrBin: hex, binaryFormat: 'hex', firmwarePresetId: undefined },
       });
+    } else if (ext === 'py') {
+      const py = await file.text();
+      onUpdateComponent(mcu.id, {
+        props: { ...mcu.props, code: py, hexOrBin: py, binaryFormat: 'py', firmwarePresetId: undefined },
+      });
     } else if (ext === 'uf2' || ext === 'bin' || ext === 'wasm') {
       const buf = await file.arrayBuffer();
       onUpdateComponent(mcu.id, {
@@ -144,7 +150,7 @@ export function ControlPanel({
           Firmware: {mcu.label}
         </div>
 
-        {mcu.type === 'arduino_uno' && (
+        {(mcu.type === 'arduino_uno' || mcu.type === 'arduino_nano' || mcu.type === 'arduino_mega') && (
           <>
             <select
               value={mcu.props?.firmwarePresetId ?? ''}
@@ -180,7 +186,7 @@ export function ControlPanel({
               ))}
             </select>
             <CodeEditorPanel
-              board="arduino_uno"
+              board={mcu.type}
               code={mcu.props?.code ?? ''}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
@@ -192,7 +198,7 @@ export function ControlPanel({
           </>
         )}
 
-        {mcu.type === 'rpi_pico' && (
+        {(mcu.type === 'rpi_pico' || mcu.type === 'rpi_pico_w') && (
           <>
             <select
               value={mcu.props?.firmwarePresetId ?? ''}
@@ -228,7 +234,7 @@ export function ControlPanel({
               ))}
             </select>
             <CodeEditorPanel
-              board="rpi_pico"
+              board={mcu.type}
               code={mcu.props?.code ?? ''}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
@@ -240,7 +246,7 @@ export function ControlPanel({
           </>
         )}
 
-        {mcu.type === 'esp32_devkit' && (
+        {(mcu.type === 'esp32_devkit' || mcu.type === 'esp32_s3') && (
           <>
             <select
               value={mcu.props?.firmwarePresetId ?? ''}
@@ -276,12 +282,60 @@ export function ControlPanel({
               ))}
             </select>
             <CodeEditorPanel
-              board="esp32_devkit"
+              board={mcu.type}
               code={mcu.props?.code ?? ''}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
+                })
+              }
+            />
+          </>
+        )}
+
+        {mcu.type === 'rpi_sbc' && (
+          <>
+            <select
+              value={mcu.props?.firmwarePresetId ?? ''}
+              onChange={(e) => {
+                const p = Object.values(RPI_PYTHON_PRESETS).find((x) => x.id === e.target.value);
+                if (!p) return;
+                onUpdateComponent(mcu.id, {
+                  props: {
+                    ...mcu.props,
+                    firmwarePresetId: p.id,
+                    code: p.code,
+                    hexOrBin: p.code,
+                    binaryFormat: 'py',
+                  },
+                });
+              }}
+              style={{
+                padding: '6px 8px',
+                borderRadius: 6,
+                background: '#1e293b',
+                color: '#f8fafc',
+                border: '1px solid #334155',
+                fontSize: 12,
+              }}
+            >
+              <option value="" disabled>
+                Selecionar script Python...
+              </option>
+              {Object.values(RPI_PYTHON_PRESETS).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <CodeEditorPanel
+              board="rpi_sbc"
+              code={mcu.props?.code ?? ''}
+              onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
+              onCompiledBinary={(binary, format) =>
+                onUpdateComponent(mcu.id, {
+                  props: { ...mcu.props, code: binary, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
                 })
               }
             />
@@ -301,14 +355,24 @@ export function ControlPanel({
             cursor: 'pointer',
           }}
         >
-          {mcu.type === 'arduino_uno'
+          {mcu.type === 'arduino_uno' || mcu.type === 'arduino_nano' || mcu.type === 'arduino_mega'
             ? 'Carregar .hex'
-            : mcu.type === 'rpi_pico'
+            : mcu.type === 'rpi_pico' || mcu.type === 'rpi_pico_w'
               ? 'Carregar .uf2 / .bin / .hex'
-              : 'Carregar .wasm (@hdevlop/esp32-wasm)'}
+              : mcu.type === 'rpi_sbc'
+                ? 'Carregar script .py'
+                : 'Carregar .wasm (@hdevlop/esp32-wasm)'}
           <input
             type="file"
-            accept={mcu.type === 'arduino_uno' ? '.hex' : mcu.type === 'rpi_pico' ? '.uf2,.bin,.hex' : '.wasm'}
+            accept={
+              mcu.type === 'arduino_uno' || mcu.type === 'arduino_nano' || mcu.type === 'arduino_mega'
+                ? '.hex'
+                : mcu.type === 'rpi_pico' || mcu.type === 'rpi_pico_w'
+                  ? '.uf2,.bin,.hex'
+                  : mcu.type === 'rpi_sbc'
+                    ? '.py'
+                    : '.wasm'
+            }
             onChange={(e) => handleBinaryUpload(e, mcu)}
             style={{ display: 'none' }}
           />
@@ -831,6 +895,74 @@ export function ControlPanel({
                 <strong style={{ color: '#c084fc' }}>8 LEDs Endereçáveis</strong>
               </div>
             )}
+
+            {selectedComp.type === 'battery_lipo' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Pack LiPo:</span>
+                <select
+                  value={selectedComp.props?.batteryVoltage ?? 7.4}
+                  onChange={(e) =>
+                    onUpdateComponent(selectedComp.id, {
+                      props: {
+                        ...selectedComp.props,
+                        batteryVoltage: Number(e.target.value) === 11.1 ? 11.1 : 7.4,
+                      },
+                    })
+                  }
+                  style={{
+                    padding: '4px 6px',
+                    borderRadius: 4,
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    border: '1px solid #334155',
+                  }}
+                >
+                  <option value={7.4}>7.4 V (2S · 2000 mA)</option>
+                  <option value={11.1}>11.1 V (3S · 2000 mA)</option>
+                </select>
+              </div>
+            )}
+
+            {selectedComp.type === 'regulator_7805' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Saída Regulada:</span>
+                <strong style={{ color: '#4ade80' }}>5.0 V (máx 1000 mA)</strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'microsd_module' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>MicroSD SPI:</span>
+                <strong
+                  style={{
+                    color: telemetry.spiBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                      ? '#4ade80'
+                      : '#94a3b8',
+                  }}
+                >
+                  {telemetry.spiBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                    ? 'Montado (SPI)'
+                    : 'Aguardando SPI/VCC'}
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'nrf24_radio' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>nRF24L01 2.4GHz:</span>
+                <strong
+                  style={{
+                    color: telemetry.spiBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                      ? '#38bdf8'
+                      : '#94a3b8',
+                  }}
+                >
+                  {telemetry.spiBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                    ? `Ativo (${telemetry.rfPacketCount} pkts)`
+                    : 'Aguardando SPI/3.3V'}
+                </strong>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -939,7 +1071,13 @@ export function ControlPanel({
               onProbeBChange={onProbeBChange}
               onRequestProbeCapture={onRequestProbeCapture}
             />
-            {components.some((c) => c.type === 'esp32_devkit') ? (
+            {components.some(
+              (c) =>
+                c.type === 'esp32_devkit' ||
+                c.type === 'esp32_s3' ||
+                c.type === 'rpi_pico_w' ||
+                c.type === 'rpi_sbc',
+            ) ? (
               <IotTelemetryPanel
                 iotLogs={telemetry.iotLogs}
                 wsUrl={telemetry.mqttWsUrl}
@@ -958,7 +1096,7 @@ export function ControlPanel({
                   fontSize: 11.5,
                 }}
               >
-                Adicione um ESP32 DevKit na bancada para habilitar o broker MQTT / HTTP virtual.
+                Adicione um ESP32, ESP32-S3, Pico W ou Raspberry Pi SBC na bancada para habilitar o broker MQTT / HTTP virtual.
               </div>
             )}
           </Suspense>
@@ -981,6 +1119,20 @@ export function ControlPanel({
               <div style={{ fontWeight: 600, color: faultCount > 0 ? '#fca5a5' : '#4ade80' }}>
                 Diagnóstico Elétrico ({faultCount})
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
+                <span>Orçamento de Energia:</span>
+                <strong style={{ color: telemetry.powerBudget.overloaded ? '#f87171' : '#38bdf8' }}>
+                  {telemetry.powerBudget.totalLoadMa} / {telemetry.powerBudget.maxSupplyMa} mA
+                </strong>
+              </div>
+              {(telemetry.spiBindings.length > 0 || telemetry.uartLinks.length > 0) && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
+                  <span>Barramentos Ativos:</span>
+                  <strong style={{ color: '#cbd5e1' }}>
+                    SPI: {telemetry.spiBindings.length} · UART: {telemetry.uartLinks.length}
+                  </strong>
+                </div>
+              )}
               {faultCount === 0 ? (
                 <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
                   Nenhuma falha elétrica detectada no circuito.

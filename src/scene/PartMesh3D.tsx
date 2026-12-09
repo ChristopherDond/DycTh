@@ -5,7 +5,16 @@ import { COMPONENT_CATALOG, PlacedComponent } from '../catalog/components';
 import type { SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { GltfPart } from './parts/GltfPart';
-import { ArduinoUnoMesh, Esp32DevkitMesh, RpiPicoMesh } from './parts/McuMeshes';
+import {
+  ArduinoMegaMesh,
+  ArduinoNanoMesh,
+  ArduinoUnoMesh,
+  Esp32DevkitMesh,
+  Esp32S3Mesh,
+  RpiPicoMesh,
+  RpiPicoWMesh,
+  RpiSbcMesh,
+} from './parts/McuMeshes';
 import {
   L298NModuleMesh,
   LdrMesh,
@@ -14,6 +23,7 @@ import {
   OledSsd1306Mesh,
   Relay5vMesh,
 } from './parts/ModulesE3Meshes';
+import { BatteryLipoMesh, MicroSdMesh, Nrf24Mesh, Regulator7805Mesh } from './parts/ModulesE6Meshes';
 import { LedMesh, PotentiometerMesh, PushButtonMesh, ResistorMesh, SmokePuff } from './parts/PassiveMeshes';
 import {
   Battery5vMesh,
@@ -70,10 +80,20 @@ export function PartMesh3D({
     switch (component.type) {
       case 'arduino_uno':
         return <ArduinoUnoMesh mcuDrive={mcuDrive} />;
+      case 'arduino_nano':
+        return <ArduinoNanoMesh mcuDrive={mcuDrive} />;
+      case 'arduino_mega':
+        return <ArduinoMegaMesh mcuDrive={mcuDrive} />;
       case 'rpi_pico':
         return <RpiPicoMesh mcuDrive={mcuDrive} />;
+      case 'rpi_pico_w':
+        return <RpiPicoWMesh mcuDrive={mcuDrive} />;
       case 'esp32_devkit':
         return <Esp32DevkitMesh mcuDrive={mcuDrive} />;
+      case 'esp32_s3':
+        return <Esp32S3Mesh mcuDrive={mcuDrive} />;
+      case 'rpi_sbc':
+        return <RpiSbcMesh mcuDrive={mcuDrive} />;
       case 'breadboard':
         return (
           <BreadboardMesh
@@ -108,6 +128,14 @@ export function PartMesh3D({
         return <RobotChassisWorkbenchMesh />;
       case 'battery_5v':
         return <Battery5vMesh />;
+      case 'battery_lipo':
+        return <BatteryLipoMesh voltage={component.props?.batteryVoltage} />;
+      case 'regulator_7805':
+        return <Regulator7805Mesh />;
+      case 'microsd_module':
+        return <MicroSdMesh />;
+      case 'nrf24_radio':
+        return <Nrf24Mesh />;
       case 'oled_ssd1306':
         return <OledSsd1306Mesh buffer={telemetry.oledBuffers[component.id]} />;
       case 'mpu6050':
@@ -162,7 +190,7 @@ export function PartMesh3D({
         def.pins.map((pin) => {
           const isHov = hoveredPin === pin.id;
           const color =
-            pin.role === 'power_5v' || pin.role === 'power_3v3'
+            pin.role === 'power_5v' || pin.role === 'power_3v3' || pin.role === 'power_vbat'
               ? '#ef4444'
               : pin.role === 'gnd'
                 ? '#334155'

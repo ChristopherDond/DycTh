@@ -1,7 +1,12 @@
 export type ComponentType =
   | 'arduino_uno'
+  | 'arduino_nano'
+  | 'arduino_mega'
   | 'rpi_pico'
+  | 'rpi_pico_w'
   | 'esp32_devkit'
+  | 'esp32_s3'
+  | 'rpi_sbc'
   | 'breadboard'
   | 'led'
   | 'resistor'
@@ -13,14 +18,18 @@ export type ComponentType =
   | 'ir_sensor'
   | 'robot_chassis'
   | 'battery_5v'
+  | 'battery_lipo'
+  | 'regulator_7805'
   | 'oled_ssd1306'
   | 'mpu6050'
   | 'ldr'
   | 'neopixel'
   | 'relay_5v'
-  | 'l298n_module';
+  | 'l298n_module'
+  | 'microsd_module'
+  | 'nrf24_radio';
 
-export type PinRole = 'power_5v' | 'power_3v3' | 'gnd' | 'gpio' | 'pwm' | 'adc' | 'passive';
+export type PinRole = 'power_5v' | 'power_3v3' | 'power_vbat' | 'gnd' | 'gpio' | 'pwm' | 'adc' | 'passive';
 
 export interface PinDefinition {
   id: string;
@@ -63,10 +72,11 @@ export interface PlacedComponent {
     tiltX?: number; // -90..90 deg (MPU6050 bench tilt)
     tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
+    batteryVoltage?: 7.4 | 11.1; // LiPo battery pack voltage (2S / 3S)
     firmwarePresetId?: string;
     code?: string;
-    hexOrBin?: string; // hex string, base64 uf2/bin/wasm
-    binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm';
+    hexOrBin?: string; // hex string, base64 uf2/bin/wasm, or python source
+    binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py';
   };
 }
 
@@ -194,6 +204,181 @@ const ESP32_PINS: PinDefinition[] = [
   { id: 'GND_R', label: 'GND', localPos: [0.028, 0.010, 0.013], role: 'gnd' },
 ];
 
+const NANO_TOP_PINS: Array<{ id: string; label: string; role: PinRole; maxVoltage?: number }> = [
+  { id: 'D12', label: 'D12 (MISO)', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'D11', label: 'D11 (MOSI)', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D10', label: 'D10 (SS)', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D9', label: 'D9', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D8', label: 'D8', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'D7', label: 'D7', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'D6', label: 'D6', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D5', label: 'D5', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D4', label: 'D4', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'D3', label: 'D3', role: 'pwm', maxVoltage: 5.5 },
+  { id: 'D2', label: 'D2', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'GND_TOP', label: 'GND', role: 'gnd' },
+  { id: 'D0', label: 'D0 (RX)', role: 'gpio', maxVoltage: 5.5 },
+  { id: 'D1', label: 'D1 (TX)', role: 'gpio', maxVoltage: 5.5 },
+];
+
+const NANO_BOT_PINS: Array<{ id: string; label: string; role: PinRole; maxVoltage?: number }> = [
+  { id: 'D13', label: 'D13 (SCK)', role: 'gpio', maxVoltage: 5.5 },
+  { id: '3V3', label: '3V3', role: 'power_3v3' },
+  { id: 'A0', label: 'A0', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A1', label: 'A1', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A2', label: 'A2', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A3', label: 'A3', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A4', label: 'A4 (SDA)', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A5', label: 'A5 (SCL)', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A6', label: 'A6 (ADC)', role: 'adc', maxVoltage: 5.5 },
+  { id: 'A7', label: 'A7 (ADC)', role: 'adc', maxVoltage: 5.5 },
+  { id: '5V', label: '5V', role: 'power_5v' },
+  { id: 'GND', label: 'GND', role: 'gnd' },
+];
+
+// 5mm pitch matching breadboard columns; z = -0.0086 (row c) and +0.0094 (row h) straddling DIP channel
+const NANO_PINS: PinDefinition[] = [
+  ...NANO_TOP_PINS.map((p, idx) => ({
+    ...p,
+    localPos: [-0.0325 + idx * 0.005, 0.008, -0.0086] as [number, number, number],
+  })),
+  ...NANO_BOT_PINS.map((p, idx) => ({
+    ...p,
+    localPos: [-0.0325 + idx * 0.005, 0.008, 0.0094] as [number, number, number],
+  })),
+];
+
+const MEGA_PINS: PinDefinition[] = [
+  // Top digital header: D13..D0 + TX1/RX1..TX3/RX3 + SDA/SCL (D20/D21)
+  ...[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 14, 15, 16, 17, 18, 19, 20, 21].map((d, idx) => ({
+    id: `D${d}`,
+    label:
+      d === 0
+        ? 'D0 (RX0)'
+        : d === 1
+          ? 'D1 (TX0)'
+          : d === 14
+            ? 'D14 (TX3)'
+            : d === 15
+              ? 'D15 (RX3)'
+              : d === 16
+                ? 'D16 (TX2)'
+                : d === 17
+                  ? 'D17 (RX2)'
+                  : d === 18
+                    ? 'D18 (TX1)'
+                    : d === 19
+                      ? 'D19 (RX1)'
+                      : d === 20
+                        ? 'D20 (SDA)'
+                        : d === 21
+                          ? 'D21 (SCL)'
+                          : `D${d}`,
+    localPos: [-0.044 + idx * 0.0041, 0.012, -0.024] as [number, number, number],
+    role: ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(d) ? 'pwm' : 'gpio') as PinRole,
+    maxVoltage: 5.5,
+  })),
+  { id: 'GND_TOP', label: 'GND', localPos: [-0.048, 0.012, -0.024], role: 'gnd' },
+  // Bottom power + A0..A15
+  { id: '3V3', label: '3V3', localPos: [-0.044, 0.012, 0.024], role: 'power_3v3' },
+  { id: '5V', label: '5V', localPos: [-0.039, 0.012, 0.024], role: 'power_5v' },
+  { id: 'GND', label: 'GND', localPos: [-0.034, 0.012, 0.024], role: 'gnd' },
+  ...Array.from({ length: 16 }, (_, a) => ({
+    id: `A${a}`,
+    label: `A${a}`,
+    localPos: [-0.024 + a * 0.0042, 0.012, 0.024] as [number, number, number],
+    role: 'adc' as PinRole,
+    maxVoltage: 5.5,
+  })),
+  // Right dual-row extended digital header: D22..D53 (16 pairs along X=0.044 / 0.049)
+  ...Array.from({ length: 32 }, (_, idx) => {
+    const d = 22 + idx;
+    const row = Math.floor(idx / 2);
+    const col = idx % 2;
+    const spiTag = d === 50 ? ' (MISO)' : d === 51 ? ' (MOSI)' : d === 52 ? ' (SCK)' : d === 53 ? ' (SS)' : '';
+    return {
+      id: `D${d}`,
+      label: `D${d}${spiTag}`,
+      localPos: [0.044 + col * 0.0045, 0.012, -0.019 + row * 0.0025] as [number, number, number],
+      role: ([44, 45, 46].includes(d) ? 'pwm' : 'gpio') as PinRole,
+      maxVoltage: 5.5,
+    };
+  }),
+];
+
+const ESP32_S3_LEFT_GPIOS = [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+const ESP32_S3_RIGHT_GPIOS = [15, 16, 17, 18, 21, 35, 36, 37, 38, 39, 43, 44, 48];
+
+const ESP32_S3_PINS: PinDefinition[] = [
+  ...ESP32_S3_LEFT_GPIOS.map((g, i) => ({
+    id: `G${g}`,
+    label:
+      g === 8 ? 'G8 (SDA)' : g === 9 ? 'G9 (SCL)' : g === 10 ? 'G10 (CS)' : g === 11 ? 'G11 (MOSI)' : g === 12 ? 'G12 (SCK)' : g === 13 ? 'G13 (MISO)' : `G${g}`,
+    localPos: [-0.032 + i * 0.0045, 0.010, -0.013] as [number, number, number],
+    role: (g <= 10 ? 'adc' : 'gpio') as PinRole,
+    maxVoltage: 3.6,
+  })),
+  { id: '3V3', label: '3V3', localPos: [0.028, 0.010, -0.013], role: 'power_3v3' },
+  { id: 'GND', label: 'GND', localPos: [0.033, 0.010, -0.013], role: 'gnd' },
+  ...ESP32_S3_RIGHT_GPIOS.map((g, i) => ({
+    id: `G${g}`,
+    label: g === 43 ? 'G43 (TX)' : g === 44 ? 'G44 (RX)' : g === 48 ? 'G48 (RGB)' : `G${g}`,
+    localPos: [-0.032 + i * 0.0045, 0.010, 0.013] as [number, number, number],
+    role: 'gpio' as PinRole,
+    maxVoltage: 3.6,
+  })),
+  { id: '5V', label: '5V', localPos: [0.028, 0.010, 0.013], role: 'power_5v' },
+  { id: 'GND_R', label: 'GND', localPos: [0.033, 0.010, 0.013], role: 'gnd' },
+];
+
+// Standard Raspberry Pi 40-pin header subset (all GPIO2..GPIO27 + power rails) arranged in 2×20 rows
+const RPI_HEADER_TOP: Array<{ id: string; label: string; role: PinRole; maxVoltage?: number }> = [
+  { id: '5V', label: '5V (Pin 2)', role: 'power_5v' },
+  { id: 'GND', label: 'GND (Pin 6)', role: 'gnd' },
+  { id: 'GPIO14', label: 'GPIO14 (TXD)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO15', label: 'GPIO15 (RXD)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO18', label: 'GPIO18 (PWM)', role: 'pwm', maxVoltage: 3.6 },
+  { id: 'GPIO23', label: 'GPIO23', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO24', label: 'GPIO24', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO25', label: 'GPIO25', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO8', label: 'GPIO8 (CE0)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO7', label: 'GPIO7 (CE1)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO12', label: 'GPIO12 (PWM)', role: 'pwm', maxVoltage: 3.6 },
+  { id: 'GPIO16', label: 'GPIO16', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO20', label: 'GPIO20', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO21', label: 'GPIO21', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GND_R', label: 'GND (Pin 39)', role: 'gnd' },
+];
+
+const RPI_HEADER_BOT: Array<{ id: string; label: string; role: PinRole; maxVoltage?: number }> = [
+  { id: '3V3', label: '3V3 (Pin 1)', role: 'power_3v3' },
+  { id: 'GPIO2', label: 'GPIO2 (SDA1)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO3', label: 'GPIO3 (SCL1)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO4', label: 'GPIO4', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO17', label: 'GPIO17', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO27', label: 'GPIO27', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO22', label: 'GPIO22', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO10', label: 'GPIO10 (MOSI)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO9', label: 'GPIO9 (MISO)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO11', label: 'GPIO11 (SCLK)', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO5', label: 'GPIO5', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO6', label: 'GPIO6', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO13', label: 'GPIO13 (PWM)', role: 'pwm', maxVoltage: 3.6 },
+  { id: 'GPIO19', label: 'GPIO19', role: 'gpio', maxVoltage: 3.6 },
+  { id: 'GPIO26', label: 'GPIO26', role: 'gpio', maxVoltage: 3.6 },
+];
+
+const RPI_SBC_PINS: PinDefinition[] = [
+  ...RPI_HEADER_TOP.map((p, i) => ({
+    ...p,
+    localPos: [-0.036 + i * 0.0044, 0.013, -0.025] as [number, number, number],
+  })),
+  ...RPI_HEADER_BOT.map((p, i) => ({
+    ...p,
+    localPos: [-0.036 + i * 0.0044, 0.013, -0.0205] as [number, number, number],
+  })),
+];
+
 export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
   arduino_uno: {
     type: 'arduino_uno',
@@ -206,11 +391,48 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     logicVoltage: 5.0,
     maxPinCurrentMa: 40,
   },
+  arduino_nano: {
+    type: 'arduino_nano',
+    name: 'Arduino Nano (ATmega328P)',
+    category: 'mcu',
+    description: 'Placa compacta encaixável na protoboard (D0–D13, A0–A7, SPI/I2C/UART via avr8js).',
+    size: [0.075, 0.011, 0.022],
+    pins: NANO_PINS,
+    isMcu: true,
+    logicVoltage: 5.0,
+    maxPinCurrentMa: 40,
+    breadboardFootprint: [
+      { pinId: 'D12', colOffset: 0, rowOffset: 0 },
+      { pinId: 'D1', colOffset: 13, rowOffset: 0 },
+    ],
+  },
+  arduino_mega: {
+    type: 'arduino_mega',
+    name: 'Arduino Mega 2560',
+    category: 'mcu',
+    description: 'ATmega2560 com D0–D53, A0–A15, 4 UARTs (TX0..TX3), SPI e I2C via avr8js.',
+    size: [0.108, 0.014, 0.056],
+    pins: MEGA_PINS,
+    isMcu: true,
+    logicVoltage: 5.0,
+    maxPinCurrentMa: 40,
+  },
   rpi_pico: {
     type: 'rpi_pico',
     name: 'Raspberry Pi Pico (RP2040)',
     category: 'mcu',
     description: 'ARM Cortex-M0+ dual-core (lógica 3.3V). Executa binários/UF2 ARM reais via rp2040js.',
+    size: [0.078, 0.010, 0.028],
+    pins: PICO_PINS,
+    isMcu: true,
+    logicVoltage: 3.3,
+    maxPinCurrentMa: 12,
+  },
+  rpi_pico_w: {
+    type: 'rpi_pico_w',
+    name: 'Raspberry Pi Pico W (Wi-Fi)',
+    category: 'mcu',
+    description: 'RP2040 + rádio CYW43 virtual ligado ao VirtualMqttBroker (3.3V, SPI/I2C/UART).',
     size: [0.078, 0.010, 0.028],
     pins: PICO_PINS,
     isMcu: true,
@@ -227,6 +449,28 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     isMcu: true,
     logicVoltage: 3.3,
     maxPinCurrentMa: 12,
+  },
+  esp32_s3: {
+    type: 'esp32_s3',
+    name: 'ESP32-S3 DevKitC',
+    category: 'mcu',
+    description: 'ESP32-S3 3.3V com pinagem S3 (I2C G8/G9, SPI G10–G13, RGB G48) + IoT MQTT/HTTP.',
+    size: [0.082, 0.012, 0.032],
+    pins: ESP32_S3_PINS,
+    isMcu: true,
+    logicVoltage: 3.3,
+    maxPinCurrentMa: 12,
+  },
+  rpi_sbc: {
+    type: 'rpi_sbc',
+    name: 'Raspberry Pi SBC (Python)',
+    category: 'mcu',
+    description: 'Header 40 pinos programável em Python (gpiozero, RPi.GPIO, smbus2, spidev, serial, paho.mqtt).',
+    size: [0.095, 0.018, 0.062],
+    pins: RPI_SBC_PINS,
+    isMcu: true,
+    logicVoltage: 3.3,
+    maxPinCurrentMa: 16,
   },
   breadboard: {
     type: 'breadboard',
@@ -362,11 +606,65 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     type: 'battery_5v',
     name: 'Fonte / Bateria 5V',
     category: 'power',
-    description: 'Alimentação regulada 5V DC com proteção contra curto-circuito.',
+    description: 'Alimentação regulada 5V DC (até 1000 mA) com proteção contra curto-circuito.',
     size: [0.048, 0.018, 0.028],
     pins: [
       { id: 'VCC', label: '+5V', localPos: [-0.010, 0.010, 0.014], role: 'power_5v' },
       { id: 'GND', label: 'GND', localPos: [0.010, 0.010, 0.014], role: 'gnd' },
+    ],
+  },
+  battery_lipo: {
+    type: 'battery_lipo',
+    name: 'Bateria LiPo 2S/3S',
+    category: 'power',
+    description: 'Pack LiPo 7.4V (2S) ou 11.1V (3S), até 2000 mA. Use regulador 7805 para alimentar MCUs 5V!',
+    size: [0.062, 0.016, 0.034],
+    pins: [
+      { id: 'VCC', label: '+VBAT', localPos: [-0.012, 0.010, 0.016], role: 'power_vbat' },
+      { id: 'GND', label: 'GND', localPos: [0.012, 0.010, 0.016], role: 'gnd' },
+    ],
+  },
+  regulator_7805: {
+    type: 'regulator_7805',
+    name: 'Regulador 7805 (5V)',
+    category: 'power',
+    description: 'Regulador linear TO-220: converte 6.5V–24V (IN) em 5.0V regulados (OUT, máx 1000 mA).',
+    size: [0.022, 0.022, 0.012],
+    pins: [
+      { id: 'IN', label: 'IN (7-24V)', localPos: [-0.006, 0.005, 0.006], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [0, 0.005, 0.006], role: 'passive' },
+      { id: 'OUT', label: 'OUT (+5V)', localPos: [0.006, 0.005, 0.006], role: 'passive' },
+    ],
+  },
+  microsd_module: {
+    type: 'microsd_module',
+    name: 'Módulo MicroSD (SPI)',
+    category: 'prototyping',
+    description: 'Leitor MicroSD em barramento SPI com sistema de arquivos e blocos em memória.',
+    size: [0.030, 0.008, 0.024],
+    pins: [
+      { id: 'GND', label: 'GND', localPos: [-0.010, 0.005, 0.011], role: 'passive' },
+      { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, 0.011], role: 'passive' },
+      { id: 'MISO', label: 'MISO', localPos: [-0.002, 0.005, 0.011], role: 'passive' },
+      { id: 'MOSI', label: 'MOSI', localPos: [0.002, 0.005, 0.011], role: 'passive' },
+      { id: 'SCK', label: 'SCK', localPos: [0.006, 0.005, 0.011], role: 'passive' },
+      { id: 'CS', label: 'CS', localPos: [0.010, 0.005, 0.011], role: 'passive' },
+    ],
+  },
+  nrf24_radio: {
+    type: 'nrf24_radio',
+    name: 'Rádio nRF24L01 (SPI)',
+    category: 'sensor',
+    description: 'Transceptor RF 2.4 GHz via SPI: troca pacotes entre placas no mesmo canal RF.',
+    size: [0.034, 0.010, 0.020],
+    pins: [
+      { id: 'GND', label: 'GND', localPos: [-0.012, 0.005, 0.009], role: 'passive' },
+      { id: 'VCC', label: 'VCC (3.3V)', localPos: [-0.008, 0.005, 0.009], role: 'passive' },
+      { id: 'CE', label: 'CE', localPos: [-0.004, 0.005, 0.009], role: 'passive' },
+      { id: 'CSN', label: 'CSN', localPos: [0, 0.005, 0.009], role: 'passive' },
+      { id: 'SCK', label: 'SCK', localPos: [0.004, 0.005, 0.009], role: 'passive' },
+      { id: 'MOSI', label: 'MOSI', localPos: [0.008, 0.005, 0.009], role: 'passive' },
+      { id: 'MISO', label: 'MISO', localPos: [0.012, 0.005, 0.009], role: 'passive' },
     ],
   },
   oled_ssd1306: {

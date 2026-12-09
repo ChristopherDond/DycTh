@@ -43,6 +43,26 @@ describe('compileSketchWithCache (multi-board + SHA-256 cache)', () => {
       );
       expect(rEsp.format).toBe('wasm');
       expect(rEsp.cached).toBe(false);
+
+      // E6 boards use independent SHA-256 cache entries per board target
+      const nanoRunner = vi.fn(async () => ({ binary: ':00000001FF', format: 'hex' as const, stdout: 'nano ok' }));
+      const megaRunner = vi.fn(async () => ({ binary: ':00000001FF', format: 'hex' as const, stdout: 'mega ok' }));
+      const picoWRunner = vi.fn(async () => ({ binary: 'VUYy', format: 'uf2' as const, stdout: 'picow ok' }));
+      const s3Runner = vi.fn(async () => ({ binary: 'AGFzbQE=', format: 'wasm' as const, stdout: 's3 ok' }));
+      const e6Compilers = {
+        arduino_nano: nanoRunner,
+        arduino_mega: megaRunner,
+        rpi_pico_w: picoWRunner,
+        esp32_s3: s3Runner,
+      };
+      const rNano = await compileSketchWithCache({ code: 'void setup(){} void loop(){}', board: 'arduino_nano' }, { cacheDir, compilers: e6Compilers });
+      const rMega = await compileSketchWithCache({ code: 'void setup(){} void loop(){}', board: 'arduino_mega' }, { cacheDir, compilers: e6Compilers });
+      const rPicoW = await compileSketchWithCache({ code: 'void setup(){} void loop(){}', board: 'rpi_pico_w' }, { cacheDir, compilers: e6Compilers });
+      const rS3 = await compileSketchWithCache({ code: 'void setup(){} void loop(){}', board: 'esp32_s3' }, { cacheDir, compilers: e6Compilers });
+      expect(rNano.hash).not.toBe(r1.hash);
+      expect(rMega.hash).not.toBe(rNano.hash);
+      expect(rPicoW.format).toBe('uf2');
+      expect(rS3.format).toBe('wasm');
     } finally {
       await rm(cacheDir, { recursive: true, force: true });
     }

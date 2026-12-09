@@ -3,28 +3,50 @@ import {
   AVRADC,
   avrInstruction,
   AVRIOPort,
+  AVRSPI,
   AVRTimer,
   AVRTWI,
   AVRUSART,
   CPU,
   PinState,
+  portAConfig,
   portBConfig,
   portCConfig,
   portDConfig,
+  portEConfig,
+  portFConfig,
+  portGConfig,
+  portHConfig,
+  portJConfig,
+  portKConfig,
+  portLConfig,
+  spiConfig,
   timer0Config,
   timer1Config,
   timer2Config,
   twiConfig,
   usart0Config,
 } from 'avr8js';
+
+type USARTConfig = typeof usart0Config;
 import type { I2cControllerBridge } from '../i2c/i2cBus';
 import { parseIntelHex } from '../hexLoader';
+import type { SpiControllerBridge } from '../spi/spiBus';
 import { distanceToEchoCycles } from '../ultrasonic';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker, Ws2812Decoder } from './types';
 
 const CPU_FREQ_HZ = 16_000_000;
 
-const UNO_PIN_MAP: Record<string, { port: 'B' | 'C' | 'D'; bit: number; adcChannel?: number }> = {
+export type AvrBoardType = 'arduino_uno' | 'arduino_nano' | 'arduino_mega';
+type PortName = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'J' | 'K' | 'L';
+
+interface AvrPinMapping {
+  port?: PortName;
+  bit?: number;
+  adcChannel?: number;
+}
+
+const UNO_PIN_MAP: Record<string, AvrPinMapping> = {
   D0: { port: 'D', bit: 0 },
   D1: { port: 'D', bit: 1 },
   D2: { port: 'D', bit: 2 },
@@ -47,23 +69,173 @@ const UNO_PIN_MAP: Record<string, { port: 'B' | 'C' | 'D'; bit: number; adcChann
   A5: { port: 'C', bit: 5, adcChannel: 5 },
 };
 
+const NANO_PIN_MAP: Record<string, AvrPinMapping> = {
+  ...UNO_PIN_MAP,
+  A6: { adcChannel: 6 },
+  A7: { adcChannel: 7 },
+};
+
+const MEGA_PIN_MAP: Record<string, AvrPinMapping> = {
+  D0: { port: 'E', bit: 0 },
+  D1: { port: 'E', bit: 1 },
+  D2: { port: 'E', bit: 4 },
+  D3: { port: 'E', bit: 5 },
+  D4: { port: 'G', bit: 5 },
+  D5: { port: 'E', bit: 3 },
+  D6: { port: 'H', bit: 3 },
+  D7: { port: 'H', bit: 4 },
+  D8: { port: 'H', bit: 5 },
+  D9: { port: 'H', bit: 6 },
+  D10: { port: 'B', bit: 4 },
+  D11: { port: 'B', bit: 5 },
+  D12: { port: 'B', bit: 6 },
+  D13: { port: 'B', bit: 7 },
+  D14: { port: 'J', bit: 1 },
+  D15: { port: 'J', bit: 0 },
+  D16: { port: 'H', bit: 1 },
+  D17: { port: 'H', bit: 0 },
+  D18: { port: 'D', bit: 3 },
+  D19: { port: 'D', bit: 2 },
+  D20: { port: 'D', bit: 1 },
+  D21: { port: 'D', bit: 0 },
+  D22: { port: 'A', bit: 0 },
+  D23: { port: 'A', bit: 1 },
+  D24: { port: 'A', bit: 2 },
+  D25: { port: 'A', bit: 3 },
+  D26: { port: 'A', bit: 4 },
+  D27: { port: 'A', bit: 5 },
+  D28: { port: 'A', bit: 6 },
+  D29: { port: 'A', bit: 7 },
+  D30: { port: 'C', bit: 7 },
+  D31: { port: 'C', bit: 6 },
+  D32: { port: 'C', bit: 5 },
+  D33: { port: 'C', bit: 4 },
+  D34: { port: 'C', bit: 3 },
+  D35: { port: 'C', bit: 2 },
+  D36: { port: 'C', bit: 1 },
+  D37: { port: 'C', bit: 0 },
+  D38: { port: 'D', bit: 7 },
+  D39: { port: 'G', bit: 2 },
+  D40: { port: 'G', bit: 1 },
+  D41: { port: 'G', bit: 0 },
+  D42: { port: 'L', bit: 7 },
+  D43: { port: 'L', bit: 6 },
+  D44: { port: 'L', bit: 5 },
+  D45: { port: 'L', bit: 4 },
+  D46: { port: 'L', bit: 3 },
+  D47: { port: 'L', bit: 2 },
+  D48: { port: 'L', bit: 1 },
+  D49: { port: 'L', bit: 0 },
+  D50: { port: 'B', bit: 3 },
+  D51: { port: 'B', bit: 2 },
+  D52: { port: 'B', bit: 1 },
+  D53: { port: 'B', bit: 0 },
+  A0: { port: 'F', bit: 0, adcChannel: 0 },
+  A1: { port: 'F', bit: 1, adcChannel: 1 },
+  A2: { port: 'F', bit: 2, adcChannel: 2 },
+  A3: { port: 'F', bit: 3, adcChannel: 3 },
+  A4: { port: 'F', bit: 4, adcChannel: 4 },
+  A5: { port: 'F', bit: 5, adcChannel: 5 },
+  A6: { port: 'F', bit: 6, adcChannel: 6 },
+  A7: { port: 'F', bit: 7, adcChannel: 7 },
+  A8: { port: 'K', bit: 0, adcChannel: 8 },
+  A9: { port: 'K', bit: 1, adcChannel: 9 },
+  A10: { port: 'K', bit: 2, adcChannel: 10 },
+  A11: { port: 'K', bit: 3, adcChannel: 11 },
+  A12: { port: 'K', bit: 4, adcChannel: 12 },
+  A13: { port: 'K', bit: 5, adcChannel: 13 },
+  A14: { port: 'K', bit: 6, adcChannel: 14 },
+  A15: { port: 'K', bit: 7, adcChannel: 15 },
+};
+
+const MEGA_USART_CONFIGS: Array<{ config: USARTConfig; txPin: string; rxPin: string; label?: string }> = [
+  {
+    config: { ...usart0Config, rxCompleteInterrupt: 0x32, dataRegisterEmptyInterrupt: 0x34, txCompleteInterrupt: 0x36 },
+    txPin: 'D1',
+    rxPin: 'D0',
+  },
+  {
+    config: {
+      rxCompleteInterrupt: 0x48,
+      dataRegisterEmptyInterrupt: 0x4a,
+      txCompleteInterrupt: 0x4c,
+      UCSRA: 0xc8,
+      UCSRB: 0xc9,
+      UCSRC: 0xca,
+      UBRRL: 0xcc,
+      UBRRH: 0xcd,
+      UDR: 0xce,
+    },
+    txPin: 'D18',
+    rxPin: 'D19',
+    label: 'UART1',
+  },
+  {
+    config: {
+      rxCompleteInterrupt: 0x66,
+      dataRegisterEmptyInterrupt: 0x68,
+      txCompleteInterrupt: 0x6a,
+      UCSRA: 0xd0,
+      UCSRB: 0xd1,
+      UCSRC: 0xd2,
+      UBRRL: 0xd4,
+      UBRRH: 0xd5,
+      UDR: 0xd6,
+    },
+    txPin: 'D16',
+    rxPin: 'D17',
+    label: 'UART2',
+  },
+  {
+    config: {
+      rxCompleteInterrupt: 0x6c,
+      dataRegisterEmptyInterrupt: 0x6e,
+      txCompleteInterrupt: 0x70,
+      UCSRA: 0x130,
+      UCSRB: 0x131,
+      UCSRC: 0x132,
+      UBRRL: 0x134,
+      UBRRH: 0x135,
+      UDR: 0x136,
+    },
+    txPin: 'D14',
+    rxPin: 'D15',
+    label: 'UART3',
+  },
+];
+
 export class AvrUnoRunner implements McuRunner {
-  readonly boardType = 'arduino_uno' as const;
+  readonly boardType: AvrBoardType;
   readonly logicVoltage = 5.0;
 
   private hex: string;
+  private pinMap: Record<string, AvrPinMapping>;
+  private pinKeys: string[];
   private cpu!: CPU;
-  private ports!: { B: AVRIOPort; C: AVRIOPort; D: AVRIOPort };
+  private ports!: Partial<Record<PortName, AVRIOPort>>;
   private adc!: AVRADC;
   private twi!: AVRTWI;
+  private spi!: AVRSPI;
+  private usartsByRxPin = new Map<string, AVRUSART>();
+  private uartRxQueues = new Map<string, number[]>();
   private i2cBridge: I2cControllerBridge | null = null;
+  private spiBridge: SpiControllerBridge | null = null;
+  private uartTxCallback: ((txPin: string, byte: number) => void) | null = null;
   private ws2812 = new Ws2812Decoder();
   private serialBuffer: string[] = [];
   private tracker = new PinPulseTracker();
   private echoWindows = new Map<string, { start: number; end: number; lastTrig: boolean }>();
 
-  constructor(hex: string) {
+  constructor(hex: string, boardType: AvrBoardType = 'arduino_uno') {
     this.hex = hex;
+    this.boardType = boardType;
+    this.pinMap =
+      boardType === 'arduino_mega'
+        ? MEGA_PIN_MAP
+        : boardType === 'arduino_nano'
+          ? NANO_PIN_MAP
+          : UNO_PIN_MAP;
+    this.pinKeys = Object.keys(this.pinMap);
     this.reset();
   }
 
@@ -71,14 +243,48 @@ export class AvrUnoRunner implements McuRunner {
     this.i2cBridge = bridge;
   }
 
+  attachSpiBridge(bridge: SpiControllerBridge): void {
+    this.spiBridge = bridge;
+  }
+
+  attachUartTxCallback(cb: (txPin: string, byte: number) => void): void {
+    this.uartTxCallback = cb;
+  }
+
+  receiveUartByte(rxPin: string, byte: number): void {
+    const q = this.uartRxQueues.get(rxPin) ?? [];
+    q.push(byte & 0xff);
+    if (q.length > 256) q.shift();
+    this.uartRxQueues.set(rxPin, q);
+  }
+
   reset(): void {
-    const progMem = parseIntelHex(this.hex);
-    this.cpu = new CPU(progMem);
-    this.ports = {
-      B: new AVRIOPort(this.cpu, portBConfig),
-      C: new AVRIOPort(this.cpu, portCConfig),
-      D: new AVRIOPort(this.cpu, portDConfig),
-    };
+    const isMega = this.boardType === 'arduino_mega';
+    const progMem = parseIntelHex(this.hex, isMega ? 262_144 : 32_768);
+    this.cpu = new CPU(progMem, isMega ? 0x2200 : 0x800);
+
+    if (isMega) {
+      this.ports = {
+        A: new AVRIOPort(this.cpu, portAConfig),
+        B: new AVRIOPort(this.cpu, portBConfig),
+        C: new AVRIOPort(this.cpu, portCConfig),
+        D: new AVRIOPort(this.cpu, portDConfig),
+        E: new AVRIOPort(this.cpu, portEConfig),
+        F: new AVRIOPort(this.cpu, portFConfig),
+        G: new AVRIOPort(this.cpu, portGConfig),
+        H: new AVRIOPort(this.cpu, portHConfig),
+        J: new AVRIOPort(this.cpu, portJConfig),
+        K: new AVRIOPort(this.cpu, portKConfig),
+        L: new AVRIOPort(this.cpu, portLConfig),
+      };
+    } else {
+      this.ports = {
+        B: new AVRIOPort(this.cpu, portBConfig),
+        C: new AVRIOPort(this.cpu, portCConfig),
+        D: new AVRIOPort(this.cpu, portDConfig),
+      };
+    }
+
     this.adc = new AVRADC(this.cpu, adcConfig);
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
@@ -105,24 +311,53 @@ export class AvrUnoRunner implements McuRunner {
       },
     };
 
-    for (const [portName, port] of Object.entries(this.ports) as Array<['B' | 'C' | 'D', AVRIOPort]>) {
+    this.spi = new AVRSPI(this.cpu, spiConfig, CPU_FREQ_HZ);
+    this.spi.onByte = (value) => {
+      const rx = this.spiBridge ? this.spiBridge.transferByte(value) : 0xff;
+      this.spi.completeTransfer(rx);
+    };
+
+    const pinsByPort = new Map<PortName, Array<{ pid: string; bit: number }>>();
+    for (const [pid, map] of Object.entries(this.pinMap)) {
+      if (map.port !== undefined && map.bit !== undefined) {
+        const list = pinsByPort.get(map.port) ?? [];
+        list.push({ pid, bit: map.bit });
+        pinsByPort.set(map.port, list);
+      }
+    }
+
+    for (const [portName, port] of Object.entries(this.ports) as Array<[PortName, AVRIOPort]>) {
+      const portPins = pinsByPort.get(portName) ?? [];
       port.addListener(() => {
         const nowUs = (this.cpu.cycles * 1_000_000) / CPU_FREQ_HZ;
-        for (const [pid, map] of Object.entries(UNO_PIN_MAP)) {
-          if (map.port === portName) {
-            const st = port.pinState(map.bit);
-            if (st === PinState.High || st === PinState.Low) {
-              this.ws2812.sample(pid, st === PinState.High, nowUs);
-            }
+        for (const { pid, bit } of portPins) {
+          const st = port.pinState(bit);
+          if (st === PinState.High || st === PinState.Low) {
+            const isHigh = st === PinState.High;
+            this.ws2812.sample(pid, isHigh, nowUs);
+            this.spiBridge?.setPinLevel(pid, isHigh);
           }
         }
       });
     }
 
-    const usart = new AVRUSART(this.cpu, usart0Config, CPU_FREQ_HZ);
-    usart.onLineTransmit = (line: string) => {
-      this.serialBuffer.push(line);
-    };
+    this.usartsByRxPin.clear();
+    this.uartRxQueues.clear();
+
+    const uartSpecs = isMega
+      ? MEGA_USART_CONFIGS
+      : [{ config: usart0Config, txPin: 'D1', rxPin: 'D0', label: undefined }];
+
+    for (const spec of uartSpecs) {
+      const usart = new AVRUSART(this.cpu, spec.config, CPU_FREQ_HZ);
+      this.usartsByRxPin.set(spec.rxPin, usart);
+      usart.onByteTransmit = (b: number) => {
+        this.uartTxCallback?.(spec.txPin, b);
+      };
+      usart.onLineTransmit = (line: string) => {
+        this.serialBuffer.push(spec.label ? `[${spec.label}] ${line}` : line);
+      };
+    }
 
     this.ws2812 = new Ws2812Decoder();
     this.serialBuffer = [];
@@ -130,22 +365,39 @@ export class AvrUnoRunner implements McuRunner {
   }
 
   private setPinInput(pinId: string, high: boolean, voltage?: number) {
-    const map = UNO_PIN_MAP[pinId];
+    const map = this.pinMap[pinId];
     if (!map) return;
-    this.ports[map.port].setPin(map.bit, high);
+    if (map.port !== undefined && map.bit !== undefined) {
+      this.ports[map.port]?.setPin(map.bit, high);
+    }
     if (map.adcChannel !== undefined && voltage !== undefined) {
       this.adc.channelValues[map.adcChannel] = Math.max(0, Math.min(5, voltage));
     }
   }
 
   private readPinState(pinId: string): { outputActive: boolean; high: boolean } {
-    const map = UNO_PIN_MAP[pinId];
-    if (!map) return { outputActive: false, high: false };
-    const st = this.ports[map.port].pinState(map.bit);
+    const map = this.pinMap[pinId];
+    if (!map || map.port === undefined || map.bit === undefined) {
+      return { outputActive: false, high: false };
+    }
+    const port = this.ports[map.port];
+    if (!port) return { outputActive: false, high: false };
+    const st = port.pinState(map.bit);
     return {
       outputActive: st === PinState.High || st === PinState.Low,
       high: st === PinState.High,
     };
+  }
+
+  private flushUartRx() {
+    for (const [rxPin, queue] of this.uartRxQueues.entries()) {
+      if (queue.length === 0) continue;
+      const usart = this.usartsByRxPin.get(rxPin);
+      if (usart && !usart.rxBusy) {
+        const nextByte = queue.shift();
+        if (nextByte !== undefined) usart.writeByte(nextByte);
+      }
+    }
   }
 
   step(
@@ -154,12 +406,9 @@ export class AvrUnoRunner implements McuRunner {
     hcsr04Sensors: Hcsr04SensorInput[],
     irSensors: IrSensorInput[],
   ): McuStepResult {
-    // Apply external circuit inputs (buttons, potentiometers, etc.)
     for (const [pinId, val] of Object.entries(externalInputs)) {
       this.setPinInput(pinId, val.high, val.voltage);
     }
-
-    // Apply IR sensor outputs
     for (const ir of irSensors) {
       this.setPinInput(ir.outPin, ir.detectedBlack, ir.detectedBlack ? 5.0 : 0.0);
     }
@@ -170,9 +419,9 @@ export class AvrUnoRunner implements McuRunner {
     let prevCycle = startCycle;
 
     this.tracker.beginFrame();
-    const pinKeys = Object.keys(UNO_PIN_MAP);
 
     while (this.cpu.cycles < endCycle) {
+      this.flushUartRx();
       avrInstruction(this.cpu);
       this.cpu.tick();
 
@@ -183,12 +432,11 @@ export class AvrUnoRunner implements McuRunner {
 
       this.tracker.advanceWindow(deltaUs);
 
-      for (const pid of pinKeys) {
+      for (const pid of this.pinKeys) {
         const st = this.readPinState(pid);
         this.tracker.sample(pid, st.high, deltaUs, nowUs);
       }
 
-      // Dynamic HC-SR04 trigger -> echo handling on whichever pins are wired
       for (const sensor of hcsr04Sensors) {
         const win = this.echoWindows.get(sensor.sensorId) ?? { start: 0, end: 0, lastTrig: false };
         const trigHigh = this.readPinState(sensor.trigPin).high;
@@ -214,7 +462,7 @@ export class AvrUnoRunner implements McuRunner {
     }
 
     const pins: Record<string, ReturnType<PinPulseTracker['buildDrive']>> = {};
-    for (const pid of pinKeys) {
+    for (const pid of this.pinKeys) {
       const st = this.readPinState(pid);
       pins[pid] = this.tracker.buildDrive(pid, st.outputActive, st.high, this.logicVoltage);
     }
