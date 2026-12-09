@@ -102,7 +102,7 @@ let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
 function createRunner(comp: PlacedComponent): McuRunner | null {
   if (comp.type === 'rpi_sbc') {
     const src = comp.props?.code ?? comp.props?.hexOrBin ?? '';
-    const runner = new RpiPythonRunner(src);
+    const runner = new RpiPythonRunner(src, comp.props?.files);
     runner.attachMqttBroker(mqttBroker);
     return runner;
   }
@@ -147,9 +147,11 @@ function syncRunners(forceReset = false) {
       continue;
     }
     activeIds.add(comp.id);
+    const extraFilesSig =
+      comp.type === 'rpi_sbc' && comp.props?.files ? JSON.stringify(comp.props.files) : '';
     const bodySig =
       comp.type === 'rpi_sbc'
-        ? comp.props?.code ?? comp.props?.hexOrBin ?? ''
+        ? `${comp.props?.code ?? comp.props?.hexOrBin ?? ''}::${extraFilesSig}`
         : comp.props?.hexOrBin ?? '';
     const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${bodySig}`;
     if (forceReset || !runners.has(comp.id) || runnerKeys.get(comp.id) !== sig) {

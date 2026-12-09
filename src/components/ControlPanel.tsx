@@ -48,6 +48,7 @@ interface ControlPanelProps {
   onLiveUpdateComponent?: (id: string, patch: Partial<PlacedComponent>) => void;
   onDuplicateComponent: (id: string) => void;
   onDeleteComponent: (id: string) => void;
+  onUpdateWire?: (id: string, patch: Partial<WireConnection>) => void;
   onDeleteWire: (id: string) => void;
 }
 
@@ -88,6 +89,7 @@ export function ControlPanel({
   onLiveUpdateComponent,
   onDuplicateComponent,
   onDeleteComponent,
+  onUpdateWire,
   onDeleteWire,
 }: ControlPanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>('code');
@@ -198,7 +200,9 @@ export function ControlPanel({
             <CodeEditorPanel
               board={mcu.type}
               code={mcu.props?.code ?? ''}
+              files={mcu.props?.files}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
+              onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -246,7 +250,9 @@ export function ControlPanel({
             <CodeEditorPanel
               board={mcu.type}
               code={mcu.props?.code ?? ''}
+              files={mcu.props?.files}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
+              onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -294,7 +300,9 @@ export function ControlPanel({
             <CodeEditorPanel
               board={mcu.type}
               code={mcu.props?.code ?? ''}
+              files={mcu.props?.files}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
+              onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -342,7 +350,9 @@ export function ControlPanel({
             <CodeEditorPanel
               board="rpi_sbc"
               code={mcu.props?.code ?? ''}
+              files={mcu.props?.files}
               onChange={(code) => liveUpdate(mcu.id, { props: { ...mcu.props, code } })}
+              onFilesChange={(files) => liveUpdate(mcu.id, { props: { ...mcu.props, files } })}
               onCompiledBinary={(binary, format) =>
                 onUpdateComponent(mcu.id, {
                   props: { ...mcu.props, code: binary, hexOrBin: binary, binaryFormat: format, firmwarePresetId: undefined },
@@ -545,28 +555,68 @@ export function ControlPanel({
               background: '#111827',
               border: '1px solid #38bdf8',
               display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
+              flexDirection: 'column',
+              gap: 6,
               fontSize: 12,
             }}
           >
-            <span style={{ color: '#f8fafc' }}>
-              Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
-            </span>
-            <button
-              onClick={() => onDeleteWire(selectedWire.id)}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 4,
-                border: 'none',
-                background: '#dc2626',
-                color: '#fff',
-                cursor: 'pointer',
-                fontSize: 11,
-              }}
-            >
-              Remover Fio
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ color: '#f8fafc' }}>
+                Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
+              </span>
+              <button
+                onClick={() => onDeleteWire(selectedWire.id)}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: 4,
+                  border: 'none',
+                  background: '#dc2626',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 11,
+                }}
+              >
+                Remover Fio
+              </button>
+            </div>
+            {onUpdateWire && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {['#ef4444', '#111827', '#3b82f6', '#22c55e', '#eab308', '#a855f7'].map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() => onUpdateWire(selectedWire.id, { color: hex })}
+                      style={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: '50%',
+                        background: hex,
+                        border: selectedWire.color === hex ? '2px solid #f8fafc' : '1px solid #475569',
+                        cursor: 'pointer',
+                      }}
+                    />
+                  ))}
+                </div>
+                <button
+                  onClick={() =>
+                    onUpdateWire(selectedWire.id, {
+                      routeStyle: selectedWire.routeStyle === 'orthogonal' ? 'curved' : 'orthogonal',
+                    })
+                  }
+                  style={{
+                    padding: '3px 7px',
+                    borderRadius: 4,
+                    border: '1px solid #334155',
+                    background: '#1e293b',
+                    color: '#e2e8f0',
+                    fontSize: 10.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {selectedWire.routeStyle === 'orthogonal' ? 'Modo: 90°' : 'Modo: Curvo'}
+                </button>
+              </div>
+            )}
           </div>
         )}
 

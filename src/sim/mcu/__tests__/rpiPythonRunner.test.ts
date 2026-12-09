@@ -129,4 +129,26 @@ while True:
     expect(res2.serialLines).toContain('SER:PING');
     expect(String.fromCharCode(...txBytes)).toBe('GO\n');
   });
+
+  it('imports local .py helper modules from extraFiles and guards against circular imports (E8)', () => {
+    const code = `
+import math_utils
+from math_utils import scale_pwm
+
+print(f"A={math_utils.FACTOR}")
+print(f"B={scale_pwm(15)}")
+`;
+    const extraFiles = {
+      'math_utils.py': `
+import math_utils
+FACTOR = 4
+def scale_pwm(v):
+    return v * FACTOR
+`,
+    };
+    const runner = new RpiPythonRunner(code, extraFiles);
+    const res = runner.step(10_000, {}, [], []);
+    expect(res.serialLines).toEqual(['A=4', 'B=60']);
+    expect(res.diagnostics.some((d) => d.includes('Import circular'))).toBe(true);
+  });
 });

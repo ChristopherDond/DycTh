@@ -244,3 +244,152 @@ export function getHcsr04Texture(): THREE.CanvasTexture {
     ctx.fillText('VCC   TRIG   ECHO   GND', 110, h - 20);
   });
 }
+
+export function getNanoSilkTexture(): THREE.CanvasTexture {
+  return makeTexture('nano-pcb', 1024, 320, (ctx, w, h) => {
+    ctx.fillStyle = '#006f8c';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText('ARDUINO NANO', 390, 170);
+
+    const top = ['D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'GND', 'RX0', 'TX1'];
+    const bot = ['D13', '3V3', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', 'GND'];
+    ctx.font = 'bold 16px monospace';
+    top.forEach((lbl, i) => ctx.fillText(lbl, 66 + i * 68, 52));
+    bot.forEach((lbl, i) => ctx.fillText(lbl, 66 + i * 68, h - 36));
+  });
+}
+
+export function getMegaSilkTexture(): THREE.CanvasTexture {
+  return makeTexture('mega-pcb', 1024, 560, (ctx, w, h) => {
+    ctx.fillStyle = '#005f7a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#004d63';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 18; i++) {
+      ctx.beginPath();
+      ctx.moveTo(120 + i * 42, 48);
+      ctx.lineTo(540, 280);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px monospace';
+    ctx.fillText('MEGA 2560', 310, 240);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('PWM D13..D2  |  UART 0-3  |  I2C 20/21', 150, 86);
+    ctx.fillText('POWER (3V3 / 5V / GND)    ANALOG IN (A0..A15)', 120, h - 68);
+    ctx.save();
+    ctx.translate(935, 340);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText('DIGITAL D22..D53 (SPI 50-53)', 0, 0);
+    ctx.restore();
+
+    const top = ['13', '12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'TX0', 'RX0', 'TX3', 'RX3', 'TX2', 'RX2', 'TX1', 'RX1', 'SDA', 'SCL'];
+    ctx.font = 'bold 12px monospace';
+    top.forEach((lbl, i) => ctx.fillText(lbl, 92 + i * 38, 48));
+    ctx.fillText('3V3  5V  GND', 90, h - 34);
+    for (let a = 0; a < 16; a++) {
+      ctx.fillText(`A${a}`, 275 + a * 39, h - 34);
+    }
+  });
+}
+
+export function getPicoWSilkTexture(): THREE.CanvasTexture {
+  return makeTexture('picow-pcb', 1024, 380, (ctx, w, h) => {
+    ctx.fillStyle = '#0f6a3b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('Raspberry Pi Pico W', 475, 198);
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('CYW43 Wi-Fi', 685, 232);
+    for (let i = 0; i < 16; i++) {
+      ctx.fillText(`GP${i}`, 132 + i * 50, 56);
+    }
+    ctx.fillText('GND', 935, 56);
+    for (let i = 0; i < 13; i++) {
+      ctx.fillText(`${16 + i}`, 136 + i * 50, h - 42);
+    }
+    ctx.fillText('3V3', 790, h - 42);
+    ctx.fillText('VBUS', 862, h - 42);
+    ctx.fillText('GND', 935, h - 42);
+  });
+}
+
+export function getEsp32S3SilkTexture(): THREE.CanvasTexture {
+  return makeTexture('esp32-s3-pcb', 1024, 420, (ctx, w, h) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 22px monospace';
+    ctx.fillText('ESP32-S3 DevKitC', 170, 218);
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = '#c084fc';
+    ctx.fillText('RGB G48', 278, 255);
+
+    ctx.fillStyle = '#e2e8f0';
+    const top = ['1', '2', '4', '5', '6', '7', 'SDA', 'SCL', 'CS', 'MOSI', 'SCK', 'MISO', '14', '3V3', 'GND'];
+    const bot = ['15', '16', '17', '18', '21', '35', '36', '37', '38', '39', 'TX', 'RX', '48', '5V', 'GND'];
+    top.forEach((p, i) => ctx.fillText(p, 108 + i * 56, 52));
+    bot.forEach((p, i) => ctx.fillText(p, 108 + i * 56, h - 38));
+  });
+}
+
+export function getEsp32S3ShieldTexture(): THREE.CanvasTexture {
+  return makeTexture('esp32-s3-shield', 512, 384, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#e2e8f0');
+    grad.addColorStop(0.5, '#f8fafc');
+    grad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = '#1e293b';
+    ctx.font = 'bold 30px monospace';
+    ctx.fillText('ESP32-S3-WROOM', 110, 175);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('Dual-Core Wi-Fi + BLE 5', 130, 225);
+  });
+}
+
+export function getRpiSbcSilkTexture(): THREE.CanvasTexture {
+  return makeTexture('rpi-sbc-pcb', 1024, 660, (ctx, w, h) => {
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#166534';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 14; i++) {
+      ctx.beginPath();
+      ctx.moveTo(120 + i * 48, 120);
+      ctx.lineTo(420, 340);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText('Raspberry Pi SBC', 290, 500);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('Python GPIO · I2C1 · SPI0 · UART0', 280, 534);
+    ctx.fillText('40-PIN GPIO HEADER (3V3/5V · SDA1/SCL1 · MOSI/MISO/SCLK · TXD/RXD)', 88, 154);
+    ctx.fillText('USB-C', 110, 610);
+    ctx.fillText('HDMI', 300, 610);
+  });
+}

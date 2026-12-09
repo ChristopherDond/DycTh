@@ -85,10 +85,14 @@ export interface PlacedComponent {
     pressedKey?: string | null; // Keypad 4x4 currently held key
     firmwarePresetId?: string;
     code?: string;
+    /** Optional extra project files (.h/.cpp/.py) for multi-file boards (E8) */
+    files?: Record<string, string>;
     hexOrBin?: string; // hex string, base64 uf2/bin/wasm, or python source
     binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py';
   };
 }
+
+export type WireRouteStyle = 'curved' | 'orthogonal';
 
 export interface WireConnection {
   id: string;
@@ -97,6 +101,8 @@ export interface WireConnection {
   toComponentId: string;
   toPinId: string;
   color: string;
+  /** Optional 3D routing mode (E8): 'curved' (default) or 'orthogonal' 90-degree */
+  routeStyle?: WireRouteStyle;
 }
 
 function generateBreadboardPins(): PinDefinition[] {

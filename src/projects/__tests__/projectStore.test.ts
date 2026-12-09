@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG, type PlacedComponent } from '../../catalog/components';
 import { solveCircuit } from '../../sim/circuitSolver';
 import {
+  ADVANCED_PROJECTS,
   BLANK_PROJECT,
   deleteSavedProject,
   duplicateProject,
@@ -102,5 +103,34 @@ describe('findFreeSlotXZ smart workbench placement (E5)', () => {
       const overlapsZ = Math.abs(z - comp.position[2]) < (newD + cd) / 2;
       expect(overlapsX && overlapsZ).toBe(false);
     }
+  });
+});
+
+describe('ADVANCED_PROJECTS multi-board validation (E8)', () => {
+  it('all 3 advanced multi-board projects solve cleanly with zero wiring faults and expected bus bindings', () => {
+    expect(ADVANCED_PROJECTS).toHaveLength(3);
+    for (const proj of ADVANCED_PROJECTS) {
+      const solved = solveCircuit(proj.components, proj.wires);
+      expect(solved.faults, `Faults in advanced project ${proj.id}`).toEqual([]);
+      expect(solved.halted).toBe(false);
+    }
+
+    const gw = ADVANCED_PROJECTS.find((p) => p.id === 'multi-iot-gateway')!;
+    const gwSolved = solveCircuit(gw.components, gw.wires);
+    expect(gwSolved.uartLinks).toHaveLength(2);
+    expect(gwSolved.i2cBindings).toEqual([
+      { deviceId: 'lcd', deviceType: 'lcd_16x2', mcuId: 'rpi', address: 0x27, powered: true },
+    ]);
+
+    const cell = ADVANCED_PROJECTS.find((p) => p.id === 'multi-robotic-cell')!;
+    const cellSolved = solveCircuit(cell.components, cell.wires);
+    expect(cellSolved.armAngles.arm.powered).toBe(true);
+    expect(cellSolved.stepperBindings[0]).toMatchObject({ driverId: 'drv', motorId: 'nema', powered: true });
+    expect(cellSolved.i2cBindings[0]).toMatchObject({ deviceId: 'oled', mcuId: 'mega', powered: true });
+
+    const rf = ADVANCED_PROJECTS.find((p) => p.id === 'multi-rf-datalogger')!;
+    const rfSolved = solveCircuit(rf.components, rf.wires);
+    expect(rfSolved.spiBindings).toHaveLength(3);
+    expect(rfSolved.spiBindings.every((b) => b.powered)).toBe(true);
   });
 });

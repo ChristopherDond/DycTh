@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { McuBoardType } from '../sim/mcu/types';
 
 interface CodeEditorPanelProps {
   board?: McuBoardType;
   code: string;
+  files?: Record<string, string>;
   onChange: (code: string) => void;
+  onFilesChange?: (files: Record<string, string>) => void;
   onCompiledBinary: (binary: string, format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py') => void;
 }
 
@@ -22,16 +24,79 @@ const BOARD_LABELS: Record<McuBoardType, string> = {
 export function CodeEditorPanel({
   board = 'arduino_uno',
   code,
+  files = {},
   onChange,
+  onFilesChange,
   onCompiledBinary,
 }: CodeEditorPanelProps) {
+  const mainFileName = board === 'rpi_sbc' ? 'main.py' : 'sketch.ino';
+  const extraNames = Object.keys(files);
+  const [activeFile, setActiveFile] = useState<string>(mainFileName);
+  const [addingFile, setAddingFile] = useState(false);
+  const [newFileName, setNewFileName] = useState('');
   const [compiling, setCompiling] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (activeFile !== mainFileName && !(activeFile in files)) {
+      setActiveFile(mainFileName);
+    }
+  }, [activeFile, mainFileName, files]);
+
+  const isMainActive = activeFile === mainFileName;
+  const activeContent = isMainActive ? code : (files[activeFile] ?? '');
+
+  const handleEditorChange = (nextText: string) => {
+    if (isMainActive) {
+      onChange(nextText);
+    } else if (onFilesChange) {
+      onFilesChange({ ...files, [activeFile]: nextText });
+    }
+  };
+
+  const handleCreateExtraFile = () => {
+    if (!onFilesChange) return;
+    const raw = newFileName.trim();
+    if (!raw) return;
+    const defaultExt = board === 'rpi_sbc' ? '.py' : '.h';
+    const fname = raw.includes('.') ? raw : `${raw}${defaultExt}`;
+    const valid =
+      board === 'rpi_sbc'
+        ? /^[a-zA-Z0-9_]+\.py$/.test(fname)
+        : /^[a-zA-Z0-9._-]+\.(h|hpp|cpp|c)$/.test(fname);
+    if (!valid || fname === mainFileName) {
+      setStatus({
+        ok: false,
+        text:
+          board === 'rpi_sbc'
+            ? 'Nome inválido. Use ex: helpers.py'
+            : 'Nome inválido. Use ex: config.h ou sensors.cpp',
+      });
+      return;
+    }
+    const starter =
+      board === 'rpi_sbc'
+        ? `# Módulo auxiliar ${fname}\ndef helper(x):\n    return x\n`
+        : `#pragma once\n// Header auxiliar ${fname}\n`;
+    onFilesChange({ ...files, [fname]: files[fname] ?? starter });
+    setActiveFile(fname);
+    setNewFileName('');
+    setAddingFile(false);
+    setStatus(null);
+  };
+
+  const handleRemoveExtraFile = (fname: string) => {
+    if (!onFilesChange) return;
+    const copy = { ...files };
+    delete copy[fname];
+    onFilesChange(copy);
+    if (activeFile === fname) setActiveFile(mainFileName);
+  };
 
   const handleCompile = async () => {
     if (board === 'rpi_sbc') {
       onCompiledBinary(code, 'py');
-      setStatus({ ok: true, text: 'Script Python carregado na Raspberry Pi SBC' });
+      setStatus({ ok: true, text: 'Script Python (+ módulos) carregado na Raspberry Pi SBC' });
       return;
     }
     setCompiling(true);
@@ -41,7 +106,7 @@ export function CodeEditorPanel({
       const res = await fetch('/api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, board }),
+        body: JSON.stringify({ code, board, files: extraNames.length > 0 ? files : undefined }),
       });
       const data = (await res.json()) as {
         binary?: string;
@@ -95,9 +160,147 @@ export function CodeEditorPanel({
           {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
         </button>
       </div>
+
+      {/* Multi-file tab bar */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+        <button
+          onClick={() => setActiveFile(mainFileName)}
+          style={{
+            padding: '3px 7px',
+            borderRadius: 4,
+            border: `1px solid ${isMainActive ? '#38bdf8' : '#334155'}`,
+            background: isMainActive ? '#1e293b' : '#020617',
+            color: isMainActive ? '#f8fafc' : '#94a3b8',
+            fontSize: 10.5,
+            fontFamily: 'monospace',
+            cursor: 'pointer',
+          }}
+        >
+          {mainFileName}
+        </button>
+        {extraNames.map((fname) => {
+          const active = activeFile === fname;
+          return (
+            <span
+              key={fname}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                padding: '2px 5px',
+                borderRadius: 4,
+                border: `1px solid ${active ? '#38bdf8' : '#334155'}`,
+                background: active ? '#1e293b' : '#020617',
+              }}
+            >
+              <button
+                onClick={() => setActiveFile(fname)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: active ? '#f8fafc' : '#94a3b8',
+                  fontSize: 10.5,
+                  fontFamily: 'monospace',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                {fname}
+              </button>
+              {onFilesChange && (
+                <button
+                  onClick={() => handleRemoveExtraFile(fname)}
+                  title={`Remover ${fname}`}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#f87171',
+                    fontSize: 10,
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          );
+        })}
+        {onFilesChange && !addingFile && (
+          <button
+            onClick={() => setAddingFile(true)}
+            title={board === 'rpi_sbc' ? 'Adicionar módulo .py' : 'Adicionar arquivo .h / .cpp'}
+            style={{
+              padding: '3px 6px',
+              borderRadius: 4,
+              border: '1px dashed #475569',
+              background: 'transparent',
+              color: '#94a3b8',
+              fontSize: 10.5,
+              cursor: 'pointer',
+            }}
+          >
+            + Arquivo
+          </button>
+        )}
+      </div>
+
+      {addingFile && (
+        <div style={{ display: 'flex', gap: 4 }}>
+          <input
+            type="text"
+            value={newFileName}
+            onChange={(e) => setNewFileName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateExtraFile();
+              if (e.key === 'Escape') setAddingFile(false);
+            }}
+            placeholder={board === 'rpi_sbc' ? 'helpers.py' : 'config.h'}
+            style={{
+              flex: 1,
+              padding: '3px 6px',
+              borderRadius: 4,
+              background: '#020617',
+              border: '1px solid #38bdf8',
+              color: '#f8fafc',
+              fontSize: 11,
+              fontFamily: 'monospace',
+            }}
+          />
+          <button
+            onClick={handleCreateExtraFile}
+            style={{
+              padding: '3px 7px',
+              borderRadius: 4,
+              border: 'none',
+              background: '#0284c7',
+              color: '#fff',
+              fontSize: 10.5,
+              cursor: 'pointer',
+            }}
+          >
+            Criar
+          </button>
+          <button
+            onClick={() => setAddingFile(false)}
+            style={{
+              padding: '3px 6px',
+              borderRadius: 4,
+              border: '1px solid #334155',
+              background: '#1e293b',
+              color: '#94a3b8',
+              fontSize: 10.5,
+              cursor: 'pointer',
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <textarea
-        value={code}
-        onChange={(e) => onChange(e.target.value)}
+        value={activeContent}
+        onChange={(e) => handleEditorChange(e.target.value)}
         spellCheck={false}
         rows={8}
         style={{

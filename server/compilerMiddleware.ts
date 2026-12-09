@@ -24,15 +24,46 @@ export interface CompileResult {
   hash: string;
 }
 
-export type BoardCompilerFn = (code: string) => Promise<{
+export type BoardCompilerFn = (
+  code: string,
+  files?: Record<string, string>,
+) => Promise<{
   binary: string;
   format: CompileFormat;
   stdout: string;
 }>;
 
+const SAFE_EXTRA_FILENAME = /^[a-zA-Z0-9._-]+\.(h|hpp|cpp|c|ino)$/;
+
+export function sanitizeExtraFiles(
+  files?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (!files) return undefined;
+  const clean: Record<string, string> = {};
+  for (const [name, content] of Object.entries(files)) {
+    if (
+      !SAFE_EXTRA_FILENAME.test(name) ||
+      name.includes('..') ||
+      name.includes('/') ||
+      name.includes('\\')
+    ) {
+      throw new Error(`Nome de arquivo auxiliar inválido: "${name}"`);
+    }
+    if (typeof content !== 'string') {
+      throw new Error(`Conteúdo inválido para o arquivo "${name}"`);
+    }
+    clean[name] = content;
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
 const DEFAULT_CACHE_DIR = join(tmpdir(), 'dycth-compile-cache');
 
-function runArduinoCli(fqbn: string, code: string): Promise<{ binary: string; format: CompileFormat; stdout: string }> {
+function runArduinoCli(
+  fqbn: string,
+  code: string,
+  files?: Record<string, string>,
+): Promise<{ binary: string; format: CompileFormat; stdout: string }> {
   return new Promise((resolve, reject) => {
     void (async () => {
       let workDir = '';
@@ -43,6 +74,11 @@ function runArduinoCli(fqbn: string, code: string): Promise<{ binary: string; fo
         await mkdir(sketchDir, { recursive: true });
         await mkdir(outDir, { recursive: true });
         await writeFile(join(sketchDir, 'sketch.ino'), code, 'utf8');
+        if (files) {
+          for (const [fname, fcontent] of Object.entries(files)) {
+            await writeFile(join(sketchDir, fname), fcontent, 'utf8');
+          }
+        }
 
         execFile(
           'arduino-cli',
@@ -122,25 +158,32 @@ async function runEsp32WasmBuild(code: string): Promise<{ binary: string; format
 }
 
 const DEFAULT_COMPILERS: Record<CompileBoard, BoardCompilerFn> = {
-  arduino_uno: (code) => runArduinoCli('arduino:avr:uno', code),
-  arduino_nano: (code) => runArduinoCli('arduino:avr:nano', code),
-  arduino_mega: (code) => runArduinoCli('arduino:avr:mega', code),
-  rpi_pico: (code) => runArduinoCli('rp2040:rp2040:rpipico', code),
-  rpi_pico_w: (code) => runArduinoCli('rp2040:rp2040:rpipicow', code),
+  arduino_uno: (code, files) => runArduinoCli('arduino:avr:uno', code, files),
+  arduino_nano: (code, files) => runArduinoCli('arduino:avr:nano', code, files),
+  arduino_mega: (code, files) => runArduinoCli('arduino:avr:mega', code, files),
+  rpi_pico: (code, files) => runArduinoCli('rp2040:rp2040:rpipico', code, files),
+  rpi_pico_w: (code, files) => runArduinoCli('rp2040:rp2040:rpipicow', code, files),
   esp32_devkit: (code) => runEsp32WasmBuild(code),
   esp32_s3: (code) => runEsp32WasmBuild(code),
 };
 
 export async function compileSketchWithCache(
-  input: { code: string; board?: CompileBoard },
+  input: { code: string; board?: CompileBoard; files?: Record<string, string> },
   options?: {
     cacheDir?: string;
     compilers?: Partial<Record<CompileBoard, BoardCompilerFn>>;
   },
 ): Promise<CompileResult> {
   const board: CompileBoard = input.board ?? 'arduino_uno';
+  const safeFiles = sanitizeExtraFiles(input.files);
   const cacheDir = options?.cacheDir ?? DEFAULT_CACHE_DIR;
-  const hash = createHash('sha256').update(`${board}\n${input.code}`).digest('hex');
+  const extraHashInput = safeFiles
+    ? Object.keys(safeFiles)
+        .sort()
+        .map((k) => `\n---${k}---\n${safeFiles[k]}`)
+        .join('')
+    : '';
+  const hash = createHash('sha256').update(`${board}\n${input.code}${extraHashInput}`).digest('hex');
   const cacheFile = join(cacheDir, `${hash}.json`);
 
   try {
@@ -159,7 +202,7 @@ export async function compileSketchWithCache(
   }
 
   const compiler = options?.compilers?.[board] ?? DEFAULT_COMPILERS[board];
-  const built = await compiler(input.code);
+  const built = await compiler(input.code, safeFiles);
 
   await mkdir(cacheDir, { recursive: true });
   await writeFile(cacheFile, JSON.stringify(built), 'utf8').catch(() => {});
@@ -193,7 +236,11 @@ export function arduinoCompilerPlugin(): Plugin {
         res.setHeader('Content-Type', 'application/json');
 
         try {
-          const parsed = JSON.parse(body) as { code?: string; board?: CompileBoard };
+          const parsed = JSON.parse(body) as {
+            code?: string;
+            board?: CompileBoard;
+            files?: Record<string, string>;
+          };
           if (!parsed.code || typeof parsed.code !== 'string') {
             res.statusCode = 400;
             res.end(JSON.stringify({ error: 'Missing "code" string in request body' }));
@@ -211,7 +258,7 @@ export function arduinoCompilerPlugin(): Plugin {
           ]);
           const board: CompileBoard =
             parsed.board && VALID_BOARDS.has(parsed.board) ? parsed.board : 'arduino_uno';
-          const result = await compileSketchWithCache({ code: parsed.code, board });
+          const result = await compileSketchWithCache({ code: parsed.code, board, files: parsed.files });
           res.statusCode = 200;
           res.end(JSON.stringify(result));
         } catch (err) {

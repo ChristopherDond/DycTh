@@ -63,6 +63,30 @@ describe('compileSketchWithCache (multi-board + SHA-256 cache)', () => {
       expect(rMega.hash).not.toBe(rNano.hash);
       expect(rPicoW.format).toBe('uf2');
       expect(rS3.format).toBe('wasm');
+
+      // Multi-file compilation (.ino + .h) invalidates SHA-256 cache on header edits and blocks traversal
+      const mfRunner = vi.fn(async (_c: string, files?: Record<string, string>) => ({
+        binary: `:00000001FF:${Object.keys(files ?? {}).join(',')}`,
+        format: 'hex' as const,
+        stdout: 'multi ok',
+      }));
+      const mf1 = await compileSketchWithCache(
+        { code: '#include "cfg.h"\nvoid setup(){}', board: 'arduino_uno', files: { 'cfg.h': '#define X 1' } },
+        { cacheDir, compilers: { arduino_uno: mfRunner } },
+      );
+      const mf2 = await compileSketchWithCache(
+        { code: '#include "cfg.h"\nvoid setup(){}', board: 'arduino_uno', files: { 'cfg.h': '#define X 2' } },
+        { cacheDir, compilers: { arduino_uno: mfRunner } },
+      );
+      expect(mf1.hash).not.toBe(mf2.hash);
+      expect(mfRunner).toHaveBeenCalledTimes(2);
+
+      await expect(
+        compileSketchWithCache(
+          { code: 'void setup(){}', board: 'arduino_uno', files: { '../evil.h': 'bad' } },
+          { cacheDir, compilers: { arduino_uno: mfRunner } },
+        ),
+      ).rejects.toThrow(/inválido/i);
     } finally {
       await rm(cacheDir, { recursive: true, force: true });
     }

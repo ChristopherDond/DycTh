@@ -513,6 +513,9 @@ export class RpiPythonRunner implements McuRunner {
   readonly logicVoltage = 3.3;
 
   private source: string;
+  private extraFiles: Record<string, string>;
+  private loadedLocalModules = new Map<string, Record<string, PyValue>>();
+  private loadingModules = new Set<string>();
   private i2cBridge: I2cControllerBridge | null = null;
   private spiBridge: SpiControllerBridge | null = null;
   private uartTxCallback: ((txPin: string, byte: number) => void) | null = null;
@@ -533,9 +536,41 @@ export class RpiPythonRunner implements McuRunner {
   private gen: Generator<YieldSignal, void, void> | null = null;
   private rootEnv: Env = {};
 
-  constructor(source: string) {
+  constructor(source: string, extraFiles?: Record<string, string>) {
     this.source = source;
+    this.extraFiles = extraFiles ? { ...extraFiles } : {};
     this.reset();
+  }
+
+  private resolveLocalModule(
+    modName: string,
+    modules: Record<string, Record<string, PyValue>>,
+  ): Record<string, PyValue> | undefined {
+    const cached = this.loadedLocalModules.get(modName);
+    if (cached) return cached;
+    const fileSrc = this.extraFiles[`${modName}.py`] ?? this.extraFiles[modName];
+    if (typeof fileSrc !== 'string') return undefined;
+    if (this.loadingModules.has(modName)) {
+      this.diagnostics.push(`[python] Import circular ignorado: ${modName}`);
+      return {};
+    }
+    this.loadingModules.add(modName);
+    const modEnv: Env = Object.create(this.rootEnv) as Env;
+    try {
+      const modAst = parsePythonProgram(fileSrc);
+      const g = this.execBlock(modAst, modEnv, modules);
+      let r = g.next();
+      let guard = 0;
+      while (!r.done && guard++ < 2000) r = g.next();
+    } catch (err) {
+      if (!(err instanceof ReturnSignal)) {
+        this.diagnostics.push(`[python:${modName}] ${err instanceof Error ? err.message : String(err)}`);
+      }
+    } finally {
+      this.loadingModules.delete(modName);
+    }
+    this.loadedLocalModules.set(modName, modEnv);
+    return modEnv;
   }
 
   attachI2cBridge(bridge: I2cControllerBridge): void {
@@ -1127,7 +1162,7 @@ export class RpiPythonRunner implements McuRunner {
         case 'return':
           throw new ReturnSignal(stmt.expr ? this.evalExpr(stmt.expr, env, modules) : null);
         case 'import': {
-          const mod = modules[stmt.module];
+          const mod = modules[stmt.module] ?? this.resolveLocalModule(stmt.module, modules);
           if (mod) {
             if (stmt.names) {
               for (const n of stmt.names) {
@@ -1227,6 +1262,8 @@ export class RpiPythonRunner implements McuRunner {
     this.uartRxQueue = [];
     this.serialLines = [];
     this.diagnostics = [];
+    this.loadedLocalModules.clear();
+    this.loadingModules.clear();
     this.nowUs = 0;
     this.wakeUs = 0;
 

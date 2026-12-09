@@ -1,52 +1,75 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
+import { computeRouteLengthMm, computeWireRoute, type ObstacleAABB } from './wireRouting';
 
 interface WireMesh3DProps {
   wire: WireConnection;
   components: PlacedComponent[];
+  obstacles: ObstacleAABB[];
   selected: boolean;
   onSelect: (wireId: string) => void;
 }
 
-export function WireMesh3D({ wire, components, selected, onSelect }: WireMesh3DProps) {
+export function WireMesh3D({ wire, components, obstacles, selected, onSelect }: WireMesh3DProps) {
   const [hovered, setHovered] = useState(false);
 
-  const geometry = useMemo(() => {
+  const routeInfo = useMemo(() => {
     const fromComp = components.find((c) => c.id === wire.fromComponentId);
     const toComp = components.find((c) => c.id === wire.toComponentId);
     if (!fromComp || !toComp) return null;
 
-    const p1 = new THREE.Vector3(...getPinWorldPos(fromComp, wire.fromPinId));
-    const p2 = new THREE.Vector3(...getPinWorldPos(toComp, wire.toPinId));
-    const dist = p1.distanceTo(p2);
-    const archH = Math.max(0.016, Math.min(0.055, dist * 0.45));
+    const p1 = getPinWorldPos(fromComp, wire.fromPinId);
+    const p2 = getPinWorldPos(toComp, wire.toPinId);
+    const style = wire.routeStyle ?? 'curved';
+    const points = computeWireRoute(p1, p2, obstacles, style, [
+      wire.fromComponentId,
+      wire.toComponentId,
+    ]);
+    const vectors = points.map((pt) => new THREE.Vector3(...pt));
+    const midPt = points[Math.floor(points.length / 2)] ?? p1;
+    const lengthMm = computeRouteLengthMm(points);
 
-    const c1 = new THREE.Vector3(p1.x, p1.y + archH, p1.z);
-    const mid = p1.clone().lerp(p2, 0.5);
-    mid.y += archH * 1.15;
-    const c2 = new THREE.Vector3(p2.x, p2.y + archH, p2.z);
+    let geometry: THREE.TubeGeometry;
+    if (style === 'orthogonal') {
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 0; i < vectors.length - 1; i++) {
+        if (vectors[i].distanceToSquared(vectors[i + 1]) > 1e-10) {
+          path.add(new THREE.LineCurve3(vectors[i], vectors[i + 1]));
+        }
+      }
+      geometry = new THREE.TubeGeometry(path, 28, selected ? 0.0016 : 0.0011, 8, false);
+    } else {
+      const curve = new THREE.CatmullRomCurve3(vectors);
+      geometry = new THREE.TubeGeometry(curve, 22, selected ? 0.0016 : 0.0011, 8, false);
+    }
 
-    const curve = new THREE.CatmullRomCurve3([p1, c1, mid, c2, p2]);
-    return new THREE.TubeGeometry(curve, 20, selected ? 0.0016 : 0.0011, 8, false);
-  }, [wire, components, selected]);
-
-  const endpoints = useMemo(() => {
-    const fromComp = components.find((c) => c.id === wire.fromComponentId);
-    const toComp = components.find((c) => c.id === wire.toComponentId);
-    if (!fromComp || !toComp) return null;
     return {
-      p1: getPinWorldPos(fromComp, wire.fromPinId),
-      p2: getPinWorldPos(toComp, wire.toPinId),
+      geometry,
+      p1,
+      p2,
+      midPt,
+      lengthMm,
+      fromLabel: fromComp.label,
+      toLabel: toComp.label,
+      style,
     };
-  }, [wire, components]);
+  }, [wire, components, obstacles, selected]);
 
-  if (!geometry || !endpoints) return null;
+  useEffect(() => {
+    const geom = routeInfo?.geometry;
+    return () => {
+      geom?.dispose();
+    };
+  }, [routeInfo?.geometry]);
+
+  if (!routeInfo) return null;
 
   return (
     <group>
       <mesh
-        geometry={geometry}
+        geometry={routeInfo.geometry}
         onClick={(e) => {
           e.stopPropagation();
           onSelect(wire.id);
@@ -65,14 +88,36 @@ export function WireMesh3D({ wire, components, selected, onSelect }: WireMesh3DP
         />
       </mesh>
       {/* Dupont connector boots */}
-      <mesh position={endpoints.p1}>
+      <mesh position={routeInfo.p1}>
         <boxGeometry args={[0.0028, 0.006, 0.0028]} />
         <meshStandardMaterial color="#0f172a" />
       </mesh>
-      <mesh position={endpoints.p2}>
+      <mesh position={routeInfo.p2}>
         <boxGeometry args={[0.0028, 0.006, 0.0028]} />
         <meshStandardMaterial color="#0f172a" />
       </mesh>
+
+      {/* Discrete tooltip above selected wire */}
+      {selected && (
+        <Html position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.012, routeInfo.midPt[2]]} center distanceFactor={0.65}>
+          <div
+            style={{
+              background: 'rgba(15, 23, 42, 0.94)',
+              color: '#e2e8f0',
+              border: '1px solid #38bdf8',
+              borderRadius: 5,
+              padding: '2px 7px',
+              fontSize: 10,
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+            }}
+          >
+            {routeInfo.fromLabel}:{wire.fromPinId} ↔ {routeInfo.toLabel}:{wire.toPinId} · {routeInfo.lengthMm} mm
+            {routeInfo.style === 'orthogonal' ? ' (90°)' : ''}
+          </div>
+        </Html>
+      )}
     </group>
   );
 }

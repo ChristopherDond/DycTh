@@ -5,12 +5,14 @@ import {
   ComponentType,
   PlacedComponent,
   WireConnection,
+  type WireRouteStyle,
 } from './catalog/components';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
 import {
+  ADVANCED_PROJECTS,
   BLANK_PROJECT,
   deleteSavedProject,
   duplicateProject,
@@ -94,7 +96,7 @@ const headerBtnStyle = {
 export function App() {
   const [savedProjects, setSavedProjects] = useState<SimProject[]>(() => loadSavedProjects());
   const allProjects = useMemo(
-    () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...savedProjects],
+    () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS, ...savedProjects],
     [savedProjects],
   );
 
@@ -130,6 +132,7 @@ export function App() {
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [pendingWireStart, setPendingWireStart] = useState<PendingWireStart | null>(null);
   const [wireColor, setWireColor] = useState<string>('#ef4444');
+  const [wireRouteStyle, setWireRouteStyle] = useState<WireRouteStyle>('curved');
   const [hoverPin, setHoverPin] = useState<string | null>(null);
   const [resetCounter, setResetCounter] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -295,6 +298,16 @@ export function App() {
     [commit],
   );
 
+  const handleUpdateWire = useCallback(
+    (wid: string, patch: Partial<WireConnection>) => {
+      commit((prev) => ({
+        ...prev,
+        wires: prev.wires.map((w) => (w.id === wid ? { ...w, ...patch } : w)),
+      }));
+    },
+    [commit],
+  );
+
   // Global keyboard shortcuts (disabled while typing in inputs/textareas/selects)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -431,11 +444,12 @@ export function App() {
         toComponentId: componentId,
         toPinId: pinId,
         color: wireColor,
+        routeStyle: wireRouteStyle,
       };
       commit((prev) => ({ ...prev, wires: [...prev.wires, wire] }));
       setPendingWireStart(null);
     },
-    [probeCaptureSlot, pendingWireStart, wireColor, commit],
+    [probeCaptureSlot, pendingWireStart, wireColor, wireRouteStyle, commit],
   );
 
   const handleMoveComponent = useCallback(
@@ -484,7 +498,9 @@ export function App() {
   const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
 
   const handleSaveProject = () => {
-    const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS].find((p) => p.id === currentProjectId);
+    const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS].find(
+      (p) => p.id === currentProjectId,
+    );
     const saveId = builtIn ? uid('proj') : currentProjectId;
     const trimmed = projectName.trim();
     const saveName = builtIn
@@ -621,6 +637,13 @@ export function App() {
                 </option>
               ))}
             </optgroup>
+            <optgroup label="Projetos Avançados Multi-Placa (E8)">
+              {ADVANCED_PROJECTS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
             {savedProjects.length > 0 && (
               <optgroup label="Meus Projetos Salvos">
                 {savedProjects.map((p) => (
@@ -741,7 +764,9 @@ export function App() {
         {viewMode === 'workbench' && (
           <ComponentPalette
             wireColor={wireColor}
+            wireRouteStyle={wireRouteStyle}
             onWireColorChange={setWireColor}
+            onWireRouteStyleChange={setWireRouteStyle}
             onAddComponent={handleAddComponent}
           />
         )}
@@ -801,6 +826,7 @@ export function App() {
               onRotate={handleRotateComponent}
               onDuplicate={handleDuplicateComponent}
               onDeleteComponent={handleDeleteComponent}
+              onUpdateWire={handleUpdateWire}
               onDeleteWire={handleDeleteWire}
             />
           )}
@@ -930,6 +956,7 @@ export function App() {
           onLiveUpdateComponent={handleLiveUpdateComponent}
           onDuplicateComponent={handleDuplicateComponent}
           onDeleteComponent={handleDeleteComponent}
+          onUpdateWire={handleUpdateWire}
           onDeleteWire={handleDeleteWire}
         />
       </div>

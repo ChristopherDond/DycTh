@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { COMPONENT_CATALOG, ComponentType } from '../catalog/components';
+import { COMPONENT_CATALOG, ComponentType, type WireRouteStyle } from '../catalog/components';
 import { ComponentIcon } from './ComponentIcon';
 
 interface ComponentPaletteProps {
   wireColor: string;
+  wireRouteStyle: WireRouteStyle;
   onWireColorChange: (color: string) => void;
+  onWireRouteStyleChange: (style: WireRouteStyle) => void;
   onAddComponent: (type: ComponentType) => void;
 }
 
@@ -53,7 +55,9 @@ function normalizeText(value: string): string {
 
 export function ComponentPalette({
   wireColor,
+  wireRouteStyle,
   onWireColorChange,
+  onWireRouteStyleChange,
   onAddComponent,
 }: ComponentPaletteProps) {
   const [query, setQuery] = useState('');
@@ -146,31 +150,61 @@ export function ComponentPalette({
         )}
       </div>
 
-      {/* Wire color picker */}
+      {/* Wire color & routing style picker */}
       <div
         style={{
           padding: 8,
           borderRadius: 6,
           background: '#111827',
           border: '1px solid #1e293b',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 7,
         }}
       >
-        <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>Cor do Fio (Jumper 3D)</div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {WIRE_COLORS.map((c) => (
+        <div>
+          <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>Cor do Fio (Jumper 3D)</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {WIRE_COLORS.map((c) => (
+              <button
+                key={c.hex}
+                title={c.name}
+                onClick={() => onWireColorChange(c.hex)}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: '50%',
+                  background: c.hex,
+                  border: wireColor === c.hex ? '2px solid #f8fafc' : '1px solid #475569',
+                  cursor: 'pointer',
+                }}
+              />
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {(
+            [
+              ['curved', 'Curvo'],
+              ['orthogonal', 'Ortogonal 90°'],
+            ] as const
+          ).map(([st, lbl]) => (
             <button
-              key={c.hex}
-              title={c.name}
-              onClick={() => onWireColorChange(c.hex)}
+              key={st}
+              onClick={() => onWireRouteStyleChange(st)}
               style={{
-                width: 22,
-                height: 22,
-                borderRadius: '50%',
-                background: c.hex,
-                border: wireColor === c.hex ? '2px solid #f8fafc' : '1px solid #475569',
+                flex: 1,
+                padding: '3px 5px',
+                borderRadius: 4,
+                border: `1px solid ${wireRouteStyle === st ? '#38bdf8' : '#334155'}`,
+                background: wireRouteStyle === st ? '#0369a1' : '#1e293b',
+                color: '#f8fafc',
+                fontSize: 10.5,
                 cursor: 'pointer',
               }}
-            />
+            >
+              {lbl}
+            </button>
           ))}
         </div>
       </div>
