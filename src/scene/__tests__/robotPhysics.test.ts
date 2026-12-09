@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_PROJECTS } from '../../projects/projectStore';
 import { solveCircuit } from '../../sim/circuitSolver';
 import { computeDcMotorDrive } from '../../sim/hbridge';
+import { sampleQuadratureEncoder } from '../../sim/stepper';
 import {
   ARENA_RAMPS,
   createArenaWorld,
+  createDefaultArenaConfig,
   getTerrainZoneAt,
   initRapier,
 } from '../PhysicsWorld';
-import { computeRadarRayLocal, resolveMountedRobotHardware } from '../RobotChassis';
+import { computeRadarRayLocal, createChassisPhysics, resolveMountedRobotHardware } from '../RobotChassis';
 
 describe('Rapier3D differential robot physics', () => {
   it('rolls forward smoothly without jumping when both wheels are driven forward', async () => {
@@ -246,5 +248,35 @@ describe('arena terrains, 3D ramps & DC voltage/load torque curve', () => {
     const iceSlide = coastOnZone(-1.45, -1.45);
     const asphaltSlide = coastOnZone(0, 0.0);
     expect(iceSlide).toBeGreaterThan(asphaltSlide * 2.5);
+  });
+
+  it('drives 4WD and tracked chassis smoothly without NaN, generates wheel encoder ticks, and supports custom arenaConfig (E7)', async () => {
+    const rapier = await initRapier();
+    const customArena = createDefaultArenaConfig();
+    customArena.obstacles = customArena.obstacles.filter((o) => o.id.startsWith('wall-'));
+
+    for (const driveMode of ['4wd', 'tracked'] as const) {
+      const world = createArenaWorld(rapier, 'obstacles', customArena);
+      const bodies = createChassisPhysics(rapier, world, { drive: driveMode });
+      expect(bodies.leftWheels).toHaveLength(2);
+      expect(bodies.rightWheels).toHaveLength(2);
+
+      let leftAngle = 0;
+      const dt = 1 / 60;
+      for (let i = 0; i < 60; i++) {
+        for (const lj of bodies.leftJoints) lj.configureMotorVelocity(10, 200);
+        for (const rj of bodies.rightJoints) rj.configureMotorVelocity(10, 200);
+        world.step();
+        leftAngle += bodies.leftWheels[0].angvel().x * dt;
+      }
+
+      const pos = bodies.chassis.translation();
+      expect(Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)).toBe(true);
+      expect(pos.z).toBeGreaterThan(0.15);
+
+      const enc = sampleQuadratureEncoder(leftAngle);
+      expect(Math.abs(enc.ticks)).toBeGreaterThan(5);
+      world.free();
+    }
   });
 });

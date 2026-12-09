@@ -1,10 +1,12 @@
 import { type ChangeEvent, lazy, Suspense, useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
+import type { ArenaConfig } from '../scene/PhysicsWorld';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
 import type { SimTelemetry } from '../sim/simBridge';
+import { ArenaEditorPanel } from './ArenaEditorPanel';
 import { CodeEditorPanel } from './CodeEditorPanel';
 
 const LabInstrumentsPanel = lazy(() =>
@@ -26,6 +28,10 @@ interface ControlPanelProps {
   probeCaptureSlot: 'A' | 'B' | null;
   probeA: string;
   probeB: string;
+  arenaConfig: ArenaConfig;
+  workbenchPhysics: boolean;
+  onArenaConfigChange: (next: ArenaConfig) => void;
+  onToggleWorkbenchPhysics: (enabled: boolean) => void;
   onProbeAChange: (node: string) => void;
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
@@ -62,6 +68,10 @@ export function ControlPanel({
   probeCaptureSlot,
   probeA,
   probeB,
+  arenaConfig,
+  workbenchPhysics,
+  onArenaConfigChange,
+  onToggleWorkbenchPhysics,
   onProbeAChange,
   onProbeBChange,
   onRequestProbeCapture,
@@ -764,6 +774,32 @@ export function ControlPanel({
 
             {selectedComp.type === 'robot_chassis' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#94a3b8' }}>Tração:</span>
+                  <select
+                    value={selectedComp.props?.chassisDrive ?? '2wd'}
+                    onChange={(e) =>
+                      onUpdateComponent(selectedComp.id, {
+                        props: {
+                          ...selectedComp.props,
+                          chassisDrive: e.target.value as '2wd' | '4wd' | 'tracked',
+                        },
+                      })
+                    }
+                    style={{
+                      padding: '3px 6px',
+                      borderRadius: 4,
+                      background: '#1e293b',
+                      color: '#f8fafc',
+                      border: '1px solid #334155',
+                      fontSize: 11,
+                    }}
+                  >
+                    <option value="2wd">2WD Diferencial</option>
+                    <option value="4wd">4WD Tração Integral</option>
+                    <option value="tracked">Esteira (Tank)</option>
+                  </select>
+                </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: '#94a3b8' }}>Alimentação (VCC):</span>
                   <strong style={{ color: (telemetry.robotBindings.supplyVoltage ?? 0) >= 3 ? '#4ade80' : '#f87171' }}>
@@ -963,6 +999,117 @@ export function ControlPanel({
                 </strong>
               </div>
             )}
+
+            {selectedComp.type === 'dht22' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#94a3b8' }}>Temp / Umidade:</span>
+                  <strong>
+                    {(selectedComp.props?.temperatureC ?? 24).toFixed(1)}°C ·{' '}
+                    {Math.round(selectedComp.props?.humidityPct ?? 55)}%
+                  </strong>
+                </div>
+                <input
+                  type="range"
+                  min={-20}
+                  max={60}
+                  step={0.5}
+                  value={selectedComp.props?.temperatureC ?? 24}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, temperatureC: Number(e.target.value) },
+                    })
+                  }
+                />
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={selectedComp.props?.humidityPct ?? 55}
+                  onChange={(e) =>
+                    liveUpdate(selectedComp.id, {
+                      props: { ...selectedComp.props, humidityPct: Number(e.target.value) },
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            {selectedComp.type === 'stepper_nema17' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>Ângulo NEMA 17:</span>
+                <strong style={{ color: '#f97316' }}>
+                  {Math.round(telemetry.stepperAngles[selectedComp.id] ?? 0)}°
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'lcd_16x2' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94a3b8' }}>LCD I2C 0x27:</span>
+                <strong
+                  style={{
+                    color: telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                      ? '#84cc16'
+                      : '#94a3b8',
+                  }}
+                >
+                  {telemetry.i2cBindings.some((b) => b.deviceId === selectedComp.id && b.powered)
+                    ? 'Ativo'
+                    : 'Aguardando I2C/VCC'}
+                </strong>
+              </div>
+            )}
+
+            {selectedComp.type === 'keypad_4x4' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ color: '#94a3b8', fontSize: 11 }}>
+                  Tecla: <strong>{selectedComp.props?.pressedKey ?? 'Nenhuma'}</strong>
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 3 }}>
+                  {['1', '2', '3', 'A', '4', '5', '6', 'B', '7', '8', '9', 'C', '*', '0', '#', 'D'].map((k) => (
+                    <button
+                      key={k}
+                      onMouseDown={() =>
+                        liveUpdate(selectedComp.id, { props: { ...selectedComp.props, pressedKey: k } })
+                      }
+                      onMouseUp={() =>
+                        liveUpdate(selectedComp.id, { props: { ...selectedComp.props, pressedKey: null } })
+                      }
+                      onMouseLeave={() => {
+                        if (selectedComp.props?.pressedKey === k) {
+                          liveUpdate(selectedComp.id, { props: { ...selectedComp.props, pressedKey: null } });
+                        }
+                      }}
+                      style={{
+                        padding: '3px 0',
+                        borderRadius: 4,
+                        border: '1px solid #334155',
+                        background: selectedComp.props?.pressedKey === k ? '#0284c7' : '#1e293b',
+                        color: '#f8fafc',
+                        fontSize: 11,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedComp.type === 'robot_arm_3dof' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                <span style={{ color: '#94a3b8' }}>Juntas (B/O/C/G):</span>
+                <strong style={{ color: '#38bdf8' }}>
+                  {Math.round(telemetry.armAngles[selectedComp.id]?.baseDeg ?? 90)}° /{' '}
+                  {Math.round(telemetry.armAngles[selectedComp.id]?.shoulderDeg ?? 90)}° /{' '}
+                  {Math.round(telemetry.armAngles[selectedComp.id]?.elbowDeg ?? 90)}° /{' '}
+                  {Math.round(telemetry.armAngles[selectedComp.id]?.gripDeg ?? 90)}°
+                </strong>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1099,6 +1246,12 @@ export function ControlPanel({
                 Adicione um ESP32, ESP32-S3, Pico W ou Raspberry Pi SBC na bancada para habilitar o broker MQTT / HTTP virtual.
               </div>
             )}
+            <ArenaEditorPanel
+              arenaConfig={arenaConfig}
+              workbenchPhysics={workbenchPhysics}
+              onChange={onArenaConfigChange}
+              onToggleWorkbenchPhysics={onToggleWorkbenchPhysics}
+            />
           </Suspense>
         )}
 

@@ -30,6 +30,22 @@ export interface RampSpec {
   color: string;
 }
 
+export interface ArenaGrabbable {
+  id: string;
+  shape: 'cube' | 'sphere';
+  position: [number, number, number];
+  radius: number;
+  mass: number;
+  color: string;
+}
+
+export interface ArenaConfig {
+  obstacles: ObstacleBox[];
+  terrains: TerrainZone[];
+  ramps: RampSpec[];
+  grabbables: ArenaGrabbable[];
+}
+
 export const ARENA_OBSTACLES: ObstacleBox[] = [
   // Front & side obstacles
   { id: 'obs-1', position: [0, 0.15, 1.4], halfExtents: [0.35, 0.15, 0.15], color: '#f97316' },
@@ -119,8 +135,28 @@ export const ARENA_RAMPS: RampSpec[] = [
   },
 ];
 
-export function getTerrainZoneAt(x: number, z: number): TerrainZone | null {
-  for (const zone of ARENA_TERRAINS) {
+export const ARENA_GRABBABLES: ArenaGrabbable[] = [
+  { id: 'grab-cube-1', shape: 'cube', position: [0.35, 0.04, 0.55], radius: 0.035, mass: 0.08, color: '#22c55e' },
+  { id: 'grab-sphere-1', shape: 'sphere', position: [-0.35, 0.04, 0.65], radius: 0.035, mass: 0.06, color: '#38bdf8' },
+];
+
+export const DEFAULT_ARENA_CONFIG: ArenaConfig = {
+  obstacles: ARENA_OBSTACLES,
+  terrains: ARENA_TERRAINS,
+  ramps: ARENA_RAMPS,
+  grabbables: ARENA_GRABBABLES,
+};
+
+export function createDefaultArenaConfig(): ArenaConfig {
+  return structuredClone(DEFAULT_ARENA_CONFIG);
+}
+
+export function getTerrainZoneAt(
+  x: number,
+  z: number,
+  terrains: TerrainZone[] = ARENA_TERRAINS,
+): TerrainZone | null {
+  for (const zone of terrains) {
     if (
       Math.abs(x - zone.center[0]) <= zone.halfExtents[0] &&
       Math.abs(z - zone.center[1]) <= zone.halfExtents[1]
@@ -166,7 +202,12 @@ export function initRapier(): Promise<typeof RAPIER> {
 
 export type ArenaMode = 'obstacles' | 'line-track';
 
-export function createArenaWorld(rapier: typeof RAPIER, mode: ArenaMode = 'obstacles'): RAPIER.World {
+export function createArenaWorld(
+  rapier: typeof RAPIER,
+  mode: ArenaMode = 'obstacles',
+  arenaConfig?: ArenaConfig,
+): RAPIER.World {
+  const cfg = arenaConfig ?? DEFAULT_ARENA_CONFIG;
   const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
 
@@ -181,8 +222,8 @@ export function createArenaWorld(rapier: typeof RAPIER, mode: ArenaMode = 'obsta
   // Obstacles and walls (only perimeter walls in line-track mode)
   const items =
     mode === 'obstacles'
-      ? ARENA_OBSTACLES
-      : ARENA_OBSTACLES.filter((o) => o.id.startsWith('wall-'));
+      ? cfg.obstacles
+      : cfg.obstacles.filter((o) => o.id.startsWith('wall-'));
 
   for (const obs of items) {
     const body = world.createRigidBody(
@@ -194,7 +235,7 @@ export function createArenaWorld(rapier: typeof RAPIER, mode: ArenaMode = 'obsta
 
   if (mode === 'obstacles') {
     // Terrain zones sit 2mm proud of y=0 (above Rapier's 1mm contact skin) so base ground friction doesn't bleed through
-    for (const zone of ARENA_TERRAINS) {
+    for (const zone of cfg.terrains) {
       const zBody = world.createRigidBody(
         rapier.RigidBodyDesc.fixed().setTranslation(zone.center[0], -0.008, zone.center[1]),
       );
@@ -204,7 +245,7 @@ export function createArenaWorld(rapier: typeof RAPIER, mode: ArenaMode = 'obsta
       world.createCollider(zCol, zBody);
     }
 
-    for (const ramp of ARENA_RAMPS) {
+    for (const ramp of cfg.ramps) {
       const q = eulerToQuat(...ramp.rotationEuler);
       const rBody = world.createRigidBody(
         rapier.RigidBodyDesc.fixed().setTranslation(...ramp.position).setRotation(q),
@@ -216,5 +257,16 @@ export function createArenaWorld(rapier: typeof RAPIER, mode: ArenaMode = 'obsta
     }
   }
 
+  return world;
+}
+
+export function createWorkbenchPhysicsWorld(rapier: typeof RAPIER): RAPIER.World {
+  const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 60;
+  const mat = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+  world.createCollider(
+    rapier.ColliderDesc.cuboid(0.4, 0.02, 0.3).setTranslation(0, -0.02, 0).setFriction(0.9),
+    mat,
+  );
   return world;
 }

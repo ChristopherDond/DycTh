@@ -27,7 +27,13 @@ export type ComponentType =
   | 'relay_5v'
   | 'l298n_module'
   | 'microsd_module'
-  | 'nrf24_radio';
+  | 'nrf24_radio'
+  | 'stepper_nema17'
+  | 'a4988'
+  | 'dht22'
+  | 'lcd_16x2'
+  | 'keypad_4x4'
+  | 'robot_arm_3dof';
 
 export type PinRole = 'power_5v' | 'power_3v3' | 'power_vbat' | 'gnd' | 'gpio' | 'pwm' | 'adc' | 'passive';
 
@@ -72,7 +78,11 @@ export interface PlacedComponent {
     tiltX?: number; // -90..90 deg (MPU6050 bench tilt)
     tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
+    chassisDrive?: '2wd' | '4wd' | 'tracked'; // robot chassis drivetrain mode (E7)
     batteryVoltage?: 7.4 | 11.1; // LiPo battery pack voltage (2S / 3S)
+    temperatureC?: number; // DHT22 ambient temperature (-40..80 C)
+    humidityPct?: number; // DHT22 relative humidity (0..100%)
+    pressedKey?: string | null; // Keypad 4x4 currently held key
     firmwarePresetId?: string;
     code?: string;
     hexOrBin?: string; // hex string, base64 uf2/bin/wasm, or python source
@@ -589,7 +599,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     type: 'robot_chassis',
     name: 'Chassi Robô + Ponte H',
     category: 'robotics',
-    description: 'Base diferencial 2WD (L298N integrada) conectada aos pinos da Arena 3D.',
+    description: 'Base diferencial 2WD/4WD/Esteira (L298N + encoders A/B) conectada à Arena 3D.',
     size: [0.095, 0.020, 0.115],
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.032, 0.012, -0.040], role: 'passive' },
@@ -600,6 +610,10 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'IN3', label: 'IN3', localPos: [0.008, 0.012, -0.040], role: 'passive' },
       { id: 'IN4', label: 'IN4', localPos: [0.016, 0.012, -0.040], role: 'passive' },
       { id: 'ENB', label: 'ENB', localPos: [0.024, 0.012, -0.040], role: 'passive' },
+      { id: 'ENC_LA', label: 'ENC_LA', localPos: [-0.018, 0.012, 0.042], role: 'passive' },
+      { id: 'ENC_LB', label: 'ENC_LB', localPos: [-0.006, 0.012, 0.042], role: 'passive' },
+      { id: 'ENC_RA', label: 'ENC_RA', localPos: [0.006, 0.012, 0.042], role: 'passive' },
+      { id: 'ENC_RB', label: 'ENC_RB', localPos: [0.018, 0.012, 0.042], role: 'passive' },
     ],
   },
   battery_5v: {
@@ -747,6 +761,95 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'IN3', label: 'IN3', localPos: [0.009, 0.008, -0.021], role: 'passive' },
       { id: 'IN4', label: 'IN4', localPos: [0.015, 0.008, -0.021], role: 'passive' },
       { id: 'ENB', label: 'ENB', localPos: [0.021, 0.008, -0.021], role: 'passive' },
+    ],
+  },
+  stepper_nema17: {
+    type: 'stepper_nema17',
+    name: 'Motor de Passo NEMA 17',
+    category: 'output',
+    description: 'Motor bipolar 200 passos/volta (1.8°/passo) controlado pelo driver A4988.',
+    size: [0.042, 0.042, 0.042],
+    pins: [
+      { id: 'A+', label: 'A+', localPos: [-0.009, 0.006, 0.022], role: 'passive' },
+      { id: 'A-', label: 'A-', localPos: [-0.003, 0.006, 0.022], role: 'passive' },
+      { id: 'B+', label: 'B+', localPos: [0.003, 0.006, 0.022], role: 'passive' },
+      { id: 'B-', label: 'B-', localPos: [0.009, 0.006, 0.022], role: 'passive' },
+    ],
+  },
+  a4988: {
+    type: 'a4988',
+    name: 'Driver Stepper A4988',
+    category: 'robotics',
+    description: 'Driver microstepping para NEMA 17 via pinos STEP, DIR e EN (ativo LOW).',
+    size: [0.022, 0.012, 0.020],
+    pins: [
+      { id: 'VDD', label: 'VDD', localPos: [-0.009, 0.006, -0.008], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [-0.009, 0.006, -0.003], role: 'passive' },
+      { id: 'STEP', label: 'STEP', localPos: [-0.009, 0.006, 0.002], role: 'passive' },
+      { id: 'DIR', label: 'DIR', localPos: [-0.009, 0.006, 0.007], role: 'passive' },
+      { id: 'EN', label: 'EN', localPos: [-0.003, 0.006, 0.008], role: 'passive' },
+      { id: 'VMOT', label: 'VMOT', localPos: [0.009, 0.006, -0.008], role: 'passive' },
+      { id: '1A', label: '1A', localPos: [0.009, 0.006, -0.003], role: 'passive' },
+      { id: '1B', label: '1B', localPos: [0.009, 0.006, 0.002], role: 'passive' },
+      { id: '2A', label: '2A', localPos: [0.009, 0.006, 0.007], role: 'passive' },
+      { id: '2B', label: '2B', localPos: [0.003, 0.006, 0.008], role: 'passive' },
+    ],
+  },
+  dht22: {
+    type: 'dht22',
+    name: 'Sensor DHT22 (Temp/Umid)',
+    category: 'sensor',
+    description: 'Sensor ambiental de temperatura (-40..80°C) e umidade (0..100%) ajustáveis no inspetor.',
+    size: [0.020, 0.026, 0.012],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.005, 0.005, 0.007], role: 'passive' },
+      { id: 'DATA', label: 'DATA', localPos: [0, 0.005, 0.007], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [0.005, 0.005, 0.007], role: 'passive' },
+    ],
+  },
+  lcd_16x2: {
+    type: 'lcd_16x2',
+    name: 'Display LCD 16×2 (I2C)',
+    category: 'output',
+    description: 'LCD alfanumérico 16×2 com mochila PCF8574 I2C (endereço 0x27) renderizado em 3D.',
+    size: [0.080, 0.014, 0.036],
+    pins: [
+      { id: 'GND', label: 'GND', localPos: [-0.038, 0.006, -0.009], role: 'passive' },
+      { id: 'VCC', label: 'VCC', localPos: [-0.038, 0.006, -0.003], role: 'passive' },
+      { id: 'SDA', label: 'SDA', localPos: [-0.038, 0.006, 0.003], role: 'passive' },
+      { id: 'SCL', label: 'SCL', localPos: [-0.038, 0.006, 0.009], role: 'passive' },
+    ],
+  },
+  keypad_4x4: {
+    type: 'keypad_4x4',
+    name: 'Teclado Matricial 4×4',
+    category: 'input',
+    description: 'Teclado matricial clicável em 3D (R1–R4 × C1–C4). Fecha contato elétrico na tecla pressionada.',
+    size: [0.068, 0.008, 0.072],
+    pins: [
+      { id: 'R1', label: 'R1', localPos: [-0.0175, 0.005, 0.036], role: 'passive' },
+      { id: 'R2', label: 'R2', localPos: [-0.0125, 0.005, 0.036], role: 'passive' },
+      { id: 'R3', label: 'R3', localPos: [-0.0075, 0.005, 0.036], role: 'passive' },
+      { id: 'R4', label: 'R4', localPos: [-0.0025, 0.005, 0.036], role: 'passive' },
+      { id: 'C1', label: 'C1', localPos: [0.0025, 0.005, 0.036], role: 'passive' },
+      { id: 'C2', label: 'C2', localPos: [0.0075, 0.005, 0.036], role: 'passive' },
+      { id: 'C3', label: 'C3', localPos: [0.0125, 0.005, 0.036], role: 'passive' },
+      { id: 'C4', label: 'C4', localPos: [0.0175, 0.005, 0.036], role: 'passive' },
+    ],
+  },
+  robot_arm_3dof: {
+    type: 'robot_arm_3dof',
+    name: 'Braço Robótico 3-DOF + Garra',
+    category: 'robotics',
+    description: 'Braço articulado Rapier3D (Base, Ombro, Cotovelo e Garra) controlado por sinais PWM de servo.',
+    size: [0.072, 0.085, 0.072],
+    pins: [
+      { id: 'VCC', label: 'VCC', localPos: [-0.015, 0.006, 0.034], role: 'passive' },
+      { id: 'GND', label: 'GND', localPos: [-0.009, 0.006, 0.034], role: 'passive' },
+      { id: 'BASE', label: 'BASE', localPos: [-0.003, 0.006, 0.034], role: 'passive' },
+      { id: 'SHOULDER', label: 'OMBRO', localPos: [0.003, 0.006, 0.034], role: 'passive' },
+      { id: 'ELBOW', label: 'COTOV.', localPos: [0.009, 0.006, 0.034], role: 'passive' },
+      { id: 'GRIP', label: 'GARRA', localPos: [0.015, 0.006, 0.034], role: 'passive' },
     ],
   },
 };

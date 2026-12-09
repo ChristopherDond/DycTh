@@ -6,13 +6,15 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { WorkspaceViewMode } from '../projects/projectStore';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
+import { ArticulatedArmPhysics, DynamicGrabbables } from './ArticulatedArmPhysics';
 import { createTrackCanvas } from './lineTrack';
 import {
-  ARENA_OBSTACLES,
-  ARENA_RAMPS,
-  ARENA_TERRAINS,
+  type ArenaConfig,
+  type ArenaGrabbable,
   ArenaMode,
   createArenaWorld,
+  createWorkbenchPhysicsWorld,
+  DEFAULT_ARENA_CONFIG,
   initRapier,
   markWorldFreed,
 } from './PhysicsWorld';
@@ -26,6 +28,8 @@ interface SceneCanvasProps {
   telemetry: SimTelemetry;
   bridge: SimBridge;
   resetCounter: number;
+  arenaConfig?: ArenaConfig;
+  workbenchPhysics?: boolean;
   selectedComponentId: string | null;
   selectedWireId: string | null;
   pendingWireStart: PendingWireStart | null;
@@ -37,8 +41,14 @@ interface SceneCanvasProps {
   onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
+  onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
 }
+
+const WORKBENCH_TEST_BLOCKS: ArenaGrabbable[] = [
+  { id: 'wb-cube', shape: 'cube', position: [0.02, 0.014, -0.05], radius: 0.011, mass: 0.02, color: '#22c55e' },
+  { id: 'wb-sphere', shape: 'sphere', position: [-0.03, 0.014, -0.06], radius: 0.011, mass: 0.02, color: '#38bdf8' },
+];
 
 export function SceneCanvas({
   viewMode,
@@ -47,6 +57,8 @@ export function SceneCanvas({
   telemetry,
   bridge,
   resetCounter,
+  arenaConfig,
+  workbenchPhysics = false,
   selectedComponentId,
   selectedWireId,
   pendingWireStart,
@@ -58,10 +70,14 @@ export function SceneCanvas({
   onDragEnd,
   onPinClick,
   onButtonPress,
+  onKeypadPress,
   onHoverPin,
 }: SceneCanvasProps) {
   const [dragging, setDragging] = useState(false);
   const arenaMode: ArenaMode = viewMode === 'line-track' ? 'line-track' : 'obstacles';
+  const activeArena = arenaConfig ?? DEFAULT_ARENA_CONFIG;
+  const armComp = useMemo(() => components.find((c) => c.type === 'robot_arm_3dof') ?? null, [components]);
+  const hasChassis = useMemo(() => components.some((c) => c.type === 'robot_chassis'), [components]);
 
   const [rapierState, setRapierState] = useState<{
     rapier: typeof RAPIER;
@@ -76,7 +92,8 @@ export function SceneCanvas({
   }, []);
 
   useEffect(() => {
-    if (viewMode === 'workbench') {
+    const needPhysics = viewMode !== 'workbench' || workbenchPhysics;
+    if (!needPhysics) {
       setRapierState(null);
       return;
     }
@@ -85,7 +102,10 @@ export function SceneCanvas({
 
     initRapier().then((rapier) => {
       if (!active) return;
-      createdWorld = createArenaWorld(rapier, arenaMode);
+      createdWorld =
+        viewMode === 'workbench'
+          ? createWorkbenchPhysicsWorld(rapier)
+          : createArenaWorld(rapier, arenaMode, activeArena);
       setRapierState({ rapier, world: createdWorld });
     });
 
@@ -99,12 +119,12 @@ export function SceneCanvas({
         queueMicrotask(() => w.free());
       }
     };
-  }, [viewMode, arenaMode]);
+  }, [viewMode, arenaMode, workbenchPhysics, activeArena]);
 
   const visibleObstacles =
     arenaMode === 'obstacles'
-      ? ARENA_OBSTACLES
-      : ARENA_OBSTACLES.filter((o) => o.id.startsWith('wall-'));
+      ? activeArena.obstacles
+      : activeArena.obstacles.filter((o) => o.id.startsWith('wall-'));
 
   const cameraPos: [number, number, number] =
     viewMode === 'workbench' ? [0, 0.34, 0.24] : [1.8, 1.8, 2.2];
@@ -147,9 +167,39 @@ export function SceneCanvas({
               onDragEnd={onDragEnd}
               onPinClick={onPinClick}
               onButtonPress={onButtonPress}
+              onKeypadPress={onKeypadPress}
               onHoverPin={onHoverPin}
               onDraggingChange={setDragging}
             />
+            {workbenchPhysics && rapierState && (
+              <>
+                <DynamicGrabbables
+                  rapier={rapierState.rapier}
+                  world={rapierState.world}
+                  grabbables={WORKBENCH_TEST_BLOCKS}
+                  resetCounter={resetCounter}
+                  stepWorldSelf
+                  running={telemetry.running}
+                />
+                {armComp && (
+                  <ArticulatedArmPhysics
+                    rapier={rapierState.rapier}
+                    world={rapierState.world}
+                    origin={[armComp.position[0], 0, armComp.position[2]]}
+                    scale={0.32}
+                    angles={
+                      telemetry.armAngles[armComp.id] ?? {
+                        baseDeg: 90,
+                        shoulderDeg: 90,
+                        elbowDeg: 90,
+                        gripDeg: 90,
+                      }
+                    }
+                    resetCounter={resetCounter}
+                  />
+                )}
+              </>
+            )}
             <ContactShadows position={[0, 0.0005, 0]} opacity={0.45} scale={0.75} blur={1.8} far={0.15} />
           </>
         ) : (
@@ -181,7 +231,7 @@ export function SceneCanvas({
               </mesh>
             ))}
             {arenaMode === 'obstacles' &&
-              ARENA_TERRAINS.map((zone) => (
+              activeArena.terrains.map((zone) => (
                 <mesh
                   key={zone.id}
                   position={[zone.center[0], 0.001, zone.center[1]]}
@@ -198,7 +248,7 @@ export function SceneCanvas({
                 </mesh>
               ))}
             {arenaMode === 'obstacles' &&
-              ARENA_RAMPS.map((ramp) => (
+              activeArena.ramps.map((ramp) => (
                 <mesh
                   key={ramp.id}
                   position={ramp.position}
@@ -213,15 +263,45 @@ export function SceneCanvas({
                 </mesh>
               ))}
             {rapierState && (
-              <RobotChassis
-                rapier={rapierState.rapier}
-                world={rapierState.world}
-                bridge={bridge}
-                telemetry={telemetry}
-                components={components}
-                resetCounter={resetCounter}
-                arenaMode={arenaMode}
-              />
+              <>
+                <RobotChassis
+                  rapier={rapierState.rapier}
+                  world={rapierState.world}
+                  bridge={bridge}
+                  telemetry={telemetry}
+                  components={components}
+                  resetCounter={resetCounter}
+                  arenaMode={arenaMode}
+                  arenaTerrains={activeArena.terrains}
+                />
+                {arenaMode === 'obstacles' && activeArena.grabbables.length > 0 && (
+                  <DynamicGrabbables
+                    rapier={rapierState.rapier}
+                    world={rapierState.world}
+                    grabbables={activeArena.grabbables}
+                    resetCounter={resetCounter}
+                    stepWorldSelf={!hasChassis}
+                    running={telemetry.running}
+                  />
+                )}
+                {arenaMode === 'obstacles' && armComp && (
+                  <ArticulatedArmPhysics
+                    rapier={rapierState.rapier}
+                    world={rapierState.world}
+                    origin={[0.35, 0, 0.35]}
+                    scale={1.0}
+                    angles={
+                      telemetry.armAngles[armComp.id] ?? {
+                        baseDeg: 90,
+                        shoulderDeg: 90,
+                        elbowDeg: 90,
+                        gripDeg: 90,
+                      }
+                    }
+                    resetCounter={resetCounter}
+                  />
+                )}
+              </>
             )}
           </>
         )}

@@ -28,6 +28,7 @@ interface WorkbenchSceneProps {
   onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
+  onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
   onDraggingChange: (dragging: boolean) => void;
 }
@@ -52,6 +53,7 @@ export function WorkbenchScene({
   onDragEnd,
   onPinClick,
   onButtonPress,
+  onKeypadPress,
   onHoverPin,
   onDraggingChange,
 }: WorkbenchSceneProps) {
@@ -248,6 +250,7 @@ export function WorkbenchScene({
           }}
           onPinClick={handleSafePinClick}
           onButtonPress={onButtonPress}
+          onKeypadPress={onKeypadPress}
           onHoverPin={onHoverPin}
         />
       ))}

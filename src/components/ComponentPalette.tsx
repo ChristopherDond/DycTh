@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, ComponentType } from '../catalog/components';
+import { ComponentIcon } from './ComponentIcon';
 
 interface ComponentPaletteProps {
   wireColor: string;
@@ -38,9 +39,9 @@ const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
     title: 'Comunicação & Armazenamento',
     types: ['microsd_module', 'nrf24_radio'],
   },
-  { title: 'Entradas & Sensores', types: ['button', 'potentiometer', 'ldr', 'mpu6050', 'hcsr04', 'ir_sensor'] },
-  { title: 'Saídas & Displays', types: ['led', 'neopixel', 'oled_ssd1306', 'relay_5v', 'servo', 'buzzer'] },
-  { title: 'Robótica & Drivers', types: ['robot_chassis', 'l298n_module'] },
+  { title: 'Entradas & Sensores', types: ['button', 'keypad_4x4', 'potentiometer', 'ldr', 'dht22', 'mpu6050', 'hcsr04', 'ir_sensor'] },
+  { title: 'Saídas & Displays', types: ['led', 'neopixel', 'oled_ssd1306', 'lcd_16x2', 'relay_5v', 'servo', 'stepper_nema17', 'buzzer'] },
+  { title: 'Robótica & Drivers', types: ['robot_chassis', 'robot_arm_3dof', 'l298n_module', 'a4988'] },
 ];
 
 function normalizeText(value: string): string {
@@ -214,17 +215,23 @@ export function ComponentPalette({
                       title={def.description}
                       onClick={() => onAddComponent(type)}
                       style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
                         textAlign: 'left',
-                        padding: '6px 8px',
+                        padding: '5px 7px',
                         borderRadius: 6,
                         border: '1px solid #1e293b',
                         background: '#1e293b',
                         color: '#e2e8f0',
-                        fontSize: 12,
+                        fontSize: 11.5,
                         cursor: 'pointer',
                       }}
                     >
-                      + {def.name}
+                      <ComponentIcon type={type} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {def.name}
+                      </span>
                     </button>
                   );
                 })}

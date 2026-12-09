@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
+import type { ArenaConfig } from '../scene/PhysicsWorld';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
@@ -12,6 +13,8 @@ export interface SimProject {
   viewMode: WorkspaceViewMode;
   components: PlacedComponent[];
   wires: WireConnection[];
+  /** Optional editable 3D Arena layout (E7) — remains optional for .dycth.json compatibility */
+  arenaConfig?: ArenaConfig;
 }
 
 export const BLANK_PROJECT: SimProject = {

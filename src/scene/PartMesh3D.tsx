@@ -24,6 +24,14 @@ import {
   Relay5vMesh,
 } from './parts/ModulesE3Meshes';
 import { BatteryLipoMesh, MicroSdMesh, Nrf24Mesh, Regulator7805Mesh } from './parts/ModulesE6Meshes';
+import {
+  A4988Mesh,
+  Dht22Mesh,
+  Keypad4x4Mesh,
+  Lcd1602Mesh,
+  RobotArm3DofMesh,
+  StepperNema17Mesh,
+} from './parts/ModulesE7Meshes';
 import { LedMesh, PotentiometerMesh, PushButtonMesh, ResistorMesh, SmokePuff } from './parts/PassiveMeshes';
 import {
   Battery5vMesh,
@@ -44,6 +52,7 @@ interface PartMesh3DProps {
   onStartDrag: (id: string, clientX: number, clientY: number) => void;
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
+  onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
 }
 
@@ -57,6 +66,7 @@ export function PartMesh3D({
   onStartDrag,
   onPinClick,
   onButtonPress,
+  onKeypadPress,
   onHoverPin,
 }: PartMesh3DProps) {
   const def = COMPONENT_CATALOG[component.type];
@@ -136,6 +146,32 @@ export function PartMesh3D({
         return <MicroSdMesh />;
       case 'nrf24_radio':
         return <Nrf24Mesh />;
+      case 'stepper_nema17':
+        return <StepperNema17Mesh angleDeg={telemetry.stepperAngles[component.id] ?? 0} />;
+      case 'a4988':
+        return <A4988Mesh />;
+      case 'dht22':
+        return <Dht22Mesh />;
+      case 'lcd_16x2':
+        return <Lcd1602Mesh state={telemetry.lcdDisplays[component.id]} />;
+      case 'keypad_4x4':
+        return (
+          <Keypad4x4Mesh
+            pressedKey={component.props?.pressedKey}
+            onKeyPress={(k) => onKeypadPress?.(component.id, k)}
+          />
+        );
+      case 'robot_arm_3dof': {
+        const a = telemetry.armAngles[component.id];
+        return (
+          <RobotArm3DofMesh
+            baseDeg={a?.baseDeg ?? 90}
+            shoulderDeg={a?.shoulderDeg ?? 90}
+            elbowDeg={a?.elbowDeg ?? 90}
+            gripDeg={a?.gripDeg ?? 90}
+          />
+        );
+      }
       case 'oled_ssd1306':
         return <OledSsd1306Mesh buffer={telemetry.oledBuffers[component.id]} />;
       case 'mpu6050':
