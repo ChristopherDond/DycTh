@@ -5,13 +5,18 @@ interface CodeEditorPanelProps {
   board?: McuBoardType;
   code: string;
   onChange: (code: string) => void;
-  onCompiledBinary: (binary: string, format: 'hex' | 'uf2' | 'bin' | 'wasm') => void;
+  onCompiledBinary: (binary: string, format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py') => void;
 }
 
 const BOARD_LABELS: Record<McuBoardType, string> = {
   arduino_uno: 'Código Arduino Uno (.ino → .hex)',
+  arduino_nano: 'Código Arduino Nano (.ino → .hex)',
+  arduino_mega: 'Código Arduino Mega 2560 (.ino → .hex)',
   rpi_pico: 'Código Raspberry Pi Pico (.ino → .uf2)',
+  rpi_pico_w: 'Código Raspberry Pi Pico W (.ino → .uf2)',
   esp32_devkit: 'Código ESP32 (.ino → .wasm)',
+  esp32_s3: 'Código ESP32-S3 (.ino → .wasm)',
+  rpi_sbc: 'Script Python Raspberry Pi (offline)',
 };
 
 export function CodeEditorPanel({
@@ -24,6 +29,11 @@ export function CodeEditorPanel({
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleCompile = async () => {
+    if (board === 'rpi_sbc') {
+      onCompiledBinary(code, 'py');
+      setStatus({ ok: true, text: 'Script Python carregado na Raspberry Pi SBC' });
+      return;
+    }
     setCompiling(true);
     setStatus(null);
     const t0 = performance.now();
@@ -82,7 +92,7 @@ export function CodeEditorPanel({
             cursor: compiling ? 'wait' : 'pointer',
           }}
         >
-          {compiling ? 'Compilando...' : 'Compilar & Carregar'}
+          {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
         </button>
       </div>
       <textarea

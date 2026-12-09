@@ -17,8 +17,27 @@ const WIRE_COLORS = [
 ];
 
 const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
-  { title: 'Placas (MCU)', types: ['arduino_uno', 'rpi_pico', 'esp32_devkit'] },
-  { title: 'Protoboard & Energia', types: ['breadboard', 'resistor', 'battery_5v'] },
+  {
+    title: 'Placas (MCU & SBC)',
+    types: [
+      'arduino_uno',
+      'arduino_nano',
+      'arduino_mega',
+      'rpi_pico',
+      'rpi_pico_w',
+      'esp32_devkit',
+      'esp32_s3',
+      'rpi_sbc',
+    ],
+  },
+  {
+    title: 'Protoboard & Energia',
+    types: ['breadboard', 'resistor', 'battery_5v', 'battery_lipo', 'regulator_7805'],
+  },
+  {
+    title: 'Comunicação & Armazenamento',
+    types: ['microsd_module', 'nrf24_radio'],
+  },
   { title: 'Entradas & Sensores', types: ['button', 'potentiometer', 'ldr', 'mpu6050', 'hcsr04', 'ir_sensor'] },
   { title: 'Saídas & Displays', types: ['led', 'neopixel', 'oled_ssd1306', 'relay_5v', 'servo', 'buzzer'] },
   { title: 'Robótica & Drivers', types: ['robot_chassis', 'l298n_module'] },

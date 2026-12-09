@@ -1,23 +1,24 @@
 # Contexto Técnico — DycTh 3D (Handoff para Próximas Etapas)
 
-Documento de referência arquitetural para agentes trabalhando nas etapas **E6–E8**. Consulte `AGENTS.md` para comandos/regras curtas e `ROADMAP.md` para status dos marcos.
+Documento de referência arquitetural para agentes trabalhando nas etapas **E7–E8**. Consulte `AGENTS.md` para comandos/regras curtas e `ROADMAP.md` para status dos marcos.
 
 ---
 
-## 1. Estado Atual Implementado (Etapas VS1–VS4 + E1–E5)
+## 1. Estado Atual Implementado (Etapas VS1–VS4 + E1–E6)
 
-- **Commits base:** `c15a84e` (E2), `79bb646` (E3), `520a9bf` (E4) + E5 no branch `christopherdondici/feat/pbr-3d-models-and-roadmap`.
-- **Suíte atual verificada:** `15` arquivos de teste / `59` testes passando (`npm test`), `npx tsc --noEmit` limpo, `npm run build` sem chunks vazios.
+- **Commits base:** `c15a84e` (E2), `79bb646` (E3), `520a9bf` (E4), `ea3ff8f` (E5) + E6 no branch `christopherdondici/feat/pbr-3d-models-and-roadmap`.
+- **Suíte atual verificada:** `17` arquivos de teste / `67` testes passando (`npm test`), `npx tsc --noEmit` limpo, `npm run build` sem chunks vazios.
 - **Arquitetura de execução:**
-  - **UI & Estado (`src/App.tsx`, `src/hooks/useCircuitHistory.ts`):** gerencia `components: PlacedComponent[]` e `wires: WireConnection[]` com histórico Undo/Redo (`50` snapshots, batch de arraste), `viewMode` (`workbench | obstacles | line-track`), `BLANK_PROJECT` / `STARTER_PROJECTS` / `localStorage` (`src/projects/projectStore.ts`, `deleteSavedProject`, `duplicateProject`, `findFreeSlotXZ`), `SelectionToolbar.tsx`, atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+D`, `Escape`), busca/categorias recolhíveis em `ComponentPalette.tsx` e abas compactas em `ControlPanel.tsx` (`Código` | `Lab & IoT` | `Inspetor` | `Serial`).
-  - **Bridge & Worker (`src/sim/simBridge.ts` → `src/sim/simWorker.ts`):** Worker ES executa em loop (`stepFrame`) o solver elétrico (`src/sim/circuitSolver.ts`) e os runners de MCU:
-    - `AvrUnoRunner` (`avr8js`, `AVRTWI` I2C, `Ws2812Decoder`, HC-SR04 echo timing)
-    - `Rp2040PicoRunner` (`rp2040js`, `RPI2C` I2C, `.uf2`/`.bin`/`.hex`)
-    - `Esp32WasmRunner` (`@hdevlop/esp32-wasm`, I2C hooks, `pixelsShow`, `tcpConnect` roteado para `VirtualMqttBroker` + `httpOverFetch` em `src/sim/iot/mqttBridge.ts`)
-  - **Barramento I2C & Módulos (`src/sim/i2c/`):** `i2cBus.ts`, `ssd1306.ts` (`0x3C`, framebuffer 128×64), `mpu6050.ts` (`0x68`).
-  - **Bancada & Cena 3D (`src/scene/`):** `SceneCanvas.tsx` (lazy), `WorkbenchScene.tsx`, `BreadboardMesh.tsx` (420 furos via `instancedMesh`), `breadboardSnap.ts`, `PartMesh3D.tsx`, `GltfPart.tsx` + malhas modulares em `src/scene/parts/`.
-  - **Física Arena (`src/scene/PhysicsWorld.tsx` + `src/scene/RobotChassis.tsx`):** `Rapier3D` monta chassi diferencial + hardware real conectado (`resolveMountedRobotHardware`), raycast HC-SR04 (com servo radar `computeRadarRayLocal`), sensores IR (`lineTrack.ts`), rampas 10°, terrenos (`asphalt`, `grass`, `ice`) e curva torque-velocidade DC (`src/sim/hbridge.ts`).
-  - **Compilação (`server/compilerMiddleware.ts`):** endpoint `POST /api/compile` (Vite dev) com cache SHA-256 para `arduino_uno`, `rpi_pico` e `esp32_devkit`.
+  - **UI & Estado (`src/App.tsx`, `src/hooks/useCircuitHistory.ts`):** gerencia `components: PlacedComponent[]` e `wires: WireConnection[]` com histórico Undo/Redo (`50` snapshots, batch de arraste), `viewMode` (`workbench | obstacles | line-track`), `BLANK_PROJECT` / `STARTER_PROJECTS` / `localStorage` (`src/projects/projectStore.ts`, `deleteSavedProject`, `duplicateProject`, `findFreeSlotXZ`), `SelectionToolbar.tsx`, atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+D`, `Escape`), busca/categorias recolhíveis em `ComponentPalette.tsx` e abas compactas em `ControlPanel.tsx` (`Código` | `Lab & IoT` | `Inspetor` | `Serial`) com orçamento `mA`.
+  - **Bridge & Worker (`src/sim/simBridge.ts` → `src/sim/simWorker.ts`):** Worker ES executa em loop (`stepFrame`) o solver elétrico (`src/sim/circuitSolver.ts` — incluindo `battery_lipo`, `regulator_7805`, `reverse_polarity`, `powerBudget`/`power_overload`, `spiBindings` e `uartLinks` inter-placas) e os runners de MCU:
+    - `AvrUnoRunner` (`avr8js`: `arduino_uno`, `arduino_nano` com `A6/A7`, `arduino_mega` ATmega2560 com `D0–D53`/`A0–A15`/4 UARTs, `AVRTWI` I2C, `AVRSPI`, `Ws2812Decoder`, HC-SR04 echo timing)
+    - `Rp2040PicoRunner` (`rp2040js`: `rpi_pico` e `rpi_pico_w` com ponte CYW43 → `VirtualMqttBroker`, `RPI2C`, `RPSPI`, `RPUART`, `.uf2`/`.bin`/`.hex`)
+    - `Esp32WasmRunner` (`@hdevlop/esp32-wasm`: `esp32_devkit` e `esp32_s3`, I2C/SPI/UART hooks, `pixelsShow`, `tcpConnect` → `VirtualMqttBroker` + `httpOverFetch`)
+    - `RpiPythonRunner` (`src/sim/mcu/rpiPythonRunner.ts` + `rpiPresets.ts`: VM Python cooperativa offline para `rpi_sbc` suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial`, `paho.mqtt`, `print`)
+  - **Barramentos I2C & SPI (`src/sim/i2c/`, `src/sim/spi/spiBus.ts`):** `i2cBus.ts`, `ssd1306.ts` (`0x3C`), `mpu6050.ts` (`0x68`), `SpiControllerBridge`, `MicroSdSpiDevice` (blocos/arquivos em memória) e `Nrf24RadioDevice` + `VirtualRfAir`.
+  - **Bancada & Cena 3D (`src/scene/`):** `SceneCanvas.tsx` (lazy), `WorkbenchScene.tsx`, `BreadboardMesh.tsx` (420 furos via `instancedMesh`), `breadboardSnap.ts` (inclui encaixe dual-row do `arduino_nano`), `PartMesh3D.tsx`, `GltfPart.tsx` + malhas PBR em `src/scene/parts/` (`McuMeshes.tsx`, `ModulesE3Meshes.tsx`, `ModulesE6Meshes.tsx`).
+  - **Física Arena (`src/scene/PhysicsWorld.tsx` + `src/scene/RobotChassis.tsx`):** `Rapier3D` monta chassi diferencial + hardware real conectado (`resolveMountedRobotHardware` suportando todas as 8 placas), raycast HC-SR04 (com servo radar `computeRadarRayLocal`), sensores IR (`lineTrack.ts`), rampas 10°, terrenos (`asphalt`, `grass`, `ice`) e curva torque-velocidade DC (`src/sim/hbridge.ts`).
+  - **Compilação (`server/compilerMiddleware.ts`):** endpoint `POST /api/compile` (Vite dev) com cache SHA-256 para `arduino_uno`, `arduino_nano`, `arduino_mega`, `rpi_pico`, `rpi_pico_w`, `esp32_devkit` e `esp32_s3`.
 
 ---
 
@@ -36,22 +37,10 @@ Documento de referência arquitetural para agentes trabalhando nas etapas **E6�
 ### Etapa E5 — UX Intuitiva, Bancada Livre & Qualidade de Vida (CONCLUÍDA)
 - Implementada com `BLANK_PROJECT`, `deleteSavedProject`, `duplicateProject`, `findFreeSlotXZ`, `useCircuitHistory`, distinção clique vs. arraste (`> 4px`), `SelectionToolbar.tsx`, atalhos globais, busca/categorias recolhíveis em `ComponentPalette.tsx` e abas com indicador de falhas em `ControlPanel.tsx`.
 
-### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos (PRÓXIMA)
-**Objetivo:** Expandir para múltiplas famílias Arduino/ESP32 e Raspberry Pi programável em Python, com SPI, UART inter-placas e proteção elétrica realista.
-- **Novas Placas (`components.ts`, `McuMeshes.tsx`, `avrRunner.ts`, `compilerMiddleware.ts`):**
-  - `arduino_nano` (`D0–D13`, `A0–A7`, FQBN `arduino:avr:nano`, footprint opcional na protoboard).
-  - `arduino_mega` (ATmega2560 no `avr8js`: `D0–D53`, `A0–A15`, 4 UARTs `TX0/RX0..TX3/RX3`, ports estendidos, FQBN `arduino:avr:mega`).
-  - `rpi_pico_w` (`rp2040js` + bridge Wi-Fi virtual CYW43 conectado ao `VirtualMqttBroker`) e `esp32_s3` (pinagem S3 + presets).
-- **Raspberry Pi SBC Python (`src/sim/mcu/rpiPythonRunner.ts`, `rpiPresets.ts`):**
-  - Placa `rpi_sbc` (header 40 pinos `GPIO2–GPIO27`, I2C `SDA1/SCL1`, SPI `MOSI/MISO/SCLK/CE0`, `TXD/RXD`, `3V3`/`5V`/`GND`).
-  - Runner cooperativo offline no `simWorker.ts` suportando subset Python real (`gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2.SMBus`, `spidev.SpiDev`, `serial.Serial`, `paho.mqtt`, `print`) fatiado por `durationUs` sem exigir boot Linux ARM64 nem CDN externo.
-- **Protocolos & Energia (`src/sim/spi/spiBus.ts`, `circuitSolver.ts`, `simWorker.ts`):**
-  - Barramento SPI compartilhado (`AVRSPI`, `RPSPI`, ESP32 e `spidev`) ligado a `microsd_module` (sistema de arquivos em memória) e `nrf24_radio`.
-  - Ligação UART inter-placas (`TX ↔ RX` entre quaisquer MCUs conectadas na mesa) trocando bytes serialmente.
-  - Fontes `battery_lipo` (`7.4V`/`11.1V`), `regulator_7805` (conversão para `5V` com limite de corrente), orçamento total em `mA` e detecção de `reverse_polarity` / sobrecarga.
-- **Verificação E6:** testes `spiBus.test.ts`, `rpiPythonRunner.test.ts`, expansão de `avrIntegration.test.ts` e `circuitSolver.test.ts`.
+### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos (CONCLUÍDA)
+- Implementadas as placas `arduino_nano`, `arduino_mega`, `rpi_pico_w`, `esp32_s3` e `rpi_sbc` (com VM Python cooperativa `rpiPythonRunner.ts` + `rpiPresets.ts`), barramento SPI compartilhado (`spiBus.ts` com `microsd_module` e `nrf24_radio`), ponte UART inter-placas (`TX ↔ RX`), fontes `battery_lipo` (`7.4V`/`11.1V`) + `regulator_7805`, orçamento `mA` e detecção de `reverse_polarity`/`power_overload`.
 
-### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D
+### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D (PRÓXIMA)
 **Objetivo:** Suportar braços robóticos articulados manipulando objetos, motores de passo/encoders, chassi configurável e arenas editáveis salvas no projeto.
 - **Atuadores & Sensores (`components.ts`, `src/sim/stepper.ts`, `circuitSolver.ts`):**
   - `stepper_nema17` + driver `a4988` (`STEP`/`DIR`/`EN`), **Encoders de quadratura** A/B acoplados às rodas alimentando interrupções na MCU.

@@ -15,6 +15,7 @@ import { FIRMWARE_PRESETS } from '../presets';
 import { AvrUnoRunner } from '../mcu/avrRunner';
 import { I2cControllerBridge } from '../i2c/i2cBus';
 import { Ssd1306Device } from '../i2c/ssd1306';
+import { MicroSdSpiDevice, SpiControllerBridge } from '../spi/spiBus';
 import { distanceToEchoCycles } from '../ultrasonic';
 
 function runPresetSimulation(
@@ -253,5 +254,69 @@ describe('avr8js firmware presets integration', () => {
     expect(oled.displayOn).toBe(true);
     expect(oled.buffer[0]).toBe(0xaa);
     expect(oled.buffer[16]).toBe(0x55);
+  });
+
+  it('AvrUnoRunner supports ATmega2560 extended ports (D22/PA0), USART1 TX, and hardware AVRSPI', () => {
+    // Minimal ATmega2560 AVR program:
+    // 1) Set DDRA=0x01, PORTA=0x01 (drives D22 HIGH)
+    // 2) Enable USART1 TX (UCSR1B=0x08 at 0xC9) and write 'M' (0x4D) + '\n' (0x0A) to UDR1 (0xCE)
+    // 3) Enable SPI Master (SPCR=0x50 at 0x4C) and send CMD0 [0x40, 0, 0, 0, 0, 0x95, 0xFF] via SPDR (0x4E)
+    const ldi = (r: number, k: number) => 0xe000 | ((k & 0xf0) << 4) | ((r - 16) << 4) | (k & 0x0f);
+    const sts = (addr: number, r: number) => [0x9200 | (r << 4), addr];
+    const lds = (r: number, addr: number) => [0x9000 | (r << 4), addr];
+    const sbrs = (r: number, b: number) => 0xfe00 | (r << 4) | b;
+    const rjmp = (k: number) => 0xc000 | (k & 0x0fff);
+
+    const w: number[] = [];
+    const emit = (...xs: (number | number[])[]) => xs.forEach((x) => (Array.isArray(x) ? w.push(...x) : w.push(x)));
+
+    // DDRA (0x21)=1, PORTA (0x22)=1
+    emit(ldi(16, 0x01), ...sts(0x21, 16), ...sts(0x22, 16));
+    // USART1 TX: UCSR1B (0xC9)=0x08, UDR1 (0xCE)='M', then '\n'
+    emit(ldi(16, 0x08), ...sts(0xc9, 16));
+    emit(ldi(16, 0x4d), ...sts(0xce, 16));
+    // Wait UDRE1 (UCSR1A=0xC8 bit 5)
+    emit(...lds(17, 0xc8), sbrs(17, 5), rjmp(-4));
+    emit(ldi(16, 0x0a), ...sts(0xce, 16));
+    // SPI Master: SPCR (0x4C) = 0x50 (SPE | MSTR)
+    emit(ldi(16, 0x50), ...sts(0x4c, 16));
+    for (const byte of [0x40, 0x00, 0x00, 0x00, 0x00, 0x95, 0xff]) {
+      emit(ldi(16, byte), ...sts(0x4e, 16));
+      // Wait SPIF (SPSR=0x4D bit 7)
+      emit(...lds(17, 0x4d), sbrs(17, 7), rjmp(-4));
+    }
+    // Store last SPDR result (should be 0x01 from MicroSD CMD0) into DDRC/PORTC (D37=PC0)
+    emit(...lds(18, 0x4e), ldi(16, 0xff), ...sts(0x27, 16), ...sts(0x28, 18));
+    emit(rjmp(-1));
+
+    const bytes: number[] = [];
+    for (const word of w) bytes.push(word & 0xff, (word >> 8) & 0xff);
+    const lines: string[] = [];
+    for (let addr = 0; addr < bytes.length; addr += 16) {
+      const chunk = bytes.slice(addr, addr + 16);
+      let sum = chunk.length + ((addr >> 8) & 0xff) + (addr & 0xff);
+      const hexData = chunk.map((b) => ((sum += b), b.toString(16).padStart(2, '0').toUpperCase())).join('');
+      const csum = ((-sum) & 0xff).toString(16).padStart(2, '0').toUpperCase();
+      lines.push(`:${chunk.length.toString(16).padStart(2, '0').toUpperCase()}${addr.toString(16).padStart(4, '0').toUpperCase()}00${hexData}${csum}`);
+    }
+    lines.push(':00000001FF');
+
+    const mega = new AvrUnoRunner(lines.join('\n'), 'arduino_mega');
+    const spiBridge = new SpiControllerBridge();
+    const sd = new MicroSdSpiDevice('sd_mega');
+    spiBridge.registerDevice('D53', sd);
+    mega.attachSpiBridge(spiBridge);
+
+    const uart1Tx: number[] = [];
+    mega.attachUartTxCallback((txPin, b) => {
+      if (txPin === 'D18') uart1Tx.push(b);
+    });
+
+    const res = mega.step(5_000, {}, [], []);
+    expect(mega.boardType).toBe('arduino_mega');
+    expect(res.pins.D22.high).toBe(true); // PA0
+    expect(res.pins.D37.high).toBe(true); // PC0 received bit 0 of 0x01 from MicroSD CMD0 over AVRSPI
+    expect(String.fromCharCode(...uart1Tx)).toBe('M\n');
+    expect(res.serialLines).toContain('[UART1] M');
   });
 });

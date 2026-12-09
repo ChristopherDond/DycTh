@@ -104,17 +104,20 @@ export function snapComponentToBreadboards(
     if (horizontal) {
       const spanCols = Math.max(1, Math.abs(footprint[1].colOffset - footprint[0].colOffset));
       const dpx = (p1.localPos[0] - p0.localPos[0]) * cosD + (p1.localPos[2] - p0.localPos[2]) * sinD;
+      const dualRowBoard = Math.abs(p0.localPos[2]) > 0.002;
+      const candidateRows = dualRowBoard ? ['c'] : ALL_ROWS;
 
       let bestDist = Infinity;
       let bestLeft: ParsedHole | null = null;
       let bestRight: ParsedHole | null = null;
 
-      for (const row of ALL_ROWS) {
+      for (const row of candidateRows) {
         for (let col = 1; col <= MAX_COLS - spanCols; col++) {
           const left = HOLE_BY_ROW_COL.get(`${row}:${col}`);
           const right = HOLE_BY_ROW_COL.get(`${row}:${col + spanCols}`);
           if (!left || !right) continue;
-          const dist = Math.hypot(lx - (left.x + right.x) / 2, lz - left.z);
+          const centerZ = dualRowBoard ? 0 : left.z;
+          const dist = Math.hypot(lx - (left.x + right.x) / 2, lz - centerZ);
           if (dist < bestDist) {
             bestDist = dist;
             bestLeft = left;
@@ -126,9 +129,10 @@ export function snapComponentToBreadboards(
       if (bestLeft && bestRight) {
         const p0Hole = dpx >= 0 ? bestLeft : bestRight;
         const p1Hole = dpx >= 0 ? bestRight : bestLeft;
+        const snappedZ = dualRowBoard ? 0 : bestLeft.z;
         return {
           snapped: true,
-          position: localToWorld((bestLeft.x + bestRight.x) / 2, BREADBOARD_SURFACE_Y, bestLeft.z, bb),
+          position: localToWorld((bestLeft.x + bestRight.x) / 2, BREADBOARD_SURFACE_Y, snappedZ, bb),
           contacts: [
             { componentId: comp.id, pinId: p0.id, breadboardId: bb.id, breadboardPinId: p0Hole.id },
             { componentId: comp.id, pinId: p1.id, breadboardId: bb.id, breadboardPinId: p1Hole.id },

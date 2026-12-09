@@ -27,17 +27,16 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
   - Bancada livre & gestão de projetos (`projectStore.ts` + `App.tsx`): `BLANK_PROJECT` (`blank-workbench`), `+ Nova Bancada`, `Limpar Bancada`, `Duplicar`, `Excluir Projeto` (`deleteSavedProject`), edição inline do nome e posicionamento inteligente sem sobreposição (`findFreeSlotXZ`).
   - Seleção, arraste 3D & histórico (`useCircuitHistory.ts`, `WorkbenchScene.tsx`, `BreadboardMesh.tsx`, `PartMesh3D.tsx`, `SelectionToolbar.tsx`): distinção clique vs. arraste (`> 4px`) na protoboard e peças evitando fios acidentais, barra flutuante 3D (`Girar 90°`, `Duplicar`, `Excluir`) e atalhos globais (`Delete`/`Backspace`, `R`, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`, `Ctrl+D`, `Escape`) com até 50 snapshots.
   - Paleta & painel organizados (`ComponentPalette.tsx`, `ControlPanel.tsx`): busca com normalização de acentos e categorias recolhíveis na paleta; cabeçalho fixo com card do item selecionado no topo e abas compactas (`Código`, `Lab & IoT`, `Inspetor`, `Serial`) com indicador de `telemetry.faults`.
+- **Etapa E6 (Ecossistema Multi-Placas & Protocolos SPI/UART/Energia):**
+  - 5 novas placas (`components.ts`, `McuMeshes.tsx`, `avrRunner.ts`, `rp2040Runner.ts`, `esp32Runner.ts`, `compilerMiddleware.ts`): `arduino_nano` (`A6`/`A7` + encaixe na protoboard), `arduino_mega` (ATmega2560 `D0–D53`, `A0–A15`, 4 UARTs `USART0–3`), `rpi_pico_w` (CYW43 virtual ligado ao `VirtualMqttBroker`), `esp32_s3` (pinagem S3) e `rpi_sbc` (header 40 pinos).
+  - VM Python cooperativa offline (`src/sim/mcu/rpiPythonRunner.ts` + `rpiPresets.ts`) no `simWorker.ts` suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial`, `paho.mqtt` e `print`.
+  - Protocolos & Energia (`src/sim/spi/spiBus.ts`, `circuitSolver.ts`, `simWorker.ts`, `ModulesE6Meshes.tsx`): barramento SPI compartilhado (`AVRSPI`, `RPSPI`, ESP32, `spidev`) com `microsd_module` e `nrf24_radio` (`VirtualRfAir`), ponte UART inter-placas `TX ↔ RX`, `battery_lipo` (`7.4V`/`11.1V`), `regulator_7805` (`5V` / `1000 mA`), orçamento de corrente em `mA` (`powerBudget`) e detecção de `reverse_polarity` / `power_overload`.
 
 ---
 
-## Próximas Etapas (Visão E6–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
+## Próximas Etapas (Visão E7–E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
 
-### Etapa E6 — Ecossistema Multi-Placas (Arduinos, ESP32, RPi Python) & Protocolos (Próxima)
-- [ ] **Novas Placas Arduino & ESP32/Pico:** `arduino_nano` (footprint compacto + `A6`/`A7`), `arduino_mega` (`54` digitais, `A0–A15`, 4 UARTs em `avrRunner.ts`), `rpi_pico_w` (`rp2040js` + ponte Wi-Fi `VirtualMqttBroker`) e `esp32_s3` (mapeamento + FQBNs em `compilerMiddleware.ts`).
-- [ ] **Raspberry Pi SBC com Python:** `rpi_sbc` (header 40 pinos GPIO/I2C/SPI/UART) + `rpiPythonRunner.ts` no Web Worker suportando `gpiozero`, `RPi.GPIO`, `time.sleep`, `smbus2`, `spidev`, `serial` e `paho.mqtt` cooperativamente (sem boot Linux ARM64 pesado).
-- [ ] **Protocolos SPI, UART Inter-Placas & Energia Realista:** `src/sim/spi/spiBus.ts` (`microsd_module`, `nrf24_radio`), ponte `TX ↔ RX` entre múltiplas MCUs em `circuitSolver.ts`/`simWorker.ts`, baterias `LiPo 7.4V`/`11.1V`, regulador `7805` e orçamento de corrente em `mA` + polaridade reversa.
-
-### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D
+### Etapa E7 — Física Avançada (`Rapier3D`), Robótica Articulada & Editor de Arena 3D (Próxima)
 - [ ] **Atuadores & Sensores Mecânicos:** Motor de Passo (`stepper_nema17` + driver `a4988`), **Encoder de quadratura** acoplado às rodas do `Rapier3D`, sensor `dht22` (sliders ambiente), `lcd_16x2` (`I2C 0x27`) e `keypad_4x4`.
 - [ ] **Mecanismos Articulados no `Rapier3D`:** `robot_arm_3dof` com garra usando `RevoluteImpulseJoint`/`PrismaticImpulseJoint` capaz de pegar e mover blocos dinâmicos, mais chassi configurável (`2WD` / `4WD` / `Esteira`).
 - [ ] **Editor de Arena 3D:** `arenaConfig` opcional salvo no `.dycth.json` para adicionar/mover/remover obstáculos, rampas, zonas de terreno e blocos pegáveis via `ArenaEditorPanel.tsx`, com toggle experimental de física na bancada.

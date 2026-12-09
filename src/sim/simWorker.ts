@@ -8,7 +8,9 @@ import { createEsp32TcpRouter, type IotEvent, VirtualMqttBroker } from './iot/mq
 import { AvrUnoRunner } from './mcu/avrRunner';
 import { Esp32WasmRunner } from './mcu/esp32Runner';
 import { Rp2040PicoRunner } from './mcu/rp2040Runner';
+import { RpiPythonRunner } from './mcu/rpiPythonRunner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
+import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from './spi/spiBus';
 
 export interface ImuMotionSample {
   axG: number;
@@ -45,6 +47,10 @@ export interface SimTickSnapshot {
   servoBindings: SolvedCircuit['servoBindings'];
   i2cBindings: SolvedCircuit['i2cBindings'];
   neopixelBindings: SolvedCircuit['neopixelBindings'];
+  spiBindings: SolvedCircuit['spiBindings'];
+  uartLinks: SolvedCircuit['uartLinks'];
+  powerBudget: SolvedCircuit['powerBudget'];
+  rfPacketCount: number;
   relayStates: Record<string, boolean>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
@@ -64,43 +70,82 @@ let wires: WireConnection[] = [];
 const runners = new Map<string, McuRunner>();
 const runnerKeys = new Map<string, string>();
 const i2cBridges = new Map<string, I2cControllerBridge>();
+const spiBridges = new Map<string, SpiControllerBridge>();
 const oledDevices = new Map<string, Ssd1306Device>();
 const mpuDevices = new Map<string, Mpu6050Device>();
+const microSdDevices = new Map<string, MicroSdSpiDevice>();
+const nrf24Devices = new Map<string, Nrf24RadioDevice>();
+const rfAir = new VirtualRfAir();
 const mqttBroker = new VirtualMqttBroker();
 const espTcpRouter = createEsp32TcpRouter(mqttBroker);
+let activeUartLinks: SolvedCircuit['uartLinks'] = [];
 let oledFrames: Record<string, Uint8Array> = {};
 let neopixelColors: Record<string, string[]> = {};
 let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
 
 function createRunner(comp: PlacedComponent): McuRunner | null {
+  if (comp.type === 'rpi_sbc') {
+    const src = comp.props?.code ?? comp.props?.hexOrBin ?? '';
+    const runner = new RpiPythonRunner(src);
+    runner.attachMqttBroker(mqttBroker);
+    return runner;
+  }
   const payload = comp.props?.hexOrBin;
   if (!payload) return null;
-  if (comp.type === 'arduino_uno') {
-    return new AvrUnoRunner(payload);
+  if (comp.type === 'arduino_uno' || comp.type === 'arduino_nano' || comp.type === 'arduino_mega') {
+    return new AvrUnoRunner(payload, comp.type);
   }
-  if (comp.type === 'rpi_pico') {
+  if (comp.type === 'rpi_pico' || comp.type === 'rpi_pico_w') {
     const fmt = comp.props?.binaryFormat;
-    return new Rp2040PicoRunner(payload, fmt === 'hex' || fmt === 'uf2' ? fmt : 'bin');
+    const runner = new Rp2040PicoRunner(
+      payload,
+      fmt === 'hex' || fmt === 'uf2' ? fmt : 'bin',
+      comp.type,
+    );
+    if (comp.type === 'rpi_pico_w') runner.attachMqttBroker(mqttBroker);
+    return runner;
   }
-  if (comp.type === 'esp32_devkit') {
-    const runner = new Esp32WasmRunner(payload);
+  if (comp.type === 'esp32_devkit' || comp.type === 'esp32_s3') {
+    const runner = new Esp32WasmRunner(payload, comp.type);
     runner.attachTcpHandler(espTcpRouter);
     return runner;
   }
   return null;
 }
 
+const MCU_TYPES = new Set([
+  'arduino_uno',
+  'arduino_nano',
+  'arduino_mega',
+  'rpi_pico',
+  'rpi_pico_w',
+  'esp32_devkit',
+  'esp32_s3',
+  'rpi_sbc',
+]);
+
 function syncRunners(forceReset = false) {
   const activeIds = new Set<string>();
   for (const comp of components) {
-    if (comp.type !== 'arduino_uno' && comp.type !== 'rpi_pico' && comp.type !== 'esp32_devkit') {
+    if (!MCU_TYPES.has(comp.type)) {
       continue;
     }
     activeIds.add(comp.id);
-    const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${comp.props?.hexOrBin ?? ''}`;
+    const bodySig =
+      comp.type === 'rpi_sbc'
+        ? comp.props?.code ?? comp.props?.hexOrBin ?? ''
+        : comp.props?.hexOrBin ?? '';
+    const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${bodySig}`;
     if (forceReset || !runners.has(comp.id) || runnerKeys.get(comp.id) !== sig) {
       const r = createRunner(comp);
       if (r) {
+        r.attachUartTxCallback?.((txPin, byte) => {
+          for (const link of activeUartLinks) {
+            if (link.fromMcuId === comp.id && link.fromTxPin === txPin) {
+              runners.get(link.toMcuId)?.receiveUartByte?.(link.toRxPin, byte);
+            }
+          }
+        });
         runners.set(comp.id, r);
         runnerKeys.set(comp.id, sig);
       } else {
@@ -177,6 +222,37 @@ function syncI2cPeripherals(
   }
 }
 
+function syncSpiPeripherals(solved: SolvedCircuit) {
+  for (const [mcuId, runner] of runners.entries()) {
+    let bridge = spiBridges.get(mcuId);
+    if (!bridge) {
+      bridge = new SpiControllerBridge();
+      spiBridges.set(mcuId, bridge);
+    }
+    bridge.clearDevices();
+    runner.attachSpiBridge?.(bridge);
+
+    for (const b of solved.spiBindings) {
+      if (b.mcuId !== mcuId || !b.powered) continue;
+      if (b.deviceType === 'microsd_module') {
+        let dev = microSdDevices.get(b.deviceId);
+        if (!dev) {
+          dev = new MicroSdSpiDevice(b.deviceId);
+          microSdDevices.set(b.deviceId, dev);
+        }
+        bridge.registerDevice(b.csPin, dev);
+      } else if (b.deviceType === 'nrf24_radio') {
+        let dev = nrf24Devices.get(b.deviceId);
+        if (!dev) {
+          dev = new Nrf24RadioDevice(b.deviceId, rfAir);
+          nrf24Devices.set(b.deviceId, dev);
+        }
+        bridge.registerDevice(b.csPin, dev);
+      }
+    }
+  }
+}
+
 function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
   const solved = solveCircuit(components, wires, mcuOutputs);
   const motors = solved.halted
@@ -212,6 +288,10 @@ function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSna
     servoBindings: solved.servoBindings,
     i2cBindings: solved.i2cBindings,
     neopixelBindings: solved.neopixelBindings,
+    spiBindings: solved.spiBindings,
+    uartLinks: solved.uartLinks,
+    powerBudget: solved.powerBudget,
+    rfPacketCount: rfAir.packetCount,
     relayStates: solved.relayStates,
     l298nMotors,
     oledBuffers: { ...oledFrames },
@@ -232,6 +312,9 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
       if (msg.resetMcus) {
         oledDevices.clear();
         mpuDevices.clear();
+        microSdDevices.clear();
+        nrf24Devices.clear();
+        rfAir.clear();
         oledFrames = {};
         neopixelColors = {};
       }
@@ -243,17 +326,22 @@ self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
       mcuOutputs = {};
       oledDevices.clear();
       mpuDevices.clear();
+      microSdDevices.clear();
+      nrf24Devices.clear();
+      rfAir.clear();
       oledFrames = {};
       neopixelColors = {};
       for (const r of runners.values()) r.reset();
       self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
     } else if (msg.type === 'tick') {
       const preSolved = solveCircuit(components, wires, mcuOutputs);
+      activeUartLinks = preSolved.uartLinks;
       const serialLines: string[] = [];
       const diagnostics: string[] = [];
 
       if (!preSolved.halted) {
         syncI2cPeripherals(preSolved, msg.imuMotionBySensorId);
+        syncSpiPeripherals(preSolved);
         for (const [mcuId, runner] of runners.entries()) {
           const hcsr: Hcsr04SensorInput[] = preSolved.hcsr04Bindings
             .filter((b) => b.mcuId === mcuId && b.powered)

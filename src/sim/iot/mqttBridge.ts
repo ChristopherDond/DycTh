@@ -58,14 +58,63 @@ interface ClientSession {
   subs: Set<string>;
 }
 
+interface LocalMqttClient {
+  subs: Set<string>;
+  onMessage: (topic: string, payload: string) => void;
+}
+
 /**
- * In-memory MQTT v3.1.1 broker over Esp32Socket for offline/workbench PubSubClient sketches
- * plus event streaming for the IoT telemetry panel and optional WebSocket relay.
+ * In-memory MQTT v3.1.1 broker over Esp32Socket (ESP32/ESP32-S3) and in-process clients
+ * (Raspberry Pi Pico W CYW43 & Raspberry Pi SBC paho.mqtt), plus event streaming for the IoT panel.
  */
 export class VirtualMqttBroker {
   private sessions = new Set<ClientSession>();
+  private localClients = new Set<LocalMqttClient>();
   private events: IotEvent[] = [];
   private seq = 0;
+
+  registerLocalClient(onMessage: (topic: string, payload: string) => void) {
+    const client: LocalMqttClient = { subs: new Set(), onMessage };
+    this.localClients.add(client);
+    return {
+      subscribe: (filter: string) => {
+        client.subs.add(filter);
+      },
+      publish: (topic: string, payload: string) => {
+        this.pushEvent('mqtt', 'tx', topic, payload);
+        this.deliverToSockets(topic, payload);
+        this.deliverToLocalClients(topic, payload, client);
+      },
+      disconnect: () => {
+        this.localClients.delete(client);
+      },
+    };
+  }
+
+  private deliverToSockets(topic: string, payload: string, exclude?: ClientSession) {
+    const pkt = buildMqttPublishPacket(topic, payload);
+    for (const s of this.sessions) {
+      if (s === exclude || s.socket.state !== 'open') continue;
+      for (const filter of s.subs) {
+        if (topicMatches(filter, topic)) {
+          s.socket.send(pkt);
+          break;
+        }
+      }
+    }
+  }
+
+  private deliverToLocalClients(topic: string, payload: string, exclude?: LocalMqttClient) {
+    for (const c of this.localClients) {
+      if (c === exclude) continue;
+      for (const filter of c.subs) {
+        if (topicMatches(filter, topic)) {
+          c.onMessage(topic, payload);
+          break;
+        }
+      }
+    }
+  }
 
   private pushEvent(protocol: 'mqtt' | 'http', direction: 'tx' | 'rx', topicOrUrl: string, payload: string) {
     this.events.push({
@@ -105,16 +154,8 @@ export class VirtualMqttBroker {
 
   publishFromHost(topic: string, payload: string) {
     this.pushEvent('mqtt', 'rx', topic, payload);
-    const pkt = buildMqttPublishPacket(topic, payload);
-    for (const s of this.sessions) {
-      if (s.socket.state !== 'open') continue;
-      for (const filter of s.subs) {
-        if (topicMatches(filter, topic)) {
-          s.socket.send(pkt);
-          break;
-        }
-      }
-    }
+    this.deliverToSockets(topic, payload);
+    this.deliverToLocalClients(topic, payload);
   }
 
   private processBuffer(session: ClientSession) {
@@ -156,17 +197,9 @@ export class VirtualMqttBroker {
         }
         const payload = textDec.decode(new Uint8Array(body.slice(pos)));
         this.pushEvent('mqtt', 'tx', topic, payload);
-        // Loop back to other subscribed sessions
-        const fwd = buildMqttPublishPacket(topic, payload);
-        for (const other of this.sessions) {
-          if (other === session || other.socket.state !== 'open') continue;
-          for (const f of other.subs) {
-            if (topicMatches(f, topic)) {
-              other.socket.send(fwd);
-              break;
-            }
-          }
-        }
+        // Loop back to other subscribed socket and in-process clients
+        this.deliverToSockets(topic, payload, session);
+        this.deliverToLocalClients(topic, payload);
       } else if (pktType === 8 && body.length >= 5) {
         // SUBSCRIBE -> SUBACK
         const pidHi = body[0];

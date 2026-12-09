@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
-export type CompileBoard = 'arduino_uno' | 'rpi_pico' | 'esp32_devkit';
+export type CompileBoard =
+  | 'arduino_uno'
+  | 'arduino_nano'
+  | 'arduino_mega'
+  | 'rpi_pico'
+  | 'rpi_pico_w'
+  | 'esp32_devkit'
+  | 'esp32_s3';
 export type CompileFormat = 'hex' | 'uf2' | 'bin' | 'wasm';
 
 export interface CompileResult {
@@ -116,8 +123,12 @@ async function runEsp32WasmBuild(code: string): Promise<{ binary: string; format
 
 const DEFAULT_COMPILERS: Record<CompileBoard, BoardCompilerFn> = {
   arduino_uno: (code) => runArduinoCli('arduino:avr:uno', code),
+  arduino_nano: (code) => runArduinoCli('arduino:avr:nano', code),
+  arduino_mega: (code) => runArduinoCli('arduino:avr:mega', code),
   rpi_pico: (code) => runArduinoCli('rp2040:rp2040:rpipico', code),
+  rpi_pico_w: (code) => runArduinoCli('rp2040:rp2040:rpipicow', code),
   esp32_devkit: (code) => runEsp32WasmBuild(code),
+  esp32_s3: (code) => runEsp32WasmBuild(code),
 };
 
 export async function compileSketchWithCache(
@@ -189,8 +200,17 @@ export function arduinoCompilerPlugin(): Plugin {
             return;
           }
 
+          const VALID_BOARDS = new Set<CompileBoard>([
+            'arduino_uno',
+            'arduino_nano',
+            'arduino_mega',
+            'rpi_pico',
+            'rpi_pico_w',
+            'esp32_devkit',
+            'esp32_s3',
+          ]);
           const board: CompileBoard =
-            parsed.board === 'rpi_pico' || parsed.board === 'esp32_devkit' ? parsed.board : 'arduino_uno';
+            parsed.board && VALID_BOARDS.has(parsed.board) ? parsed.board : 'arduino_uno';
           const result = await compileSketchWithCache({ code: parsed.code, board });
           res.statusCode = 200;
           res.end(JSON.stringify(result));

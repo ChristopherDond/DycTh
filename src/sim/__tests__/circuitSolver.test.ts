@@ -237,4 +237,97 @@ describe('solveCircuit (netlist & safety solver)', () => {
     expect(cont.continuity).toBe(true);
     expect(cont.voltageDiff).toBeCloseTo(0, 2);
   });
+
+  it('regulates LiPo 7.4V/11.1V via 7805 to 5V, detects reverse polarity and direct LiPo overvoltage (E6)', () => {
+    const components: PlacedComponent[] = [
+      { id: 'lipo', type: 'battery_lipo', label: 'LiPo 2S', position: [0, 0, 0], rotationY: 0, props: { batteryVoltage: 7.4 } },
+      { id: 'reg', type: 'regulator_7805', label: '7805', position: [0.08, 0, 0], rotationY: 0 },
+      { id: 'r1', type: 'resistor', label: 'R1', position: [0.14, 0, 0], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'led1', type: 'led', label: 'LED1', position: [0.18, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'lipo', fromPinId: 'VCC', toComponentId: 'reg', toPinId: 'IN', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'lipo', fromPinId: 'GND', toComponentId: 'reg', toPinId: 'GND', color: '#111827' },
+      { id: 'w3', fromComponentId: 'reg', fromPinId: 'OUT', toComponentId: 'r1', toPinId: 'P1', color: '#ef4444' },
+      { id: 'w4', fromComponentId: 'r1', fromPinId: 'P2', toComponentId: 'led1', toPinId: 'A', color: '#f59e0b' },
+      { id: 'w5', fromComponentId: 'led1', fromPinId: 'K', toComponentId: 'lipo', toPinId: 'GND', color: '#111827' },
+    ];
+
+    const solved = solveCircuit(components, wires);
+    expect(solved.faults).toEqual([]);
+    expect(solved.halted).toBe(false);
+    expect(solved.ledStates.led1.currentMa).toBeCloseTo(13.6, 0);
+    expect(solved.powerBudget.maxSupplyMa).toBeGreaterThanOrEqual(2000);
+
+    // Reverse polarity on 7805 (IN -> GND, GND -> +7.4V)
+    const revWires: WireConnection[] = [
+      { id: 'r1', fromComponentId: 'lipo', fromPinId: 'GND', toComponentId: 'reg', toPinId: 'IN', color: '#111827' },
+      { id: 'r2', fromComponentId: 'lipo', fromPinId: 'VCC', toComponentId: 'reg', toPinId: 'GND', color: '#ef4444' },
+    ];
+    const revSolved = solveCircuit([components[0], components[1]], revWires);
+    expect(revSolved.halted).toBe(true);
+    expect(revSolved.faults.some((f) => f.kind === 'reverse_polarity')).toBe(true);
+
+    // Direct 11.1V LiPo into 5V OLED triggers overvoltage
+    const ovSolved = solveCircuit(
+      [
+        { id: 'lipo3', type: 'battery_lipo', label: 'LiPo 3S', position: [0, 0, 0], rotationY: 0, props: { batteryVoltage: 11.1 } },
+        { id: 'oled', type: 'oled_ssd1306', label: 'OLED', position: [0.1, 0, 0], rotationY: 0 },
+      ],
+      [
+        { id: 'o1', fromComponentId: 'lipo3', fromPinId: 'VCC', toComponentId: 'oled', toPinId: 'VCC', color: '#ef4444' },
+        { id: 'o2', fromComponentId: 'lipo3', fromPinId: 'GND', toComponentId: 'oled', toPinId: 'GND', color: '#111827' },
+      ],
+    );
+    expect(ovSolved.halted).toBe(true);
+    expect(ovSolved.faults.some((f) => f.kind === 'overvoltage')).toBe(true);
+  });
+
+  it('resolves SPI bindings, inter-board UART TX<->RX links, and power overload warnings (E6)', () => {
+    const components: PlacedComponent[] = [
+      { id: 'rpi', type: 'rpi_sbc', label: 'RPi', position: [0, 0, 0], rotationY: 0 },
+      { id: 'nano', type: 'arduino_nano', label: 'Nano', position: [0.12, 0, 0], rotationY: 0 },
+      { id: 'sd', type: 'microsd_module', label: 'MicroSD', position: [0.2, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      // SPI MicroSD -> RPi
+      { id: 's1', fromComponentId: 'rpi', fromPinId: '3V3', toComponentId: 'sd', toPinId: 'VCC', color: '#ef4444' },
+      { id: 's2', fromComponentId: 'rpi', fromPinId: 'GND', toComponentId: 'sd', toPinId: 'GND', color: '#111827' },
+      { id: 's3', fromComponentId: 'rpi', fromPinId: 'GPIO10', toComponentId: 'sd', toPinId: 'MOSI', color: '#3b82f6' },
+      { id: 's4', fromComponentId: 'rpi', fromPinId: 'GPIO9', toComponentId: 'sd', toPinId: 'MISO', color: '#22c55e' },
+      { id: 's5', fromComponentId: 'rpi', fromPinId: 'GPIO11', toComponentId: 'sd', toPinId: 'SCK', color: '#eab308' },
+      { id: 's6', fromComponentId: 'rpi', fromPinId: 'GPIO8', toComponentId: 'sd', toPinId: 'CS', color: '#a855f7' },
+      // Inter-board UART: RPi TXD(GPIO14) -> Nano RX(D0) and Nano TX(D1) -> RPi RXD(GPIO15)
+      { id: 'u1', fromComponentId: 'rpi', fromPinId: 'GPIO14', toComponentId: 'nano', toPinId: 'D0', color: '#06b6d4' },
+      { id: 'u2', fromComponentId: 'nano', fromPinId: 'D1', toComponentId: 'rpi', toPinId: 'GPIO15', color: '#f97316' },
+    ];
+
+    const solved = solveCircuit(components, wires);
+    expect(solved.spiBindings).toEqual([
+      { deviceId: 'sd', deviceType: 'microsd_module', mcuId: 'rpi', csPin: 'GPIO8', powered: true },
+    ]);
+    expect(solved.uartLinks).toEqual([
+      { fromMcuId: 'rpi', fromTxPin: 'GPIO14', toMcuId: 'nano', toRxPin: 'D0' },
+      { fromMcuId: 'nano', fromTxPin: 'D1', toMcuId: 'rpi', toRxPin: 'GPIO15' },
+    ]);
+
+    // Overload test: 4 powered servos (4*180 = 720mA + 35mA Uno = 755mA > 500mA USB supply)
+    const overloadComps: PlacedComponent[] = [
+      { id: 'uno', type: 'arduino_uno', label: 'Uno', position: [0, 0, 0], rotationY: 0 },
+      ...Array.from({ length: 4 }, (_, i) => ({
+        id: `srv${i}`,
+        type: 'servo' as const,
+        label: `Servo ${i}`,
+        position: [0.05 * i, 0, 0.1] as [number, number, number],
+        rotationY: 0,
+      })),
+    ];
+    const overloadWires: WireConnection[] = Array.from({ length: 4 }, (_, i) => [
+      { id: `v${i}`, fromComponentId: 'uno', fromPinId: '5V', toComponentId: `srv${i}`, toPinId: 'VCC', color: '#ef4444' },
+      { id: `g${i}`, fromComponentId: 'uno', fromPinId: 'GND', toComponentId: `srv${i}`, toPinId: 'GND', color: '#111827' },
+    ]).flat();
+    const ovLoad = solveCircuit(overloadComps, overloadWires);
+    expect(ovLoad.powerBudget.overloaded).toBe(true);
+    expect(ovLoad.faults.some((f) => f.kind === 'power_overload')).toBe(true);
+  });
 });

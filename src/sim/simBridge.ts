@@ -20,6 +20,10 @@ export interface SimTelemetry {
   servoBindings: SolvedCircuit['servoBindings'];
   i2cBindings: SolvedCircuit['i2cBindings'];
   neopixelBindings: SolvedCircuit['neopixelBindings'];
+  spiBindings: SolvedCircuit['spiBindings'];
+  uartLinks: SolvedCircuit['uartLinks'];
+  powerBudget: SolvedCircuit['powerBudget'];
+  rfPacketCount: number;
   relayStates: Record<string, boolean>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
@@ -47,6 +51,10 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   servoBindings: [],
   i2cBindings: [],
   neopixelBindings: [],
+  spiBindings: [],
+  uartLinks: [],
+  powerBudget: { totalLoadMa: 0, maxSupplyMa: 0, overloaded: false },
+  rfPacketCount: 0,
   relayStates: {},
   l298nMotors: {},
   oledBuffers: {},
@@ -275,6 +283,10 @@ export class SimBridge {
       servoBindings: this.latestSnapshot.servoBindings,
       i2cBindings: this.latestSnapshot.i2cBindings,
       neopixelBindings: this.latestSnapshot.neopixelBindings,
+      spiBindings: this.latestSnapshot.spiBindings,
+      uartLinks: this.latestSnapshot.uartLinks,
+      powerBudget: this.latestSnapshot.powerBudget,
+      rfPacketCount: this.latestSnapshot.rfPacketCount,
       relayStates: this.latestSnapshot.relayStates,
       l298nMotors: this.latestSnapshot.l298nMotors,
       oledBuffers: this.latestSnapshot.oledBuffers,

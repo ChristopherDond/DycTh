@@ -1,7 +1,17 @@
 import type { McuPinDrive } from '../circuitSolver';
 import type { I2cControllerBridge } from '../i2c/i2cBus';
+import type { VirtualMqttBroker } from '../iot/mqttBridge';
+import type { SpiControllerBridge } from '../spi/spiBus';
 
-export type McuBoardType = 'arduino_uno' | 'rpi_pico' | 'esp32_devkit';
+export type McuBoardType =
+  | 'arduino_uno'
+  | 'arduino_nano'
+  | 'arduino_mega'
+  | 'rpi_pico'
+  | 'rpi_pico_w'
+  | 'esp32_devkit'
+  | 'esp32_s3'
+  | 'rpi_sbc';
 
 export interface Hcsr04SensorInput {
   sensorId: string;
@@ -28,6 +38,10 @@ export interface McuRunner {
   readonly logicVoltage: number;
   reset(): void;
   attachI2cBridge?(bridge: I2cControllerBridge): void;
+  attachSpiBridge?(bridge: SpiControllerBridge): void;
+  attachUartTxCallback?(cb: (txPin: string, byte: number) => void): void;
+  receiveUartByte?(rxPin: string, byte: number): void;
+  attachMqttBroker?(broker: VirtualMqttBroker): void;
   step(
     durationUs: number,
     externalInputs: Record<string, { voltage: number; high: boolean }>,

@@ -13,9 +13,21 @@ export interface McuPinDrive {
 export interface CircuitFault {
   id: string;
   severity: 'error' | 'warning';
-  kind: 'short_circuit' | 'overvoltage' | 'led_overcurrent' | 'pin_overcurrent' | 'reverse_polarity';
+  kind:
+    | 'short_circuit'
+    | 'overvoltage'
+    | 'led_overcurrent'
+    | 'pin_overcurrent'
+    | 'reverse_polarity'
+    | 'power_overload';
   componentId?: string;
   message: string;
+}
+
+export interface PowerBudget {
+  totalLoadMa: number;
+  maxSupplyMa: number;
+  overloaded: boolean;
 }
 
 export interface LedVisualState {
@@ -93,6 +105,23 @@ export interface SolvedCircuit {
     supplyVoltage: number;
     pins: Record<string, string>;
   }>;
+  /** Dynamic bindings for SPI devices (MicroSD, nRF24L01) */
+  spiBindings: Array<{
+    deviceId: string;
+    deviceType: 'microsd_module' | 'nrf24_radio';
+    mcuId: string;
+    csPin: string;
+    powered: boolean;
+  }>;
+  /** Inter-board UART TX -> RX links between distinct MCUs */
+  uartLinks: Array<{
+    fromMcuId: string;
+    fromTxPin: string;
+    toMcuId: string;
+    toRxPin: string;
+  }>;
+  /** Estimated total load vs available supply current in mA */
+  powerBudget: PowerBudget;
 }
 
 export interface NodeMeasurement {
@@ -151,7 +180,7 @@ class UnionFind {
 }
 
 interface NetDriver {
-  kind: '5v' | '3v3' | 'gnd' | 'gpio' | 'pot_wiper';
+  kind: '5v' | '3v3' | 'vbat' | 'gnd' | 'gpio' | 'pot_wiper';
   voltage: number;
   componentId: string;
   pinId: string;
@@ -197,10 +226,12 @@ function buildCircuitGraph(
     }
   }
 
-  // 2. Resolve 5V relays before final net driver merge so switched COM<->NO/NC nets propagate
+  // 2. Resolve 7805 linear regulators & 5V relays before final net driver merge
+  const faults: CircuitFault[] = [];
+  const activeRegulators = new Set<string>();
   const relayStates: Record<string, boolean> = {};
-  const hasRelays = components.some((c) => c.type === 'relay_5v');
-  if (hasRelays) {
+  const hasPreResolve = components.some((c) => c.type === 'relay_5v' || c.type === 'regulator_7805');
+  if (hasPreResolve) {
     const preNetMaxV = new Map<string, number>();
     const preNetHasGnd = new Set<string>();
     for (const comp of components) {
@@ -209,7 +240,10 @@ function buildCircuitGraph(
         const net = uf.find(keyOf(comp.id, pin.id));
         if (pin.role === 'power_5v') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 5));
         else if (pin.role === 'power_3v3') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 3.3));
-        else if (pin.role === 'gnd') preNetHasGnd.add(net);
+        else if (pin.role === 'power_vbat') {
+          const vBat = comp.props?.batteryVoltage ?? 7.4;
+          preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, vBat));
+        } else if (pin.role === 'gnd') preNetHasGnd.add(net);
         else if (def.isMcu) {
           const drive = mcuOutputs[comp.id]?.[pin.id];
           if (drive?.outputActive) {
@@ -217,6 +251,34 @@ function buildCircuitGraph(
             else preNetHasGnd.add(net);
           }
         }
+      }
+    }
+    for (const comp of components) {
+      if (comp.type !== 'regulator_7805') continue;
+      const inNet = uf.find(keyOf(comp.id, 'IN'));
+      const gndNet = uf.find(keyOf(comp.id, 'GND'));
+      const inV = preNetMaxV.get(inNet) ?? 0;
+      const gndV = preNetMaxV.get(gndNet) ?? 0;
+      if (preNetHasGnd.has(inNet) && gndV >= 2.0) {
+        faults.push({
+          id: `revpol-${comp.id}`,
+          severity: 'error',
+          kind: 'reverse_polarity',
+          componentId: comp.id,
+          message: `Polaridade reversa no ${comp.label}: IN no GND e GND em ${gndV.toFixed(1)}V!`,
+        });
+      } else if (inV > 24) {
+        faults.push({
+          id: `ov-${comp.id}`,
+          severity: 'error',
+          kind: 'overvoltage',
+          componentId: comp.id,
+          message: `Sobretensão no ${comp.label} (${inV.toFixed(1)}V > 24V máx)!`,
+        });
+      } else if (inV >= 6.5 && preNetHasGnd.has(gndNet)) {
+        activeRegulators.add(comp.id);
+        const outNet = uf.find(keyOf(comp.id, 'OUT'));
+        preNetMaxV.set(outNet, Math.max(preNetMaxV.get(outNet) ?? 0, 5.0));
       }
     }
     for (const comp of components) {
@@ -243,12 +305,41 @@ function buildCircuitGraph(
 
   for (const comp of components) {
     const def = COMPONENT_CATALOG[comp.type];
+    if (comp.type === 'regulator_7805' && activeRegulators.has(comp.id)) {
+      addDriver(uf.find(keyOf(comp.id, 'OUT')), {
+        kind: '5v',
+        voltage: 5.0,
+        componentId: comp.id,
+        pinId: 'OUT',
+        maxCurrentMa: 1000,
+      });
+    }
     for (const pin of def.pins) {
       const net = uf.find(keyOf(comp.id, pin.id));
       if (pin.role === 'power_5v') {
-        addDriver(net, { kind: '5v', voltage: 5.0, componentId: comp.id, pinId: pin.id });
+        addDriver(net, {
+          kind: '5v',
+          voltage: 5.0,
+          componentId: comp.id,
+          pinId: pin.id,
+          maxCurrentMa: comp.type === 'battery_5v' ? 1000 : 500,
+        });
       } else if (pin.role === 'power_3v3') {
-        addDriver(net, { kind: '3v3', voltage: 3.3, componentId: comp.id, pinId: pin.id });
+        addDriver(net, {
+          kind: '3v3',
+          voltage: 3.3,
+          componentId: comp.id,
+          pinId: pin.id,
+          maxCurrentMa: 300,
+        });
+      } else if (pin.role === 'power_vbat') {
+        addDriver(net, {
+          kind: 'vbat',
+          voltage: comp.props?.batteryVoltage ?? 7.4,
+          componentId: comp.id,
+          pinId: pin.id,
+          maxCurrentMa: 2000,
+        });
       } else if (pin.role === 'gnd') {
         addDriver(net, { kind: 'gnd', voltage: 0, componentId: comp.id, pinId: pin.id });
       } else if (def.isMcu) {
@@ -292,16 +383,16 @@ function buildCircuitGraph(
   }
 
   // 4. Detect direct short circuits & net voltages
-  const faults: CircuitFault[] = [];
   const netVoltages = new Map<string, number>();
 
   for (const [net, drivers] of netDrivers.entries()) {
     const hasGnd = drivers.some((d) => d.kind === 'gnd' || (d.kind === 'gpio' && !d.high));
     const has5v = drivers.some((d) => d.kind === '5v');
     const has3v3 = drivers.some((d) => d.kind === '3v3');
+    const hasVbat = drivers.some((d) => d.kind === 'vbat');
     const hasGpioHigh = drivers.some((d) => d.kind === 'gpio' && d.high);
 
-    if ((has5v || has3v3 || hasGpioHigh) && hasGnd) {
+    if ((has5v || has3v3 || hasVbat || hasGpioHigh) && hasGnd) {
       const culprit = drivers.find((d) => d.kind !== 'gnd');
       faults.push({
         id: `short-${net}`,
@@ -314,14 +405,16 @@ function buildCircuitGraph(
       continue;
     }
 
-    if (has5v && has3v3) {
+    if ((has5v && has3v3) || (hasVbat && (has5v || has3v3))) {
       faults.push({
         id: `rail-conflict-${net}`,
         severity: 'error',
         kind: 'short_circuit',
-        message: `Conflito de barramento: 5V conectado diretamente a 3.3V!`,
+        message: hasVbat
+          ? `Conflito de barramento: Bateria LiPo conectada diretamente a 5V/3.3V! Use um Regulador 7805.`
+          : `Conflito de barramento: 5V conectado diretamente a 3.3V!`,
       });
-      netVoltages.set(net, 5.0);
+      netVoltages.set(net, drivers.reduce((m, d) => Math.max(m, d.voltage), 0));
       continue;
     }
 
@@ -365,7 +458,7 @@ function buildCircuitGraph(
     return null;
   };
 
-  return { uf, compMap, netDrivers, netVoltages, resistorAdj, effectiveSource, faults, relayStates };
+  return { uf, compMap, netDrivers, netVoltages, resistorAdj, effectiveSource, faults, relayStates, activeRegulators };
 }
 
 /**
@@ -427,6 +520,7 @@ export function solveCircuit(
     effectiveSource,
     faults,
     relayStates,
+    activeRegulators,
   } = buildCircuitGraph(components, wires, mcuOutputs);
 
   // Check MCU pin overvoltage
@@ -526,6 +620,44 @@ export function solveCircuit(
     }
     return null;
   };
+
+  const POLARIZED_MAX_V: Partial<Record<PlacedComponent['type'], number>> = {
+    oled_ssd1306: 5.5,
+    mpu6050: 5.5,
+    microsd_module: 5.5,
+    nrf24_radio: 3.6,
+    hcsr04: 5.5,
+    ir_sensor: 5.5,
+    servo: 6.5,
+    neopixel: 5.5,
+    relay_5v: 5.5,
+    l298n_module: 24,
+    robot_chassis: 24,
+  };
+
+  for (const comp of components) {
+    const maxV = POLARIZED_MAX_V[comp.type];
+    if (maxV === undefined) continue;
+    const vccV = netVoltages.get(uf.find(keyOf(comp.id, 'VCC')));
+    const gndV = netVoltages.get(uf.find(keyOf(comp.id, 'GND')));
+    if (vccV === 0 && gndV !== undefined && gndV >= 2.5) {
+      faults.push({
+        id: `revpol-${comp.id}`,
+        severity: 'error',
+        kind: 'reverse_polarity',
+        componentId: comp.id,
+        message: `Polaridade reversa em ${comp.label}: VCC no GND e GND em ${gndV.toFixed(1)}V!`,
+      });
+    } else if (vccV !== undefined && vccV > maxV) {
+      faults.push({
+        id: `ov-mod-${comp.id}`,
+        severity: 'error',
+        kind: 'overvoltage',
+        componentId: comp.id,
+        message: `Sobretensão em ${comp.label} (${vccV.toFixed(1)}V > máx ${maxV}V)!`,
+      });
+    }
+  }
 
   const isPoweredPair = (vccNet: string, gndNet: string): boolean => {
     const vcc = netVoltages.get(vccNet) ?? 0;
@@ -722,7 +854,150 @@ export function solveCircuit(
     }
   }
 
-  const halted = faults.some((f) => f.kind === 'short_circuit' || f.kind === 'overvoltage');
+  const spiBindings: SolvedCircuit['spiBindings'] = [];
+  for (const comp of components) {
+    if (comp.type !== 'microsd_module' && comp.type !== 'nrf24_radio') continue;
+    const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+    const gndNet = uf.find(keyOf(comp.id, 'GND'));
+    const mosiHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'MOSI')));
+    const misoHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'MISO')));
+    const sckHit = findConnectedMcuPin(uf.find(keyOf(comp.id, 'SCK')));
+    const csPinName = comp.type === 'nrf24_radio' ? 'CSN' : 'CS';
+    const csHit = findConnectedMcuPin(uf.find(keyOf(comp.id, csPinName)));
+    const mcuId = mosiHit?.mcuId ?? misoHit?.mcuId ?? sckHit?.mcuId ?? csHit?.mcuId;
+    if (
+      mcuId &&
+      sckHit?.mcuId === mcuId &&
+      (mosiHit?.mcuId === mcuId || misoHit?.mcuId === mcuId)
+    ) {
+      spiBindings.push({
+        deviceId: comp.id,
+        deviceType: comp.type,
+        mcuId,
+        csPin: csHit?.mcuId === mcuId ? csHit.pinId : '',
+        powered: isPoweredPair(vccNet, gndNet),
+      });
+    }
+  }
+
+  // Inter-board UART TX -> RX links between distinct MCUs
+  const UART_PAIRS: Partial<Record<PlacedComponent['type'], Array<{ tx: string; rx: string }>>> = {
+    arduino_uno: [{ tx: 'D1', rx: 'D0' }],
+    arduino_nano: [{ tx: 'D1', rx: 'D0' }],
+    arduino_mega: [
+      { tx: 'D1', rx: 'D0' },
+      { tx: 'D18', rx: 'D19' },
+      { tx: 'D16', rx: 'D17' },
+      { tx: 'D14', rx: 'D15' },
+    ],
+    rpi_pico: [
+      { tx: 'GP0', rx: 'GP1' },
+      { tx: 'GP4', rx: 'GP5' },
+    ],
+    rpi_pico_w: [
+      { tx: 'GP0', rx: 'GP1' },
+      { tx: 'GP4', rx: 'GP5' },
+    ],
+    esp32_devkit: [{ tx: 'G17', rx: 'G16' }],
+    esp32_s3: [
+      { tx: 'G43', rx: 'G44' },
+      { tx: 'G17', rx: 'G18' },
+    ],
+    rpi_sbc: [{ tx: 'GPIO14', rx: 'GPIO15' }],
+  };
+
+  const uartLinks: SolvedCircuit['uartLinks'] = [];
+  const mcuComps = components.filter((c) => COMPONENT_CATALOG[c.type].isMcu);
+  for (const srcMcu of mcuComps) {
+    const srcPairs = UART_PAIRS[srcMcu.type] ?? [];
+    for (const sp of srcPairs) {
+      const txNet = uf.find(keyOf(srcMcu.id, sp.tx));
+      for (const dstMcu of mcuComps) {
+        if (dstMcu.id === srcMcu.id) continue;
+        const dstPairs = UART_PAIRS[dstMcu.type] ?? [];
+        for (const dp of dstPairs) {
+          if (uf.find(keyOf(dstMcu.id, dp.rx)) === txNet) {
+            uartLinks.push({
+              fromMcuId: srcMcu.id,
+              fromTxPin: sp.tx,
+              toMcuId: dstMcu.id,
+              toRxPin: dp.rx,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Estimate total circuit current draw (mA) vs supply capacity
+  let totalLoadMa = 0;
+  let maxSupplyMa = 0;
+
+  for (const comp of components) {
+    if (comp.type === 'arduino_uno' || comp.type === 'arduino_nano') {
+      totalLoadMa += 35;
+      maxSupplyMa += 500;
+    } else if (comp.type === 'arduino_mega') {
+      totalLoadMa += 60;
+      maxSupplyMa += 500;
+    } else if (comp.type === 'rpi_pico') {
+      totalLoadMa += 25;
+      maxSupplyMa += 500;
+    } else if (comp.type === 'rpi_pico_w') {
+      totalLoadMa += 55;
+      maxSupplyMa += 500;
+    } else if (comp.type === 'esp32_devkit' || comp.type === 'esp32_s3') {
+      totalLoadMa += 80;
+      maxSupplyMa += 500;
+    } else if (comp.type === 'rpi_sbc') {
+      totalLoadMa += 350;
+      maxSupplyMa += 1500;
+    } else if (comp.type === 'battery_5v') {
+      maxSupplyMa += 1000;
+    } else if (comp.type === 'battery_lipo') {
+      maxSupplyMa += 2000;
+    } else if (comp.type === 'regulator_7805' && activeRegulators.has(comp.id)) {
+      maxSupplyMa += 1000;
+    } else if (comp.type === 'led') {
+      totalLoadMa += ledStates[comp.id]?.currentMa ?? 0;
+    } else if (comp.type === 'servo' && isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))) {
+      totalLoadMa += 180;
+    } else if (comp.type === 'relay_5v' && relayStates[comp.id]) {
+      totalLoadMa += 70;
+    } else if (comp.type === 'neopixel' && isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))) {
+      totalLoadMa += 60;
+    } else if (
+      (comp.type === 'robot_chassis' || comp.type === 'l298n_module') &&
+      isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))
+    ) {
+      totalLoadMa += 250;
+    } else if (
+      (comp.type === 'oled_ssd1306' ||
+        comp.type === 'mpu6050' ||
+        comp.type === 'hcsr04' ||
+        comp.type === 'ir_sensor' ||
+        comp.type === 'microsd_module' ||
+        comp.type === 'nrf24_radio') &&
+      isPoweredPair(uf.find(keyOf(comp.id, 'VCC')), uf.find(keyOf(comp.id, 'GND')))
+    ) {
+      totalLoadMa += comp.type === 'microsd_module' ? 45 : comp.type === 'oled_ssd1306' ? 20 : 15;
+    }
+  }
+
+  // Cap effective supply when a single 7805 feeds > 1000 mA or total draw exceeds capacity
+  const overloaded = maxSupplyMa > 0 && totalLoadMa > maxSupplyMa;
+  if (overloaded) {
+    faults.push({
+      id: 'power-overload',
+      severity: 'warning',
+      kind: 'power_overload',
+      message: `Sobrecarga de corrente: consumo estimado ${Math.round(totalLoadMa)} mA excede capacidade das fontes (${maxSupplyMa} mA).`,
+    });
+  }
+
+  const halted = faults.some(
+    (f) => f.kind === 'short_circuit' || f.kind === 'overvoltage' || f.kind === 'reverse_polarity',
+  );
 
   return {
     faults,
@@ -740,5 +1015,12 @@ export function solveCircuit(
     neopixelBindings,
     relayStates,
     l298nBindings,
+    spiBindings,
+    uartLinks,
+    powerBudget: {
+      totalLoadMa: Math.round(totalLoadMa),
+      maxSupplyMa,
+      overloaded,
+    },
   };
 }
