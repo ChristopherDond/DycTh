@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
@@ -50,6 +51,33 @@ const WORKBENCH_TEST_BLOCKS: ArenaGrabbable[] = [
   { id: 'wb-sphere', shape: 'sphere', position: [-0.03, 0.014, -0.06], radius: 0.011, mass: 0.02, color: '#38bdf8' },
 ];
 
+type CameraPreset = 'perspective' | 'top';
+
+function WorkbenchCameraRig({
+  preset,
+  presetSeq,
+  controlsRef,
+}: {
+  preset: CameraPreset;
+  presetSeq: number;
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+}) {
+  const { camera } = useThree();
+  useEffect(() => {
+    if (presetSeq === 0) return;
+    if (preset === 'top') {
+      camera.position.set(0, 0.44, 0.001);
+    } else {
+      camera.position.set(0, 0.34, 0.24);
+    }
+    if (controlsRef.current) {
+      controlsRef.current.target.set(0, 0, 0);
+      controlsRef.current.update();
+    }
+  }, [preset, presetSeq, camera, controlsRef]);
+  return null;
+}
+
 export function SceneCanvas({
   viewMode,
   components,
@@ -74,6 +102,9 @@ export function SceneCanvas({
   onHoverPin,
 }: SceneCanvasProps) {
   const [dragging, setDragging] = useState(false);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('perspective');
+  const [cameraPresetSeq, setCameraPresetSeq] = useState(0);
+  const orbitRef = useRef<OrbitControlsImpl | null>(null);
   const arenaMode: ArenaMode = viewMode === 'line-track' ? 'line-track' : 'obstacles';
   const activeArena = arenaConfig ?? DEFAULT_ARENA_CONFIG;
   const armComp = useMemo(() => components.find((c) => c.type === 'robot_arm_3dof') ?? null, [components]);
@@ -151,6 +182,11 @@ export function SceneCanvas({
 
         {viewMode === 'workbench' ? (
           <>
+            <WorkbenchCameraRig
+              preset={cameraPreset}
+              presetSeq={cameraPresetSeq}
+              controlsRef={orbitRef}
+            />
             <WorkbenchScene
               components={components}
               wires={wires}
@@ -307,6 +343,7 @@ export function SceneCanvas({
         )}
 
         <OrbitControls
+          ref={orbitRef}
           makeDefault
           enabled={!dragging}
           maxPolarAngle={Math.PI / 2 - 0.04}
@@ -314,6 +351,49 @@ export function SceneCanvas({
           maxDistance={viewMode === 'workbench' ? 1.4 : 12}
         />
       </Canvas>
+
+      {/* Quick Workbench Camera Presets (E8) */}
+      {viewMode === 'workbench' && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            zIndex: 15,
+            display: 'flex',
+            gap: 4,
+          }}
+        >
+          {(
+            [
+              ['perspective', 'Perspectiva'],
+              ['top', 'Topo 2D'],
+            ] as const
+          ).map(([preset, label]) => (
+            <button
+              key={preset}
+              onClick={() => {
+                setCameraPreset(preset);
+                setCameraPresetSeq((n) => n + 1);
+              }}
+              style={{
+                padding: '4px 8px',
+                borderRadius: 5,
+                border: '1px solid #334155',
+                background:
+                  cameraPreset === preset && cameraPresetSeq > 0
+                    ? 'rgba(2, 132, 199, 0.92)'
+                    : 'rgba(15, 23, 42, 0.88)',
+                color: '#f8fafc',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

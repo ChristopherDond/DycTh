@@ -6,6 +6,7 @@ interface SelectionToolbarProps {
   onRotate: (id: string) => void;
   onDuplicate: (id: string) => void;
   onDeleteComponent: (id: string) => void;
+  onUpdateWire?: (id: string, patch: Partial<WireConnection>) => void;
   onDeleteWire: (id: string) => void;
 }
 
@@ -28,6 +29,7 @@ export function SelectionToolbar({
   onRotate,
   onDuplicate,
   onDeleteComponent,
+  onUpdateWire,
   onDeleteWire,
 }: SelectionToolbarProps) {
   if (!selectedComponent && !selectedWire) return null;
@@ -84,6 +86,38 @@ export function SelectionToolbar({
           <span style={{ fontWeight: 600, color: '#38bdf8', paddingRight: 4 }}>
             Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
           </span>
+          {onUpdateWire && (
+            <>
+              <button
+                onClick={() =>
+                  onUpdateWire(selectedWire.id, {
+                    routeStyle: selectedWire.routeStyle === 'orthogonal' ? 'curved' : 'orthogonal',
+                  })
+                }
+                title="Alternar estilo do fio (Curvo / 90°)"
+                style={btnStyle}
+              >
+                {selectedWire.routeStyle === 'orthogonal' ? 'Curvo' : '90°'}
+              </button>
+              <div style={{ display: 'flex', gap: 3 }}>
+                {['#ef4444', '#111827', '#3b82f6', '#22c55e', '#eab308', '#a855f7'].map((hex) => (
+                  <button
+                    key={hex}
+                    onClick={() => onUpdateWire(selectedWire.id, { color: hex })}
+                    title="Alterar cor do fio"
+                    style={{
+                      width: 15,
+                      height: 15,
+                      borderRadius: '50%',
+                      background: hex,
+                      border: selectedWire.color === hex ? '2px solid #f8fafc' : '1px solid #475569',
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          )}
           <button
             onClick={() => onDeleteWire(selectedWire.id)}
             title="Excluir fio selecionado (Delete)"

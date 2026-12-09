@@ -1,7 +1,8 @@
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
-import type { ArenaConfig } from '../scene/PhysicsWorld';
+import { type ArenaConfig, createDefaultArenaConfig } from '../scene/PhysicsWorld';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
+import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from '../sim/presets';
 
 export type WorkspaceViewMode = 'workbench' | 'obstacles' | 'line-track';
@@ -287,6 +288,299 @@ export const STARTER_PROJECTS: SimProject[] = [
       { id: 'wl3', fromComponentId: 'led1', fromPinId: 'K', toComponentId: 'bb', toPinId: 'bn_15', color: '#111827' },
       { id: 'wbz1', fromComponentId: 'esp', fromPinId: 'G25', toComponentId: 'buz1', toPinId: 'POS', color: '#a855f7' },
       { id: 'wbz2', fromComponentId: 'bb', fromPinId: 'bn_22', toComponentId: 'buz1', toPinId: 'NEG', color: '#111827' },
+    ],
+  },
+];
+
+/**
+ * Advanced multi-board ecosystem projects (Stage E8):
+ * integrate Arduino + ESP32 + Raspberry Pi Python, SPI/UART/I2C buses, 3-DOF arm, and LiPo+7805 power.
+ */
+export const ADVANCED_PROJECTS: SimProject[] = [
+  {
+    id: 'multi-iot-gateway',
+    name: 'Gateway IoT Multi-Placa (RPi Python + ESP32 + Nano)',
+    description:
+      'Raspberry Pi SBC (Python multi-arquivo) trocando dados UART com ESP32 + Display LCD 16×2 I2C e nó Arduino Nano na bancada.',
+    viewMode: 'workbench',
+    components: [
+      {
+        id: 'rpi',
+        type: 'rpi_sbc',
+        label: 'Raspberry Pi SBC',
+        position: [-0.14, 0, -0.05],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: RPI_PYTHON_PRESETS.mqttUartGateway.id,
+          code: `import paho.mqtt.client as mqtt
+import serial
+import time
+from helpers import format_msg
+
+ser = serial.Serial("/dev/ttyS0", 9600)
+client = mqtt.Client()
+client.connect("localhost", 1883)
+client.publish("dycth/gateway/boot", format_msg("RPI", "ONLINE"))
+print(format_msg("RPI", "Gateway pronto"))
+
+seq = 0
+while True:
+    seq += 1
+    msg = format_msg("PING", seq)
+    ser.write(msg + "\\n")
+    client.publish("dycth/gateway/tx", msg)
+    time.sleep(0.5)
+`,
+          files: {
+            'helpers.py': `# Módulo auxiliar do Gateway IoT\ndef format_msg(tag, value):\n    return f"[{tag}] {value}"\n`,
+          },
+          hexOrBin: 'python',
+          binaryFormat: 'py',
+        },
+      },
+      {
+        id: 'esp',
+        type: 'esp32_devkit',
+        label: 'ESP32 Nó IoT',
+        position: [0.04, 0, -0.08],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: ESP32_PRESETS.blink.id,
+          code: ESP32_PRESETS.blink.code,
+          files: {
+            'config.h': '#pragma once\n#define NODE_ID "ESP32-GW"\n#define UART_BAUD 9600\n',
+          },
+          hexOrBin: ESP32_PRESETS.blink.wasmBase64,
+          binaryFormat: 'wasm',
+        },
+      },
+      {
+        id: 'nano',
+        type: 'arduino_nano',
+        label: 'Arduino Nano',
+        position: [0.05, 0, 0.08],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: 'uno-blink',
+          code: getAvrPreset('uno-blink').inoSource,
+          hexOrBin: getAvrPreset('uno-blink').hex,
+          binaryFormat: 'hex',
+        },
+      },
+      {
+        id: 'lcd',
+        type: 'lcd_16x2',
+        label: 'LCD 16×2 (0x27)',
+        position: [-0.12, 0, 0.09],
+        rotationY: 0,
+      },
+      {
+        id: 'r_nano',
+        type: 'resistor',
+        label: 'R 220Ω',
+        position: [0.14, 0, 0.06],
+        rotationY: 0,
+        props: { resistanceOhm: 220 },
+      },
+      {
+        id: 'led_nano',
+        type: 'led',
+        label: 'LED Nano',
+        position: [0.18, 0, 0.06],
+        rotationY: 0,
+        props: { color: '#22c55e' },
+      },
+    ],
+    wires: [
+      // Inter-board 3.3V UART: RPi TXD(GPIO14) <-> ESP32 G16/G17
+      { id: 'gw_u1', fromComponentId: 'rpi', fromPinId: 'GPIO14', toComponentId: 'esp', toPinId: 'G16', color: '#06b6d4', routeStyle: 'orthogonal' },
+      { id: 'gw_u2', fromComponentId: 'esp', fromPinId: 'G17', toComponentId: 'rpi', toPinId: 'GPIO15', color: '#f97316', routeStyle: 'orthogonal' },
+      { id: 'gw_g1', fromComponentId: 'rpi', fromPinId: 'GND', toComponentId: 'esp', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      // RPi I2C -> LCD 16x2
+      { id: 'gw_l1', fromComponentId: 'rpi', fromPinId: '5V', toComponentId: 'lcd', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'gw_l2', fromComponentId: 'rpi', fromPinId: 'GND_R', toComponentId: 'lcd', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'gw_l3', fromComponentId: 'rpi', fromPinId: 'GPIO2', toComponentId: 'lcd', toPinId: 'SDA', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'gw_l4', fromComponentId: 'rpi', fromPinId: 'GPIO3', toComponentId: 'lcd', toPinId: 'SCL', color: '#eab308', routeStyle: 'orthogonal' },
+      // Nano indicator LED
+      { id: 'gw_n1', fromComponentId: 'nano', fromPinId: 'D13', toComponentId: 'r_nano', toPinId: 'P1', color: '#22c55e', routeStyle: 'curved' },
+      { id: 'gw_n2', fromComponentId: 'r_nano', fromPinId: 'P2', toComponentId: 'led_nano', toPinId: 'A', color: '#22c55e', routeStyle: 'curved' },
+      { id: 'gw_n3', fromComponentId: 'led_nano', fromPinId: 'K', toComponentId: 'nano', toPinId: 'GND', color: '#111827', routeStyle: 'curved' },
+    ],
+  },
+  {
+    id: 'multi-robotic-cell',
+    name: 'Célula Robótica 3-DOF (Mega 2560 + Braço + NEMA 17 + LiPo)',
+    description:
+      'Arduino Mega 2560 controlando Braço 3-DOF e NEMA 17/A4988 alimentados por LiPo 7.4V + Regulador 7805, OLED I2C e Keypad 4×4.',
+    viewMode: 'workbench',
+    arenaConfig: createDefaultArenaConfig(),
+    components: [
+      {
+        id: 'mega',
+        type: 'arduino_mega',
+        label: 'Arduino Mega 2560',
+        position: [-0.14, 0, 0.02],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: 'uno-interactive',
+          code: getAvrPreset('uno-interactive').inoSource,
+          files: {
+            'kinematics.h': '#pragma once\n// Limites das juntas 3-DOF (graus)\n#define BASE_MIN 10\n#define BASE_MAX 170\n',
+          },
+          hexOrBin: getAvrPreset('uno-interactive').hex,
+          binaryFormat: 'hex',
+        },
+      },
+      {
+        id: 'lipo',
+        type: 'battery_lipo',
+        label: 'LiPo 7.4V 2S',
+        position: [-0.15, 0, -0.10],
+        rotationY: 0,
+        props: { batteryVoltage: 7.4 },
+      },
+      {
+        id: 'reg7805',
+        type: 'regulator_7805',
+        label: 'Regulador 7805',
+        position: [-0.06, 0, -0.10],
+        rotationY: 0,
+      },
+      {
+        id: 'arm',
+        type: 'robot_arm_3dof',
+        label: 'Braço 3-DOF',
+        position: [0.06, 0, -0.07],
+        rotationY: 0,
+      },
+      {
+        id: 'drv',
+        type: 'a4988',
+        label: 'Driver A4988',
+        position: [0.06, 0, 0.06],
+        rotationY: 0,
+      },
+      {
+        id: 'nema',
+        type: 'stepper_nema17',
+        label: 'NEMA 17',
+        position: [0.16, 0, 0.06],
+        rotationY: 0,
+      },
+      {
+        id: 'oled',
+        type: 'oled_ssd1306',
+        label: 'OLED Status',
+        position: [-0.02, 0, 0.10],
+        rotationY: 0,
+      },
+    ],
+    wires: [
+      // LiPo 7.4V -> 7805 IN & common GND
+      { id: 'rc_p1', fromComponentId: 'lipo', fromPinId: 'VCC', toComponentId: 'reg7805', toPinId: 'IN', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rc_p2', fromComponentId: 'lipo', fromPinId: 'GND', toComponentId: 'reg7805', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'rc_p3', fromComponentId: 'reg7805', fromPinId: 'GND', toComponentId: 'mega', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      // 7805 5V -> 3-DOF Arm + Mega PWM signals
+      { id: 'rc_a1', fromComponentId: 'reg7805', fromPinId: 'OUT', toComponentId: 'arm', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rc_a2', fromComponentId: 'reg7805', fromPinId: 'GND', toComponentId: 'arm', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'rc_a3', fromComponentId: 'mega', fromPinId: 'D9', toComponentId: 'arm', toPinId: 'BASE', color: '#eab308', routeStyle: 'curved' },
+      { id: 'rc_a4', fromComponentId: 'mega', fromPinId: 'D10', toComponentId: 'arm', toPinId: 'SHOULDER', color: '#22c55e', routeStyle: 'curved' },
+      { id: 'rc_a5', fromComponentId: 'mega', fromPinId: 'D11', toComponentId: 'arm', toPinId: 'ELBOW', color: '#3b82f6', routeStyle: 'curved' },
+      { id: 'rc_a6', fromComponentId: 'mega', fromPinId: 'D12', toComponentId: 'arm', toPinId: 'GRIP', color: '#a855f7', routeStyle: 'curved' },
+      // A4988 + NEMA 17 (VMOT from LiPo 7.4V, VDD from 7805 5V)
+      { id: 'rc_s1', fromComponentId: 'lipo', fromPinId: 'VCC', toComponentId: 'drv', toPinId: 'VMOT', color: '#f97316', routeStyle: 'orthogonal' },
+      { id: 'rc_s2', fromComponentId: 'reg7805', fromPinId: 'OUT', toComponentId: 'drv', toPinId: 'VDD', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rc_s3', fromComponentId: 'reg7805', fromPinId: 'GND', toComponentId: 'drv', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'rc_s4', fromComponentId: 'mega', fromPinId: 'D22', toComponentId: 'drv', toPinId: 'STEP', color: '#06b6d4', routeStyle: 'orthogonal' },
+      { id: 'rc_s5', fromComponentId: 'mega', fromPinId: 'D23', toComponentId: 'drv', toPinId: 'DIR', color: '#a855f7', routeStyle: 'orthogonal' },
+      { id: 'rc_m1', fromComponentId: 'drv', fromPinId: '1A', toComponentId: 'nema', toPinId: 'A+', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rc_m2', fromComponentId: 'drv', fromPinId: '1B', toComponentId: 'nema', toPinId: 'A-', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'rc_m3', fromComponentId: 'drv', fromPinId: '2A', toComponentId: 'nema', toPinId: 'B+', color: '#22c55e', routeStyle: 'orthogonal' },
+      { id: 'rc_m4', fromComponentId: 'drv', fromPinId: '2B', toComponentId: 'nema', toPinId: 'B-', color: '#eab308', routeStyle: 'orthogonal' },
+      // OLED I2C on Mega D20/D21
+      { id: 'rc_o1', fromComponentId: 'mega', fromPinId: '5V', toComponentId: 'oled', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rc_o2', fromComponentId: 'mega', fromPinId: 'GND', toComponentId: 'oled', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'rc_o3', fromComponentId: 'mega', fromPinId: 'D20', toComponentId: 'oled', toPinId: 'SDA', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'rc_o4', fromComponentId: 'mega', fromPinId: 'D21', toComponentId: 'oled', toPinId: 'SCL', color: '#eab308', routeStyle: 'orthogonal' },
+    ],
+  },
+  {
+    id: 'multi-rf-datalogger',
+    name: 'Rede RF 2.4GHz + MicroSD (RPi Python + Pico W + 2× nRF24)',
+    description:
+      'Raspberry Pi SBC transmitindo pacotes via nRF24L01 (SPI) e gravando em MicroSD enquanto o Raspberry Pi Pico W recebe no mesmo canal RF.',
+    viewMode: 'workbench',
+    components: [
+      {
+        id: 'rpi',
+        type: 'rpi_sbc',
+        label: 'Raspberry Pi TX',
+        position: [-0.14, 0, 0.02],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: RPI_PYTHON_PRESETS.spiRadio.id,
+          code: RPI_PYTHON_PRESETS.spiRadio.code,
+          hexOrBin: RPI_PYTHON_PRESETS.spiRadio.code,
+          binaryFormat: 'py',
+        },
+      },
+      {
+        id: 'rf_tx',
+        type: 'nrf24_radio',
+        label: 'nRF24 TX',
+        position: [-0.03, 0, -0.06],
+        rotationY: 0,
+      },
+      {
+        id: 'sd',
+        type: 'microsd_module',
+        label: 'MicroSD Log',
+        position: [-0.03, 0, 0.08],
+        rotationY: 0,
+      },
+      {
+        id: 'picow',
+        type: 'rpi_pico_w',
+        label: 'Pico W RX',
+        position: [0.13, 0, 0.02],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: RP2040_PRESETS.blink.id,
+          code: RP2040_PRESETS.blink.code,
+          hexOrBin: RP2040_PRESETS.blink.binBase64,
+          binaryFormat: 'bin',
+        },
+      },
+      {
+        id: 'rf_rx',
+        type: 'nrf24_radio',
+        label: 'nRF24 RX',
+        position: [0.13, 0, -0.08],
+        rotationY: 0,
+      },
+    ],
+    wires: [
+      // RPi SPI0 -> nRF24 TX (CS=GPIO8)
+      { id: 'rf_1', fromComponentId: 'rpi', fromPinId: '3V3', toComponentId: 'rf_tx', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'rf_2', fromComponentId: 'rpi', fromPinId: 'GND', toComponentId: 'rf_tx', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'rf_3', fromComponentId: 'rpi', fromPinId: 'GPIO10', toComponentId: 'rf_tx', toPinId: 'MOSI', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'rf_4', fromComponentId: 'rpi', fromPinId: 'GPIO9', toComponentId: 'rf_tx', toPinId: 'MISO', color: '#22c55e', routeStyle: 'orthogonal' },
+      { id: 'rf_5', fromComponentId: 'rpi', fromPinId: 'GPIO11', toComponentId: 'rf_tx', toPinId: 'SCK', color: '#eab308', routeStyle: 'orthogonal' },
+      { id: 'rf_6', fromComponentId: 'rpi', fromPinId: 'GPIO8', toComponentId: 'rf_tx', toPinId: 'CSN', color: '#a855f7', routeStyle: 'orthogonal' },
+      // RPi SPI0 -> MicroSD (CS=GPIO7)
+      { id: 'sd_1', fromComponentId: 'rpi', fromPinId: '3V3', toComponentId: 'sd', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'sd_2', fromComponentId: 'rpi', fromPinId: 'GND_R', toComponentId: 'sd', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'sd_3', fromComponentId: 'rpi', fromPinId: 'GPIO10', toComponentId: 'sd', toPinId: 'MOSI', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'sd_4', fromComponentId: 'rpi', fromPinId: 'GPIO9', toComponentId: 'sd', toPinId: 'MISO', color: '#22c55e', routeStyle: 'orthogonal' },
+      { id: 'sd_5', fromComponentId: 'rpi', fromPinId: 'GPIO11', toComponentId: 'sd', toPinId: 'SCK', color: '#eab308', routeStyle: 'orthogonal' },
+      { id: 'sd_6', fromComponentId: 'rpi', fromPinId: 'GPIO7', toComponentId: 'sd', toPinId: 'CS', color: '#06b6d4', routeStyle: 'orthogonal' },
+      // Pico W SPI0 -> nRF24 RX (CS=GP17)
+      { id: 'pw_1', fromComponentId: 'picow', fromPinId: '3V3', toComponentId: 'rf_rx', toPinId: 'VCC', color: '#ef4444', routeStyle: 'orthogonal' },
+      { id: 'pw_2', fromComponentId: 'picow', fromPinId: 'GND', toComponentId: 'rf_rx', toPinId: 'GND', color: '#111827', routeStyle: 'orthogonal' },
+      { id: 'pw_3', fromComponentId: 'picow', fromPinId: 'GP19', toComponentId: 'rf_rx', toPinId: 'MOSI', color: '#3b82f6', routeStyle: 'orthogonal' },
+      { id: 'pw_4', fromComponentId: 'picow', fromPinId: 'GP16', toComponentId: 'rf_rx', toPinId: 'MISO', color: '#22c55e', routeStyle: 'orthogonal' },
+      { id: 'pw_5', fromComponentId: 'picow', fromPinId: 'GP18', toComponentId: 'rf_rx', toPinId: 'SCK', color: '#eab308', routeStyle: 'orthogonal' },
+      { id: 'pw_6', fromComponentId: 'picow', fromPinId: 'GP17', toComponentId: 'rf_rx', toPinId: 'CSN', color: '#a855f7', routeStyle: 'orthogonal' },
     ],
   },
 ];

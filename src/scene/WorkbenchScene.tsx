@@ -6,6 +6,7 @@ import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
 import { PartMesh3D } from './PartMesh3D';
 import { WireMesh3D } from './WireMesh3D';
+import { computeComponentAABBs } from './wireRouting';
 
 export interface PendingWireStart {
   componentId: string;
@@ -70,6 +71,7 @@ export function WorkbenchScene({
     () => components.filter((c) => c.type === 'breadboard'),
     [components],
   );
+  const obstacleAABBs = useMemo(() => computeComponentAABBs(components), [components]);
   const isDragging = Boolean(draggingId || draggingTarget);
 
   const hasSonar = components.some((c) => c.type === 'hcsr04');
@@ -90,6 +92,12 @@ export function WorkbenchScene({
     const curve = new THREE.CatmullRomCurve3([tmpStart.clone(), mid, tmpEnd.clone()]);
     return new THREE.TubeGeometry(curve, 16, 0.001, 6, false);
   }, [pendingWireStart, cursorWorld, components, tmpStart, tmpEnd]);
+
+  useEffect(() => {
+    return () => {
+      previewGeom?.dispose();
+    };
+  }, [previewGeom]);
 
   // Step the multi-MCU simulation every frame
   const targetRef = useRef(targetBlockPos);
@@ -263,12 +271,13 @@ export function WorkbenchScene({
         </mesh>
       ))}
 
-      {/* 3D Bézier Jumper Wires */}
+      {/* 3D Routed Jumper Wires */}
       {wires.map((w) => (
         <WireMesh3D
           key={w.id}
           wire={w}
           components={components}
+          obstacles={obstacleAABBs}
           selected={selectedWireId === w.id}
           onSelect={(wid) => {
             onSelectComponent(null);

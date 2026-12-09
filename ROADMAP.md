@@ -35,12 +35,12 @@ Simulador 3D de IoT e Robótica estilo Tinkercad 3D no navegador (`React Three F
   - Atuadores & sensores (`src/sim/stepper.ts`, `src/sim/i2c/lcd1602.ts`, `circuitSolver.ts`, `ModulesE7Meshes.tsx`): `stepper_nema17` + driver `a4988` (`STEP`/`DIR`/`EN`), encoders de quadratura A/B nas rodas (`ENC_LA/LB/RA/RB`), `dht22` (sliders temperatura/umidade), `lcd_16x2` (`I2C 0x27` PCF8574 com textura ao vivo) e `keypad_4x4` clicável em 3D.
   - Robótica articulada & tração (`ArticulatedArmPhysics.tsx`, `RobotChassis.tsx`): `robot_arm_3dof` com `RevoluteImpulseJoint` (base/ombro/cotovelo) e `PrismaticImpulseJoint` (garra) interagindo com cubos/esferas dinâmicas, e chassi configurável (`2wd`, `4wd` e `tracked`).
   - Editor de Arena 3D & Paleta Visual (`PhysicsWorld.tsx`, `ArenaEditorPanel.tsx`, `projectStore.ts`, `ComponentIcon.tsx`, `ComponentPalette.tsx`): `arenaConfig?: ArenaConfig` opcional no `.dycth.json`, toggle experimental *"Física na Bancada"* e miniaturas SVG customizadas para todos os componentes na paleta.
+- **Etapa E8 (Acabamento Visual 3D PBR, Roteamento de Fios & Ecossistema Multi-Placa):**
+  - Detalhamento PBR & assets (`pcbTextures.ts`, `McuMeshes.tsx`, `public/models/README.md`): serigrafias `CanvasTexture` com nomes legíveis de pinos em todas as placas (`Nano`, `Mega`, `Pico W`, `ESP32-S3`, `RPi SBC`), cavidades metálicas USB-C/Mini-USB/USB-B, pinos dourados no header 40 pinos e guia do pipeline Draco `.glb`.
+  - Roteamento inteligente de fios 3D (`src/scene/wireRouting.ts`, `WireMesh3D.tsx`, `WorkbenchScene.tsx`, `SceneCanvas.tsx`): desvio de AABBs rotacionadas em modo `Curvo` elevado e `Ortogonal 90°`, tooltip 3D com comprimento em `mm`, edição de cor/estilo no fio selecionado, disposal WebGL de `TubeGeometry` e presets de câmera (`Perspectiva` / `Topo 2D`).
+  - Ecossistema multi-placa & multi-arquivo (`CodeEditorPanel.tsx`, `compilerMiddleware.ts`, `rpiPythonRunner.ts`, `projectStore.ts`): abas multi-arquivo (`.ino`/`.h`/`.cpp` com validação de path + cache SHA-256; módulos `.py` locais na VM Python) e 3 projetos avançados multi-placa (`Gateway IoT RPi+ESP32+Nano`, `Célula Robótica 3-DOF Mega+Braço+NEMA17+LiPo`, `Rede RF 2.4GHz RPi+PicoW+nRF24+MicroSD`).
 
 ---
 
-## Próximas Etapas (Visão E8 — Plataforma Completa Arduino / ESP32 / Raspberry Pi)
-
-### Etapa E8 — Acabamento Visual 3D PBR, Roteamento de Fios & Ecossistema Complexo (Próxima)
-- [ ] **Detalhamento 3D PBR & Assets:** conectores metálicos USB-B/C e P4, serigrafia `CanvasTexture` com nomes de pinos legíveis nas bordas de todas as placas e pipeline opcional Draco `.glb` em `public/models/`.
-- [ ] **Roteamento Limpo de Fios 3D:** `wireRouting.ts` evitando interseção de cabos através de placas/protoboards (rotas elevadas/ortogonais 90° e tooltip no fio selecionado).
-- [ ] **Projetos Multi-Placa Complexos:** editor multi-arquivo por placa (`.ino`/`.h` ou `.py`) e templates avançados integrando `Arduino + ESP32 + Raspberry Pi` + braço/arena.
+## Status do Roadmap
+Todas as etapas planejadas (**VS1–VS4** e **E1–E8**) foram concluídas e verificadas (`20` arquivos / `77` testes passando, `tsc` limpo e `vite build` sem chunks vazios).

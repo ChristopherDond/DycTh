@@ -1,6 +1,17 @@
 import { RoundedBox } from '@react-three/drei';
 import type { McuPinDrive } from '../../sim/circuitSolver';
-import { getEsp32ShieldTexture, getEsp32SilkTexture, getPicoSilkTexture, getUnoSilkTexture } from './pcbTextures';
+import {
+  getEsp32S3ShieldTexture,
+  getEsp32S3SilkTexture,
+  getEsp32ShieldTexture,
+  getEsp32SilkTexture,
+  getMegaSilkTexture,
+  getNanoSilkTexture,
+  getPicoSilkTexture,
+  getPicoWSilkTexture,
+  getRpiSbcSilkTexture,
+  getUnoSilkTexture,
+} from './pcbTextures';
 
 export function ArduinoUnoMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
   const unoTex = getUnoSilkTexture();
@@ -242,16 +253,25 @@ export function Esp32DevkitMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPin
 }
 
 export function ArduinoNanoMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
+  const nanoTex = getNanoSilkTexture();
   const d13On = Boolean(mcuDrive?.D13?.high);
   return (
     <group>
       <RoundedBox args={[0.075, 0.0028, 0.022]} radius={0.0008} smoothness={3} position={[0, 0.004, 0]} castShadow receiveShadow>
         <meshStandardMaterial color="#006f8c" roughness={0.32} metalness={0.08} />
       </RoundedBox>
-      {/* Mini-USB connector */}
+      <mesh position={[0, 0.0055, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[0.073, 0.0205]} />
+        <meshStandardMaterial map={nanoTex} roughness={0.36} />
+      </mesh>
+      {/* Mini-USB metallic connector + recessed port opening */}
       <RoundedBox args={[0.011, 0.005, 0.0095]} radius={0.0008} smoothness={3} position={[-0.034, 0.0078, 0]} castShadow>
-        <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.18} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.16} />
       </RoundedBox>
+      <mesh position={[-0.0394, 0.0078, 0]}>
+        <boxGeometry args={[0.001, 0.0028, 0.0068]} />
+        <meshStandardMaterial color="#020617" roughness={0.8} />
+      </mesh>
       {/* ATmega328P TQFP-32 rotated 45 deg */}
       <mesh position={[0.002, 0.0064, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
         <boxGeometry args={[0.009, 0.002, 0.009]} />
@@ -293,19 +313,32 @@ export function ArduinoNanoMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPin
 }
 
 export function ArduinoMegaMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
+  const megaTex = getMegaSilkTexture();
   const d13On = Boolean(mcuDrive?.D13?.high);
   return (
     <group>
       <RoundedBox args={[0.108, 0.0036, 0.056]} radius={0.0012} smoothness={4} position={[0, 0.0045, 0]} castShadow receiveShadow>
         <meshStandardMaterial color="#005f7a" roughness={0.32} metalness={0.08} />
       </RoundedBox>
-      {/* USB-B + DC Barrel Jack */}
+      <mesh position={[0, 0.0064, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[0.106, 0.054]} />
+        <meshStandardMaterial map={megaTex} roughness={0.35} />
+      </mesh>
+      {/* USB-B + recessed cavity & DC Barrel Jack */}
       <RoundedBox args={[0.017, 0.011, 0.014]} radius={0.001} smoothness={3} position={[-0.048, 0.0115, -0.008]} castShadow>
-        <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.18} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.16} />
       </RoundedBox>
+      <mesh position={[-0.0564, 0.0115, -0.008]}>
+        <boxGeometry args={[0.0012, 0.007, 0.009]} />
+        <meshStandardMaterial color="#020617" roughness={0.8} />
+      </mesh>
       <RoundedBox args={[0.016, 0.010, 0.010]} radius={0.001} smoothness={2} position={[-0.048, 0.0108, 0.016]} castShadow>
         <meshStandardMaterial color="#111827" roughness={0.45} />
       </RoundedBox>
+      <mesh position={[-0.0558, 0.0108, 0.016]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.0032, 0.0032, 0.0016, 14]} />
+        <meshStandardMaterial color="#020617" />
+      </mesh>
       {/* ATmega2560 TQFP-100 Square IC */}
       <RoundedBox args={[0.018, 0.003, 0.018]} radius={0.0006} smoothness={2} position={[0.006, 0.008, 0]} castShadow>
         <meshStandardMaterial color="#0f172a" roughness={0.42} />
@@ -341,9 +374,14 @@ export function ArduinoMegaMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPin
 }
 
 export function RpiPicoWMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
+  const picoWTex = getPicoWSilkTexture();
   return (
     <group>
       <RpiPicoMesh mcuDrive={mcuDrive} />
+      <mesh position={[0, 0.00565, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.076, 0.026]} />
+        <meshStandardMaterial map={picoWTex} roughness={0.38} />
+      </mesh>
       {/* CYW43439 Wireless RF Shield + Triangular PCB Antenna */}
       <RoundedBox args={[0.015, 0.0032, 0.013]} radius={0.0005} smoothness={2} position={[0.019, 0.0072, 0]} castShadow>
         <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
@@ -357,28 +395,46 @@ export function RpiPicoWMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDri
 }
 
 export function Esp32S3Mesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
+  const s3Tex = getEsp32S3SilkTexture();
+  const s3ShieldTex = getEsp32S3ShieldTexture();
   const rgbOn = Boolean(mcuDrive?.G48?.high || mcuDrive?.G2?.high);
   return (
     <group>
       <RoundedBox args={[0.082, 0.0032, 0.032]} radius={0.0008} smoothness={3} position={[0, 0.004, 0]} castShadow receiveShadow>
         <meshStandardMaterial color="#0f172a" roughness={0.36} metalness={0.12} />
       </RoundedBox>
-      {/* ESP32-S3-WROOM-1 RF Shield */}
+      <mesh position={[0, 0.0058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.080, 0.030]} />
+        <meshStandardMaterial map={s3Tex} roughness={0.38} />
+      </mesh>
+      {/* ESP32-S3-WROOM-1 RF Shield + metallic label */}
       <RoundedBox args={[0.026, 0.0048, 0.020]} radius={0.0007} smoothness={3} position={[0.018, 0.008, 0]} castShadow>
         <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.2} />
       </RoundedBox>
+      <mesh position={[0.018, 0.0105, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.024, 0.018]} />
+        <meshStandardMaterial map={s3ShieldTex} metalness={0.75} roughness={0.26} />
+      </mesh>
       {/* PCB Antenna */}
       <mesh position={[0.036, 0.006, 0]}>
         <boxGeometry args={[0.007, 0.001, 0.018]} />
         <meshStandardMaterial color="#d97706" metalness={0.85} roughness={0.25} />
       </mesh>
-      {/* Dual USB-C ports (UART + Native USB) */}
+      {/* Dual USB-C ports (UART + Native USB) with dark slots */}
       <RoundedBox args={[0.009, 0.0038, 0.0085]} radius={0.0008} smoothness={3} position={[-0.038, 0.007, -0.0065]} castShadow>
         <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.16} />
       </RoundedBox>
+      <mesh position={[-0.0424, 0.007, -0.0065]}>
+        <boxGeometry args={[0.0008, 0.0016, 0.0062]} />
+        <meshStandardMaterial color="#020617" />
+      </mesh>
       <RoundedBox args={[0.009, 0.0038, 0.0085]} radius={0.0008} smoothness={3} position={[-0.038, 0.007, 0.0065]} castShadow>
         <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.16} />
       </RoundedBox>
+      <mesh position={[-0.0424, 0.007, 0.0065]}>
+        <boxGeometry args={[0.0008, 0.0016, 0.0062]} />
+        <meshStandardMaterial color="#020617" />
+      </mesh>
       {/* Header rails */}
       <mesh position={[0, 0.0068, -0.013]}>
         <boxGeometry args={[0.072, 0.0026, 0.0028]} />
@@ -402,17 +458,30 @@ export function Esp32S3Mesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDriv
 }
 
 export function RpiSbcMesh({ mcuDrive }: { mcuDrive?: Record<string, McuPinDrive> }) {
+  const rpiTex = getRpiSbcSilkTexture();
   const actOn = Boolean(mcuDrive?.GPIO17?.high || mcuDrive?.GPIO18?.high);
   return (
     <group>
-      {/* Raspberry Pi Green PCB */}
+      {/* Raspberry Pi Green PCB + Silkscreen */}
       <RoundedBox args={[0.095, 0.0036, 0.062]} radius={0.0025} smoothness={4} position={[0, 0.0045, 0]} castShadow receiveShadow>
         <meshStandardMaterial color="#15803d" roughness={0.34} metalness={0.08} />
       </RoundedBox>
-      {/* 40-pin Dual Row GPIO Header */}
+      <mesh position={[0, 0.0064, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[0.092, 0.059]} />
+        <meshStandardMaterial map={rpiTex} roughness={0.36} />
+      </mesh>
+      {/* 40-pin Dual Row GPIO Header with gold pin tips */}
       <mesh position={[-0.005, 0.0088, -0.0228]} castShadow>
         <boxGeometry args={[0.066, 0.0048, 0.0066]} />
         <meshStandardMaterial color="#0f172a" roughness={0.55} />
+      </mesh>
+      <mesh position={[-0.005, 0.0114, -0.0245]}>
+        <boxGeometry args={[0.062, 0.001, 0.0012]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.2} />
+      </mesh>
+      <mesh position={[-0.005, 0.0114, -0.021]}>
+        <boxGeometry args={[0.062, 0.001, 0.0012]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.2} />
       </mesh>
       {/* Broadcom Metallic SoC + RAM */}
       <RoundedBox args={[0.017, 0.0032, 0.017]} radius={0.0006} smoothness={2} position={[-0.012, 0.008, 0.002]} castShadow>
