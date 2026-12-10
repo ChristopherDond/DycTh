@@ -1,0 +1,91 @@
+import { lazy, Suspense } from 'react';
+import type { PlacedComponent, WireConnection } from '../../catalog/components';
+import type { ArenaConfig } from '../../scene/arenaConfig';
+import type { SimTelemetry } from '../../sim/simBridge';
+import { ArenaEditorPanel } from '../ArenaEditorPanel';
+
+const LabInstrumentsPanel = lazy(() =>
+  import('../LabInstrumentsPanel').then((m) => ({ default: m.LabInstrumentsPanel })),
+);
+const IotTelemetryPanel = lazy(() =>
+  import('../IotTelemetryPanel').then((m) => ({ default: m.IotTelemetryPanel })),
+);
+
+interface LabTabProps {
+  components: PlacedComponent[];
+  wires: WireConnection[];
+  telemetry: SimTelemetry;
+  probeCaptureSlot: 'A' | 'B' | null;
+  probeA: string;
+  probeB: string;
+  arenaConfig: ArenaConfig;
+  workbenchPhysics: boolean;
+  onProbeAChange: (node: string) => void;
+  onProbeBChange: (node: string) => void;
+  onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
+  onPublishMqtt: (topic: string, payload: string) => void;
+  onConnectMqttWs: (url: string) => void;
+  onArenaConfigChange: (next: ArenaConfig) => void;
+  onToggleWorkbenchPhysics: (enabled: boolean) => void;
+}
+
+export function LabTab({
+  components,
+  wires,
+  telemetry,
+  probeCaptureSlot,
+  probeA,
+  probeB,
+  arenaConfig,
+  workbenchPhysics,
+  onProbeAChange,
+  onProbeBChange,
+  onRequestProbeCapture,
+  onPublishMqtt,
+  onConnectMqttWs,
+  onArenaConfigChange,
+  onToggleWorkbenchPhysics,
+}: LabTabProps) {
+  const hasIotBoard = components.some(
+    (c) =>
+      c.type === 'esp32_devkit' ||
+      c.type === 'esp32_s3' ||
+      c.type === 'rpi_pico_w' ||
+      c.type === 'rpi_sbc',
+  );
+
+  return (
+    <Suspense fallback={<div className="text-xs text-text-muted">Carregando instrumentos...</div>}>
+      <LabInstrumentsPanel
+        components={components}
+        wires={wires}
+        telemetry={telemetry}
+        probeCaptureSlot={probeCaptureSlot}
+        probeA={probeA}
+        probeB={probeB}
+        onProbeAChange={onProbeAChange}
+        onProbeBChange={onProbeBChange}
+        onRequestProbeCapture={onRequestProbeCapture}
+      />
+      {hasIotBoard ? (
+        <IotTelemetryPanel
+          iotLogs={telemetry.iotLogs}
+          wsUrl={telemetry.mqttWsUrl}
+          wsConnected={telemetry.mqttWsConnected}
+          onConnectWs={onConnectMqttWs}
+          onPublishMqtt={onPublishMqtt}
+        />
+      ) : (
+        <div className="p-2.5 rounded-lg bg-surface-panel border border-border-subtle text-text-muted text-[11.5px]">
+          Adicione um ESP32, ESP32-S3, Pico W ou Raspberry Pi SBC na bancada para habilitar o broker MQTT / HTTP virtual.
+        </div>
+      )}
+      <ArenaEditorPanel
+        arenaConfig={arenaConfig}
+        workbenchPhysics={workbenchPhysics}
+        onChange={onArenaConfigChange}
+        onToggleWorkbenchPhysics={onToggleWorkbenchPhysics}
+      />
+    </Suspense>
+  );
+}
