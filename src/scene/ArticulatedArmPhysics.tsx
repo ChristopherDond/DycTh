@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { type ArenaGrabbable, isWorldAlive } from './PhysicsWorld';
+import type { ArenaGrabbable } from './arenaConfig';
+import { isWorldAlive } from './PhysicsWorld';
 
 export interface ArmTargetAngles {
   baseDeg: number;

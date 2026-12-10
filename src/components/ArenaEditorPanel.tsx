@@ -6,7 +6,7 @@ import {
   type RampSpec,
   type TerrainKind,
   type TerrainZone,
-} from '../scene/PhysicsWorld';
+} from '../scene/arenaConfig';
 
 interface ArenaEditorPanelProps {
   arenaConfig: ArenaConfig;

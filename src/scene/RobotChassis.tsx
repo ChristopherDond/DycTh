@@ -9,7 +9,8 @@ import { computeDcMotorDrive } from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
-import { ArenaMode, getTerrainZoneAt, isWorldAlive, type TerrainZone } from './PhysicsWorld';
+import { type ArenaMode, getTerrainZoneAt, type TerrainZone } from './arenaConfig';
+import { isWorldAlive } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
 import {
   ArduinoMegaMesh,

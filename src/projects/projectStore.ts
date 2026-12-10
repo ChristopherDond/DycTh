@@ -1,7 +1,7 @@
 import { getDefaultProjectRepository } from './projectRepository';
 import { CURRENT_SCHEMA_VERSION } from './projectSchema';
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
-import { type ArenaConfig, createDefaultArenaConfig } from '../scene/PhysicsWorld';
+import { type ArenaConfig, createDefaultArenaConfig } from '../scene/arenaConfig';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';

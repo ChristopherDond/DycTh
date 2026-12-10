@@ -26,7 +26,7 @@ import {
   WorkspaceViewMode,
 } from './projects/projectStore';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
-import { type ArenaConfig, createDefaultArenaConfig } from './scene/PhysicsWorld';
+import { type ArenaConfig, createDefaultArenaConfig } from './scene/arenaConfig';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
