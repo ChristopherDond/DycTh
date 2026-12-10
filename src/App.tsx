@@ -41,6 +41,11 @@ const SceneCanvas = lazy(() =>
 const INITIAL_TELEMETRY: SimTelemetry = {
   running: false,
   timeScale: 1.0,
+  stalled: false,
+  stalledMessage: null,
+  realTimeFactor: null,
+  slowSimulationWarning: false,
+  lostSimTimeMs: 0,
   motors: { left: 0, right: 0 },
   faults: [],
   halted: false,

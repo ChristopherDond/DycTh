@@ -589,8 +589,21 @@ export function ControlPanel({
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-          <span style={{ color: '#94a3b8' }}>Velocidade:</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, gap: 6 }}>
+          <span style={{ color: '#94a3b8' }}>
+            Velocidade:
+            {telemetry.running && telemetry.realTimeFactor !== null && (
+              <span
+                style={{
+                  marginLeft: 6,
+                  fontSize: 10.5,
+                  color: telemetry.slowSimulationWarning ? '#fbbf24' : '#38bdf8',
+                }}
+              >
+                {telemetry.realTimeFactor.toFixed(1)}× tempo real
+              </span>
+            )}
+          </span>
           <div style={{ display: 'flex', gap: 6 }}>
             {[0.25, 1.0, 2.0].map((s) => (
               <button
@@ -611,6 +624,82 @@ export function ControlPanel({
             ))}
           </div>
         </div>
+
+        {telemetry.running && telemetry.slowSimulationWarning && telemetry.realTimeFactor !== null && (
+          <div
+            role="status"
+            style={{
+              padding: '6px 8px',
+              borderRadius: 6,
+              background: '#451a03',
+              border: '1px solid #f59e0b',
+              color: '#fde68a',
+              fontSize: 11,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+            }}
+          >
+            <span>
+              Simulação lenta ({telemetry.realTimeFactor.toFixed(1)}× tempo real). Reduza a velocidade
+              {workbenchPhysics ? ' ou desligue a física da bancada.' : '.'}
+            </span>
+            {workbenchPhysics && (
+              <button
+                onClick={() => onToggleWorkbenchPhysics(false)}
+                style={{
+                  padding: '3px 6px',
+                  borderRadius: 4,
+                  border: '1px solid #f59e0b',
+                  background: '#78350f',
+                  color: '#fef3c7',
+                  fontSize: 10.5,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                Desligar física
+              </button>
+            )}
+          </div>
+        )}
+
+        {telemetry.stalled && telemetry.stalledMessage && (
+          <div
+            role="alert"
+            style={{
+              padding: 8,
+              borderRadius: 6,
+              background: '#450a0a',
+              border: '1px solid #ef4444',
+              color: '#fecaca',
+              fontSize: 11,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <span>{telemetry.stalledMessage}</span>
+            <button
+              onClick={onReset}
+              style={{
+                padding: '4px 8px',
+                borderRadius: 4,
+                border: '1px solid #f87171',
+                background: '#991b1b',
+                color: '#fff',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              Reiniciar
+            </button>
+          </div>
+        )}
 
         {telemetry.error && (
           <div
