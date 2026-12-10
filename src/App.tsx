@@ -9,6 +9,7 @@ import {
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { uid, useProjectManager } from './hooks/useProjectManager';
@@ -25,7 +26,7 @@ import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
-import { Button, Toast } from './ui';
+import { Button, cn, Toast } from './ui';
 
 const SceneCanvas = lazy(() =>
   import('./scene/SceneCanvas').then((m) => ({ default: m.SceneCanvas })),
@@ -63,6 +64,10 @@ export function App() {
     probeB,
     setProbeB,
   } = useSimulationController(components, wires);
+
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>('uno');
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
@@ -251,6 +256,7 @@ export function App() {
     onDeleteComponent: handleDeleteComponent,
     onDeleteWire: handleDeleteWire,
     onRotateComponent: handleRotateComponent,
+    onToggleShortcutsHelp: () => setShortcutsOpen((v) => !v),
     onEscape: handleEscape,
   });
 
@@ -495,8 +501,32 @@ export function App() {
           </label>
         </div>
 
-        {/* View Mode Switcher */}
-        <div className="flex gap-1">
+        {/* View Mode Switcher & Responsive Drawers */}
+        <div className="flex items-center gap-1 flex-wrap">
+          {viewMode === 'workbench' && (
+            <Button
+              onClick={() => {
+                setMobilePaletteOpen((v) => !v);
+                setMobilePanelOpen(false);
+              }}
+              aria-expanded={mobilePaletteOpen}
+              aria-label="Alternar paleta de peças"
+              className="xl:hidden"
+            >
+              Peças
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setMobilePanelOpen((v) => !v);
+              setMobilePaletteOpen(false);
+            }}
+            aria-expanded={mobilePanelOpen}
+            aria-label="Alternar painel de controle"
+            className="xl:hidden"
+          >
+            Painel
+          </Button>
           {(
             [
               ['workbench', 'Bancada 3D'],
@@ -513,6 +543,14 @@ export function App() {
               {label}
             </Button>
           ))}
+          <Button
+            onClick={() => setShortcutsOpen(true)}
+            aria-label="Atalhos de teclado"
+            title="Atalhos de teclado (?)"
+            className="font-semibold"
+          >
+            ?
+          </Button>
         </div>
       </header>
 
@@ -530,13 +568,22 @@ export function App() {
       {/* Main Workspace */}
       <div className="flex flex-1 overflow-hidden relative">
         {viewMode === 'workbench' && (
-          <ComponentPalette
-            wireColor={wireColor}
-            wireRouteStyle={wireRouteStyle}
-            onWireColorChange={setWireColor}
-            onWireRouteStyleChange={setWireRouteStyle}
-            onAddComponent={handleAddComponent}
-          />
+          <div
+            className={cn(
+              'h-full shrink-0',
+              mobilePaletteOpen
+                ? 'flex absolute inset-y-0 left-0 z-30 shadow-2xl xl:static xl:z-auto xl:shadow-none'
+                : 'hidden xl:flex',
+            )}
+          >
+            <ComponentPalette
+              wireColor={wireColor}
+              wireRouteStyle={wireRouteStyle}
+              onWireColorChange={setWireColor}
+              onWireRouteStyleChange={setWireRouteStyle}
+              onAddComponent={handleAddComponent}
+            />
+          </div>
         )}
 
         <div className="flex-1 relative flex">
@@ -600,7 +647,10 @@ export function App() {
           )}
 
           {/* Top-left floating status pills inside 3D viewport */}
-          <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 pointer-events-none max-w-[440px]">
+          <div
+            aria-live="polite"
+            className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 pointer-events-none max-w-[440px]"
+          >
             {hoverPin && (
               <div className="bg-surface-base/90 border border-accent text-text-primary px-2 py-1 rounded-md text-xs">
                 {hoverPin}
@@ -638,43 +688,54 @@ export function App() {
           </div>
         </div>
 
-        <ControlPanel
-          telemetry={telemetry}
-          components={components}
-          wires={wires}
-          selectedComponentId={selectedComponentId}
-          selectedWireId={selectedWireId}
-          muted={muted}
-          probeCaptureSlot={probeCaptureSlot}
-          probeA={probeA}
-          probeB={probeB}
-          arenaConfig={arenaConfig}
-          workbenchPhysics={workbenchPhysics}
-          onArenaConfigChange={setArenaConfig}
-          onToggleWorkbenchPhysics={setWorkbenchPhysics}
-          onProbeAChange={setProbeA}
-          onProbeBChange={setProbeB}
-          onRequestProbeCapture={setProbeCaptureSlot}
-          onPublishMqtt={(topic, payload) => bridge.publishMqtt(topic, payload)}
-          onConnectMqttWs={(url) => bridge.connectMqttWs(url)}
-          onToggleMute={() => setMuted((m) => !m)}
-          onToggleRun={() => bridge.setRunning(!telemetry.running)}
-          onReset={() => {
-            bridge.reset();
-            setResetCounter((c) => c + 1);
-          }}
-          onTimeScale={(s) => bridge.setTimeScale(s)}
-          onClearSerial={() => bridge.clearSerial()}
-          onSelectComponent={setSelectedComponentId}
-          onSelectWire={setSelectedWireId}
-          onUpdateComponent={handleUpdateComponent}
-          onLiveUpdateComponent={handleLiveUpdateComponent}
-          onDuplicateComponent={handleDuplicateComponent}
-          onDeleteComponent={handleDeleteComponent}
-          onUpdateWire={handleUpdateWire}
-          onDeleteWire={handleDeleteWire}
-        />
+        <div
+          className={cn(
+            'h-full shrink-0',
+            mobilePanelOpen
+              ? 'flex absolute inset-y-0 right-0 z-30 shadow-2xl xl:static xl:z-auto xl:shadow-none'
+              : 'hidden xl:flex',
+          )}
+        >
+          <ControlPanel
+            telemetry={telemetry}
+            components={components}
+            wires={wires}
+            selectedComponentId={selectedComponentId}
+            selectedWireId={selectedWireId}
+            muted={muted}
+            probeCaptureSlot={probeCaptureSlot}
+            probeA={probeA}
+            probeB={probeB}
+            arenaConfig={arenaConfig}
+            workbenchPhysics={workbenchPhysics}
+            onArenaConfigChange={setArenaConfig}
+            onToggleWorkbenchPhysics={setWorkbenchPhysics}
+            onProbeAChange={setProbeA}
+            onProbeBChange={setProbeB}
+            onRequestProbeCapture={setProbeCaptureSlot}
+            onPublishMqtt={(topic, payload) => bridge.publishMqtt(topic, payload)}
+            onConnectMqttWs={(url) => bridge.connectMqttWs(url)}
+            onToggleMute={() => setMuted((m) => !m)}
+            onToggleRun={() => bridge.setRunning(!telemetry.running)}
+            onReset={() => {
+              bridge.reset();
+              setResetCounter((c) => c + 1);
+            }}
+            onTimeScale={(s) => bridge.setTimeScale(s)}
+            onClearSerial={() => bridge.clearSerial()}
+            onSelectComponent={setSelectedComponentId}
+            onSelectWire={setSelectedWireId}
+            onUpdateComponent={handleUpdateComponent}
+            onLiveUpdateComponent={handleLiveUpdateComponent}
+            onDuplicateComponent={handleDuplicateComponent}
+            onDeleteComponent={handleDeleteComponent}
+            onUpdateWire={handleUpdateWire}
+            onDeleteWire={handleDeleteWire}
+          />
+        </div>
       </div>
+
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
