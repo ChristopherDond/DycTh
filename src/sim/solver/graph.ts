@@ -486,6 +486,9 @@ export function buildCircuitGraph(
           kind: 'reverse_polarity',
           componentId: comp.id,
           message: `Polaridade reversa no ${comp.label}: IN no GND e GND em ${gndV.toFixed(1)}V!`,
+          explanation: `O pino IN do regulador ${comp.label} está conectado ao GND enquanto o pino GND recebe ${gndV.toFixed(1)}V.`,
+          suggestedAction: 'Inverta os fios de alimentação para ligar IN na fonte positiva e GND no terra (0V).',
+          targets: [comp.id],
         });
       } else if (inV > 24) {
         faults.push({
@@ -494,6 +497,9 @@ export function buildCircuitGraph(
           kind: 'overvoltage',
           componentId: comp.id,
           message: `Sobretensão no ${comp.label} (${inV.toFixed(1)}V > 24V máx)!`,
+          explanation: `A tensão de entrada (${inV.toFixed(1)}V) ultrapassa o limite seguro de 24V do ${comp.label}.`,
+          suggestedAction: 'Reduza a tensão da bateria/fonte para no máximo 24V.',
+          targets: [comp.id],
         });
       } else if (inV >= 6.5 && preNetHasGnd.has(gndNet)) {
         activeRegulators.add(comp.id);
@@ -639,18 +645,26 @@ export function buildCircuitGraph(
 
     if ((has5v || has3v3 || hasVbat || hasGpioHigh) && hasGnd) {
       const culprit = drivers.find((d) => d.kind !== 'gnd');
+      const gndDriver = drivers.find((d) => d.kind === 'gnd' || (d.kind === 'gpio' && !d.high));
+      const targets = Array.from(
+        new Set([culprit?.componentId, gndDriver?.componentId].filter((id): id is string => Boolean(id))),
+      );
       faults.push({
         id: `short-${net}`,
         severity: 'error',
         kind: 'short_circuit',
         componentId: culprit?.componentId,
         message: `Curto-circuito detectado! Alimentação/saída HIGH conectada diretamente ao GND/LOW.`,
+        explanation: 'Um barramento de energia ou pino em nível lógico HIGH está ligado sem resistência diretamente ao GND/LOW.',
+        suggestedAction: 'Remova o fio que fecha o curto ou adicione um resistor/carga em série.',
+        targets,
       });
       netVoltages.set(net, 0);
       continue;
     }
 
     if ((has5v && has3v3) || (hasVbat && (has5v || has3v3))) {
+      const targets = Array.from(new Set(drivers.map((d) => d.componentId)));
       faults.push({
         id: `rail-conflict-${net}`,
         severity: 'error',
@@ -658,6 +672,13 @@ export function buildCircuitGraph(
         message: hasVbat
           ? `Conflito de barramento: Bateria LiPo conectada diretamente a 5V/3.3V! Use um Regulador 7805.`
           : `Conflito de barramento: 5V conectado diretamente a 3.3V!`,
+        explanation: hasVbat
+          ? 'A tensão da bateria LiPo está ligada ao mesmo nó de uma linha regulada de 5V ou 3.3V.'
+          : 'Fontes de 5V e 3.3V estão interligadas diretamente no mesmo barramento.',
+        suggestedAction: hasVbat
+          ? 'Separe os barramentos e utilize um regulador 7805 para alimentar a linha de 5V.'
+          : 'Separe os trilhos de 5V e 3.3V na protoboard.',
+        targets,
       });
       netVoltages.set(net, drivers.reduce((m, d) => Math.max(m, d.voltage), 0));
       continue;

@@ -46,6 +46,8 @@ interface PartMesh3DProps {
   component: PlacedComponent;
   telemetry: SimTelemetry;
   selected: boolean;
+  highlighted?: boolean;
+  highlightedPinId?: string;
   wiringActive: boolean;
   draggingActive?: boolean;
   onSelect: (id: string) => void;
@@ -60,6 +62,8 @@ export function PartMesh3D({
   component,
   telemetry,
   selected,
+  highlighted = false,
+  highlightedPinId,
   wiringActive,
   draggingActive,
   onSelect,
@@ -187,7 +191,10 @@ export function PartMesh3D({
     }
   };
 
-  const outlineColor = useMemo(() => (selected ? '#38bdf8' : undefined), [selected]);
+  const outlineColor = useMemo(
+    () => (highlighted ? '#f59e0b' : selected ? '#38bdf8' : undefined),
+    [highlighted, selected],
+  );
 
   return (
     <group
@@ -225,14 +232,17 @@ export function PartMesh3D({
       {component.type !== 'breadboard' &&
         def.pins.map((pin) => {
           const isHov = hoveredPin === pin.id;
+          const isPinHighlighted = highlightedPinId === pin.id;
           const color =
             pin.role === 'power_5v' || pin.role === 'power_3v3' || pin.role === 'power_vbat'
               ? '#ef4444'
               : pin.role === 'gnd'
                 ? '#334155'
-                : isHov
-                  ? '#38bdf8'
-                  : '#fbbf24';
+                : isPinHighlighted
+                  ? '#f59e0b'
+                  : isHov
+                    ? '#38bdf8'
+                    : '#fbbf24';
           return (
             <mesh
               key={pin.id}
@@ -252,13 +262,13 @@ export function PartMesh3D({
                 onHoverPin(null);
               }}
             >
-              <sphereGeometry args={[isHov ? 0.0024 : 0.0017, 10, 10]} />
+              <sphereGeometry args={[isPinHighlighted ? 0.0028 : isHov ? 0.0024 : 0.0017, 10, 10]} />
               <meshStandardMaterial
                 color={color}
                 metalness={0.65}
                 roughness={0.25}
-                emissive={isHov ? '#38bdf8' : '#000000'}
-                emissiveIntensity={0.8}
+                emissive={isPinHighlighted ? '#f59e0b' : isHov ? '#38bdf8' : '#000000'}
+                emissiveIntensity={isPinHighlighted ? 1.4 : 0.8}
               />
             </mesh>
           );

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
+import { COMPONENT_CATALOG, type ComponentType, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
 import { PartMesh3D } from './PartMesh3D';
@@ -20,6 +20,8 @@ interface WorkbenchSceneProps {
   bridge: SimBridge;
   selectedComponentId: string | null;
   selectedWireId: string | null;
+  highlightedIds?: string[];
+  highlightedTarget?: { componentType?: ComponentType; pinId?: string } | null;
   pendingWireStart: PendingWireStart | null;
   wireColor: string;
   onSelectComponent: (id: string | null) => void;
@@ -45,6 +47,8 @@ export function WorkbenchScene({
   bridge,
   selectedComponentId,
   selectedWireId,
+  highlightedIds = [],
+  highlightedTarget = null,
   pendingWireStart,
   wireColor,
   onSelectComponent,
@@ -239,13 +243,18 @@ export function WorkbenchScene({
       )}
 
       {/* Placed 3D components */}
-      {components.map((comp) => (
-        <PartMesh3D
-          key={comp.id}
-          component={comp}
-          telemetry={telemetry}
-          selected={selectedComponentId === comp.id}
-          wiringActive={Boolean(pendingWireStart)}
+      {components.map((comp) => {
+        const matchesTargetType = Boolean(highlightedTarget?.componentType && comp.type === highlightedTarget.componentType);
+        const isHighlighted = highlightedIds.includes(comp.id) || matchesTargetType;
+        return (
+          <PartMesh3D
+            key={comp.id}
+            component={comp}
+            telemetry={telemetry}
+            selected={selectedComponentId === comp.id}
+            highlighted={isHighlighted}
+            highlightedPinId={matchesTargetType ? highlightedTarget?.pinId : undefined}
+            wiringActive={Boolean(pendingWireStart)}
           draggingActive={isDragging}
           onSelect={(id) => {
             onSelectWire(null);
@@ -261,7 +270,8 @@ export function WorkbenchScene({
           onKeypadPress={onKeypadPress}
           onHoverPin={onHoverPin}
         />
-      ))}
+        );
+      })}
 
       {/* Target breadboard hole highlights while snapping */}
       {snapHoleMarkers.map((pos, idx) => (
