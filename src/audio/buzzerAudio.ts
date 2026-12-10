@@ -31,7 +31,9 @@ class BuzzerAudioEngine {
     }
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().catch(() => {
+        /* Browser autoplay policy blocks resume until user gesture */
+      });
     }
 
     if (this.osc && this.gain) {
@@ -45,7 +47,9 @@ class BuzzerAudioEngine {
 
   dispose() {
     this.osc?.stop();
-    this.ctx?.close().catch(() => {});
+    this.ctx?.close().catch(() => {
+      /* AudioContext may already be closed */
+    });
     this.ctx = null;
     this.osc = null;
     this.gain = null;

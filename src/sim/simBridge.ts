@@ -601,11 +601,33 @@ export class SimBridge {
       };
       ws.onerror = () => {
         this.mqttWsConnected = false;
+        this.iotLogs = [
+          ...this.iotLogs.slice(-30),
+          {
+            id: `ws-err-${Date.now()}`,
+            protocol: 'mqtt',
+            direction: 'rx',
+            topicOrUrl: url,
+            payload: 'Erro na conexão WebSocket MQTT',
+            timestamp: Date.now(),
+          },
+        ];
         this.notifyUi(true);
       };
       this.mqttWs = ws;
-    } catch {
+    } catch (err) {
       this.mqttWsConnected = false;
+      this.iotLogs = [
+        ...this.iotLogs.slice(-30),
+        {
+          id: `ws-err-${Date.now()}`,
+          protocol: 'mqtt',
+          direction: 'rx',
+          topicOrUrl: url,
+          payload: err instanceof Error ? err.message : 'URL WebSocket inválida',
+          timestamp: Date.now(),
+        },
+      ];
       this.notifyUi(true);
     }
   }

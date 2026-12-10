@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { cn, Panel } from '../../ui';
@@ -14,6 +15,15 @@ interface InspectorTabProps {
   onDeleteWire: (id: string) => void;
 }
 
+export function getNextPartIndex(currentIndex: number, key: string, count: number): number | null {
+  if (count <= 0) return null;
+  if (key === 'ArrowDown') return (currentIndex + 1 + count) % count;
+  if (key === 'ArrowUp') return (currentIndex - 1 + count) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return null;
+}
+
 export function InspectorTab({
   telemetry,
   components,
@@ -27,6 +37,24 @@ export function InspectorTab({
 }: InspectorTabProps) {
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
+
+  const handleComponentKeyDown = (idx: number, compId: string, e: KeyboardEvent<HTMLButtonElement>) => {
+    const nextIdx = getNextPartIndex(idx, e.key, components.length);
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = components[nextIdx];
+      onSelectWire(null);
+      onSelectComponent(target.id);
+      const list = e.currentTarget.closest('[role="listbox"]');
+      const buttons = list?.querySelectorAll<HTMLButtonElement>('[data-part-option="true"]');
+      buttons?.[nextIdx]?.focus();
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      onDeleteComponent(compId);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-2.5 text-xs">
@@ -72,47 +100,56 @@ export function InspectorTab({
         )}
       </Panel>
 
-      {/* Components list */}
+      {/* Components list (keyboard-navigable) */}
       <Panel className="gap-1">
-        <div className="font-semibold text-accent">Peças na Bancada ({components.length})</div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-accent">Peças na Bancada ({components.length})</span>
+          <span className="text-[10px] text-text-muted">↑↓ · R · Del</span>
+        </div>
         {components.length === 0 ? (
           <div className="text-[11.5px] text-text-muted">Bancada vazia.</div>
         ) : (
-          components.map((c) => {
-            const isSel = c.id === selectedComponentId;
-            return (
-              <div
-                key={c.id}
-                className={cn(
-                  'flex items-center justify-between gap-1.5 px-1.5 py-1 rounded border',
-                  isSel ? 'bg-sky-950 border-accent' : 'bg-surface-base border-border-subtle',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectWire(null);
-                    onSelectComponent(c.id);
-                  }}
-                  className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11.5px] cursor-pointer p-0"
+          <div role="listbox" aria-label="Peças na Bancada" className="flex flex-col gap-1">
+            {components.map((c, idx) => {
+              const isSel = c.id === selectedComponentId;
+              return (
+                <div
+                  key={c.id}
+                  className={cn(
+                    'flex items-center justify-between gap-1.5 px-1.5 py-1 rounded border',
+                    isSel ? 'bg-sky-950 border-accent' : 'bg-surface-base border-border-subtle',
+                  )}
                 >
-                  {c.label}{' '}
-                  <span className="text-text-muted text-[10px]">
-                    ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteComponent(c.id)}
-                  aria-label={`Excluir ${c.label}`}
-                  title="Excluir peça"
-                  className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
-                >
-                  ×
-                </button>
-              </div>
-            );
-          })
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isSel}
+                    data-part-option="true"
+                    onClick={() => {
+                      onSelectWire(null);
+                      onSelectComponent(c.id);
+                    }}
+                    onKeyDown={(e) => handleComponentKeyDown(idx, c.id, e)}
+                    className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11.5px] cursor-pointer p-0"
+                  >
+                    {c.label}{' '}
+                    <span className="text-text-muted text-[10px]">
+                      ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteComponent(c.id)}
+                    aria-label={`Excluir ${c.label}`}
+                    title="Excluir peça"
+                    className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         )}
       </Panel>
 
