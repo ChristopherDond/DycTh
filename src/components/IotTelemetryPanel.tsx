@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { IotEvent } from '../sim/iot/mqttBridge';
+import { Button, Panel, cn } from '../ui';
 
 interface IotTelemetryPanelProps {
   iotLogs: IotEvent[];
@@ -21,134 +22,77 @@ export function IotTelemetryPanel({
   const [payload, setPayload] = useState('ON');
 
   return (
-    <details
-      open
-      style={{
-        padding: 10,
-        borderRadius: 8,
-        background: '#111827',
-        border: '1px solid #1e293b',
-        fontSize: 11.5,
-      }}
-    >
-      <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#38bdf8', marginBottom: 8 }}>
-        IoT ESP32 (HTTP / MQTT Bridge)
-      </summary>
+    <Panel className="p-2.5 text-[11.5px]">
+      <details open>
+        <summary className="cursor-pointer font-semibold text-accent mb-2">
+          IoT ESP32 (HTTP / MQTT Bridge)
+        </summary>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-          <span style={{ color: '#94a3b8' }}>Broker MQTT:</span>
-          <strong style={{ color: wsConnected ? '#4ade80' : '#38bdf8' }}>
-            {wsConnected ? 'WebSocket Conectado' : 'Virtual Local (1883)'}
-          </strong>
-        </div>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex justify-between text-[11px]">
+            <span className="text-text-muted">Broker MQTT:</span>
+            <strong className={wsConnected ? 'text-green-400' : 'text-accent'}>
+              {wsConnected ? 'WebSocket Conectado' : 'Virtual Local (1883)'}
+            </strong>
+          </div>
 
-        <div style={{ display: 'flex', gap: 4 }}>
-          <input
-            type="text"
-            placeholder="wss://broker.hivemq.com:8884/mqtt (opcional)"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#020617',
-              border: '1px solid #334155',
-              color: '#e2e8f0',
-              fontSize: 10.5,
-            }}
-          />
-          <button
-            onClick={() => onConnectWs(urlInput.trim())}
-            style={{
-              padding: '3px 8px',
-              borderRadius: 4,
-              border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#f8fafc',
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
-          >
-            {wsConnected ? 'Reconectar' : 'WS'}
-          </button>
-        </div>
+          <div className="flex gap-1">
+            <input
+              type="text"
+              aria-label="URL WebSocket do broker MQTT"
+              placeholder="wss://broker.hivemq.com:8884/mqtt (opcional)"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-slate-200 text-[10.5px]"
+            />
+            <Button size="xs" onClick={() => onConnectWs(urlInput.trim())} className="text-[10.5px]">
+              {wsConnected ? 'Reconectar' : 'WS'}
+            </Button>
+          </div>
 
-        <div style={{ display: 'flex', gap: 4 }}>
-          <input
-            type="text"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="tópico"
-            style={{
-              flex: 1,
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#020617',
-              border: '1px solid #334155',
-              color: '#e2e8f0',
-              fontSize: 10.5,
-            }}
-          />
-          <input
-            type="text"
-            value={payload}
-            onChange={(e) => setPayload(e.target.value)}
-            placeholder="payload"
-            style={{
-              width: 72,
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#020617',
-              border: '1px solid #334155',
-              color: '#e2e8f0',
-              fontSize: 10.5,
-            }}
-          />
-          <button
-            onClick={() => {
-              if (topic.trim()) onPublishMqtt(topic.trim(), payload);
-            }}
-            style={{
-              padding: '3px 8px',
-              borderRadius: 4,
-              border: 'none',
-              background: '#0284c7',
-              color: '#fff',
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
-          >
-            Pub
-          </button>
-        </div>
+          <div className="flex gap-1">
+            <input
+              type="text"
+              aria-label="Tópico MQTT"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="tópico"
+              className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-slate-200 text-[10.5px]"
+            />
+            <input
+              type="text"
+              aria-label="Payload MQTT"
+              value={payload}
+              onChange={(e) => setPayload(e.target.value)}
+              placeholder="payload"
+              className="w-[72px] px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-slate-200 text-[10.5px]"
+            />
+            <Button
+              variant="primary"
+              size="xs"
+              onClick={() => {
+                if (topic.trim()) onPublishMqtt(topic.trim(), payload);
+              }}
+              className="text-[10.5px]"
+            >
+              Pub
+            </Button>
+          </div>
 
-        <div
-          style={{
-            maxHeight: 88,
-            overflowY: 'auto',
-            padding: 6,
-            borderRadius: 4,
-            background: '#020617',
-            border: '1px solid #1e293b',
-            fontFamily: 'monospace',
-            fontSize: 10.5,
-            color: '#cbd5e1',
-          }}
-        >
-          {iotLogs.length === 0
-            ? 'Aguardando pacotes MQTT/HTTP...'
-            : iotLogs.slice(-15).map((ev) => (
-                <div key={ev.id}>
-                  <span style={{ color: ev.direction === 'tx' ? '#4ade80' : '#fbbf24' }}>
-                    [{ev.protocol.toUpperCase()} {ev.direction.toUpperCase()}]
-                  </span>{' '}
-                  {ev.topicOrUrl} → {ev.payload}
-                </div>
-              ))}
+          <div className="max-h-[88px] overflow-y-auto p-1.5 rounded bg-surface-deep border border-border-subtle font-mono text-[10.5px] text-text-secondary">
+            {iotLogs.length === 0
+              ? 'Aguardando pacotes MQTT/HTTP...'
+              : iotLogs.slice(-15).map((ev) => (
+                  <div key={ev.id}>
+                    <span className={cn(ev.direction === 'tx' ? 'text-green-400' : 'text-amber-400')}>
+                      [{ev.protocol.toUpperCase()} {ev.direction.toUpperCase()}]
+                    </span>{' '}
+                    {ev.topicOrUrl} → {ev.payload}
+                  </div>
+                ))}
+          </div>
         </div>
-      </div>
-    </details>
+      </details>
+    </Panel>
   );
 }

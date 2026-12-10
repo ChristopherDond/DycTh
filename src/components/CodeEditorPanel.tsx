@@ -3,6 +3,7 @@ import { compileSketchRemote, fetchCapabilities, type CompileCapabilities } from
 import { computeSourceHash, sha256Hex } from '../sim/hash';
 import type { McuBoardType } from '../sim/mcu/types';
 import type { BinarySource } from '../sim/presets';
+import { Button, IconButton, cn } from '../ui';
 
 interface CodeEditorPanelProps {
   board?: McuBoardType;
@@ -183,73 +184,47 @@ export function CodeEditorPanel({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 11, color: '#94a3b8' }}>{BOARD_LABELS[board]}</span>
-        <div style={{ display: 'flex', gap: 4 }}>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex justify-between items-center gap-1.5">
+        <span className="text-[11px] text-text-muted">{BOARD_LABELS[board]}</span>
+        <div className="flex gap-1">
           {compiling && (
-            <button
+            <Button
+              size="xs"
               onClick={handleCancelCompile}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 4,
-                border: '1px solid #ef4444',
-                background: '#450a0a',
-                color: '#fecaca',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
+              className="border-danger bg-red-950 text-red-200 text-[11px]"
             >
               Cancelar
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            size="xs"
+            variant={compiling || compileUnavailable ? 'default' : isDirty ? 'warning' : 'primary'}
             onClick={handleCompile}
             disabled={compiling || compileUnavailable}
             title={compileUnavailable ? boardCap?.reason : undefined}
-            style={{
-              padding: '4px 10px',
-              borderRadius: 4,
-              border: 'none',
-              background: compiling || compileUnavailable ? '#334155' : isDirty ? '#d97706' : '#0284c7',
-              color: compiling || compileUnavailable ? '#94a3b8' : '#f8fafc',
-              fontSize: 11,
-              fontWeight: 600,
-              cursor: compiling ? 'wait' : compileUnavailable ? 'not-allowed' : 'pointer',
-            }}
+            className={cn(
+              'text-[11px] font-semibold',
+              compiling && 'cursor-wait',
+              (compiling || compileUnavailable) && 'bg-border-strong text-text-muted border-transparent',
+            )}
           >
             {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
-          </button>
+          </Button>
         </div>
       </div>
 
       {compileUnavailable && (
         <div
           role="status"
-          style={{
-            padding: '4px 8px',
-            borderRadius: 4,
-            fontSize: 11,
-            background: '#1e293b',
-            border: '1px solid #475569',
-            color: '#cbd5e1',
-          }}
+          className="px-2 py-1 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary"
         >
           {boardCap?.reason ?? 'Compilação indisponível neste servidor; use um preset.'}
         </div>
       )}
 
       {binarySource === 'handwritten' && !isDirty && (
-        <div
-          style={{
-            padding: '4px 8px',
-            borderRadius: 4,
-            fontSize: 11,
-            background: '#172554',
-            border: '1px solid #1d4ed8',
-            color: '#bfdbfe',
-          }}
-        >
+        <div className="px-2 py-1 rounded text-[11px] bg-blue-950 border border-blue-700 text-blue-200">
           Preset com binário manual (equivalente didático ao código abaixo).
         </div>
       )}
@@ -257,33 +232,23 @@ export function CodeEditorPanel({
       {isDirty && board !== 'rpi_sbc' && (
         <div
           role="status"
-          style={{
-            padding: '5px 8px',
-            borderRadius: 4,
-            fontSize: 11,
-            background: '#451a03',
-            border: '1px solid #f59e0b',
-            color: '#fde68a',
-          }}
+          className="px-2 py-1.5 rounded text-[11px] bg-amber-950 border border-warning text-amber-200"
         >
           Você editou o código. Compile para executar a versão nova.
         </div>
       )}
 
       {/* Multi-file tab bar */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+      <div className="flex flex-wrap items-center gap-1">
         <button
+          type="button"
           onClick={() => setActiveFile(mainFileName)}
-          style={{
-            padding: '3px 7px',
-            borderRadius: 4,
-            border: `1px solid ${isMainActive ? '#38bdf8' : '#334155'}`,
-            background: isMainActive ? '#1e293b' : '#020617',
-            color: isMainActive ? '#f8fafc' : '#94a3b8',
-            fontSize: 10.5,
-            fontFamily: 'monospace',
-            cursor: 'pointer',
-          }}
+          className={cn(
+            'px-1.5 py-0.5 rounded text-[10.5px] font-mono cursor-pointer border',
+            isMainActive
+              ? 'border-accent bg-surface-elevated text-text-primary'
+              : 'border-border-strong bg-surface-deep text-text-muted',
+          )}
         >
           {mainFileName}
         </button>
@@ -292,62 +257,44 @@ export function CodeEditorPanel({
           return (
             <span
               key={fname}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 3,
-                padding: '2px 5px',
-                borderRadius: 4,
-                border: `1px solid ${active ? '#38bdf8' : '#334155'}`,
-                background: active ? '#1e293b' : '#020617',
-              }}
+              className={cn(
+                'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border',
+                active
+                  ? 'border-accent bg-surface-elevated'
+                  : 'border-border-strong bg-surface-deep',
+              )}
             >
               <button
+                type="button"
                 onClick={() => setActiveFile(fname)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: active ? '#f8fafc' : '#94a3b8',
-                  fontSize: 10.5,
-                  fontFamily: 'monospace',
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
+                className={cn(
+                  'bg-transparent border-0 text-[10.5px] font-mono cursor-pointer p-0',
+                  active ? 'text-text-primary' : 'text-text-muted',
+                )}
               >
                 {fname}
               </button>
               {onFilesChange && (
-                <button
+                <IconButton
+                  variant="ghost"
+                  size="xs"
                   onClick={() => handleRemoveExtraFile(fname)}
                   title={`Remover ${fname}`}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#f87171',
-                    fontSize: 10,
-                    cursor: 'pointer',
-                    padding: '0 2px',
-                  }}
+                  aria-label={`Remover ${fname}`}
+                  className="text-red-400 text-[10px] px-0.5 py-0"
                 >
                   ×
-                </button>
+                </IconButton>
               )}
             </span>
           );
         })}
         {onFilesChange && allowExtraFiles && !addingFile && (
           <button
+            type="button"
             onClick={() => setAddingFile(true)}
             title={board === 'rpi_sbc' ? 'Adicionar módulo .py' : 'Adicionar arquivo .h / .cpp'}
-            style={{
-              padding: '3px 6px',
-              borderRadius: 4,
-              border: '1px dashed #475569',
-              background: 'transparent',
-              color: '#94a3b8',
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
+            className="px-1.5 py-0.5 rounded border border-dashed border-slate-600 bg-transparent text-text-muted text-[10.5px] cursor-pointer"
           >
             + Arquivo
           </button>
@@ -355,9 +302,10 @@ export function CodeEditorPanel({
       </div>
 
       {addingFile && (
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div className="flex gap-1">
           <input
             type="text"
+            aria-label="Nome do novo arquivo"
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             onKeyDown={(e) => {
@@ -365,69 +313,32 @@ export function CodeEditorPanel({
               if (e.key === 'Escape') setAddingFile(false);
             }}
             placeholder={board === 'rpi_sbc' ? 'helpers.py' : 'config.h'}
-            style={{
-              flex: 1,
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#020617',
-              border: '1px solid #38bdf8',
-              color: '#f8fafc',
-              fontSize: 11,
-              fontFamily: 'monospace',
-            }}
+            className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-accent text-text-primary text-[11px] font-mono"
           />
-          <button
-            onClick={handleCreateExtraFile}
-            style={{
-              padding: '3px 7px',
-              borderRadius: 4,
-              border: 'none',
-              background: '#0284c7',
-              color: '#fff',
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
-          >
+          <Button variant="primary" size="xs" onClick={handleCreateExtraFile} className="text-[10.5px]">
             Criar
-          </button>
-          <button
+          </Button>
+          <IconButton
+            size="xs"
             onClick={() => setAddingFile(false)}
-            style={{
-              padding: '3px 6px',
-              borderRadius: 4,
-              border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#94a3b8',
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
+            aria-label="Cancelar novo arquivo"
+            className="text-[10.5px] text-text-muted"
           >
             ×
-          </button>
+          </IconButton>
         </div>
       )}
 
       <textarea
+        aria-label={`Editor de código (${activeFile})`}
         value={activeContent}
         onChange={(e) => handleEditorChange(e.target.value)}
         spellCheck={false}
         rows={8}
-        style={{
-          width: '100%',
-          boxSizing: 'border-box',
-          padding: 8,
-          borderRadius: 6,
-          background: '#020617',
-          border: '1px solid #1e293b',
-          color: '#e2e8f0',
-          fontFamily: 'monospace',
-          fontSize: 11,
-          lineHeight: 1.4,
-          resize: 'vertical',
-        }}
+        className="w-full box-border p-2 rounded-md bg-surface-deep border border-border-subtle text-slate-200 font-mono text-[11px] leading-[1.4] resize-y"
       />
       {board !== 'rpi_sbc' && onAutoCompileOnRunChange && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#94a3b8', cursor: 'pointer' }}>
+        <label className="flex items-center gap-1.5 text-[11px] text-text-muted cursor-pointer">
           <input
             type="checkbox"
             checked={autoCompileOnRun}
@@ -440,15 +351,12 @@ export function CodeEditorPanel({
       {status && (
         <div
           role={status.ok ? 'status' : 'alert'}
-          style={{
-            padding: '5px 8px',
-            borderRadius: 4,
-            fontSize: 11,
-            background: status.ok ? '#052e16' : '#450a0a',
-            border: `1px solid ${status.ok ? '#16a34a' : '#ef4444'}`,
-            color: status.ok ? '#86efac' : '#fecaca',
-            whiteSpace: 'pre-wrap',
-          }}
+          className={cn(
+            'px-2 py-1.5 rounded text-[11px] border whitespace-pre-wrap',
+            status.ok
+              ? 'bg-green-950 border-green-600 text-green-300'
+              : 'bg-red-950 border-danger text-red-200',
+          )}
         >
           {status.text}
         </div>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, ComponentType, type WireRouteStyle } from '../catalog/components';
+import { Button, IconButton, cn } from '../ui';
 import { ComponentIcon } from './ComponentIcon';
 
 interface ComponentPaletteProps {
@@ -11,13 +12,13 @@ interface ComponentPaletteProps {
 }
 
 const WIRE_COLORS = [
-  { name: 'Vermelho (VCC)', hex: '#ef4444' },
-  { name: 'Preto (GND)', hex: '#111827' },
-  { name: 'Azul', hex: '#3b82f6' },
-  { name: 'Verde', hex: '#22c55e' },
-  { name: 'Amarelo', hex: '#eab308' },
-  { name: 'Roxo', hex: '#a855f7' },
-];
+  { name: 'Vermelho (VCC)', hex: '#ef4444', bg: 'bg-red-500' },
+  { name: 'Preto (GND)', hex: '#111827', bg: 'bg-gray-900' },
+  { name: 'Azul', hex: '#3b82f6', bg: 'bg-blue-500' },
+  { name: 'Verde', hex: '#22c55e', bg: 'bg-green-500' },
+  { name: 'Amarelo', hex: '#eab308', bg: 'bg-yellow-500' },
+  { name: 'Roxo', hex: '#a855f7', bg: 'bg-purple-500' },
+] as const;
 
 const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
   {
@@ -89,156 +90,104 @@ export function ComponentPalette({
 
   return (
     <aside
-      style={{
-        width: 224,
-        height: '100%',
-        background: '#0f172a',
-        borderRight: '1px solid #1e293b',
-        padding: 12,
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        overflowY: 'auto',
-      }}
+      aria-label="Paleta de peças 3D"
+      className="w-[224px] h-full bg-surface-base border-r border-border-subtle p-3 box-border flex flex-col gap-2.5 overflow-y-auto"
     >
       <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#f8fafc' }}>Peças 3D</div>
-        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+        <div className="text-[13px] font-bold text-text-primary">Peças 3D</div>
+        <div className="text-[11px] text-text-muted mt-0.5">
           Clique para adicionar na bancada
         </div>
       </div>
 
       {/* Search / filter */}
-      <div style={{ position: 'relative' }}>
+      <div className="relative">
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar peça..."
           aria-label="Buscar peça"
-          style={{
-            width: '100%',
-            boxSizing: 'border-box',
-            padding: '6px 24px 6px 8px',
-            borderRadius: 6,
-            background: '#020617',
-            border: '1px solid #334155',
-            color: '#f8fafc',
-            fontSize: 12,
-          }}
+          className="w-full box-border py-1.5 pl-2 pr-6 rounded-md bg-surface-deep border border-border-strong text-text-primary text-xs"
         />
         {query && (
-          <button
+          <IconButton
+            variant="ghost"
+            size="xs"
             onClick={() => setQuery('')}
             title="Limpar busca"
-            style={{
-              position: 'absolute',
-              right: 4,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              background: 'transparent',
-              border: 'none',
-              color: '#94a3b8',
-              cursor: 'pointer',
-              fontSize: 13,
-              padding: '0 4px',
-            }}
+            aria-label="Limpar busca"
+            className="absolute right-1 top-1/2 -translate-y-1/2 text-[13px] text-text-muted px-1 py-0"
           >
             ×
-          </button>
+          </IconButton>
         )}
       </div>
 
       {/* Wire color & routing style picker */}
-      <div
-        style={{
-          padding: 8,
-          borderRadius: 6,
-          background: '#111827',
-          border: '1px solid #1e293b',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-        }}
-      >
+      <div className="p-2 rounded-md bg-surface-panel border border-border-subtle flex flex-col gap-1.5">
         <div>
-          <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>Cor do Fio (Jumper 3D)</div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="text-[11px] text-text-muted mb-1.5">Cor do Fio (Jumper 3D)</div>
+          <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Cor do fio">
             {WIRE_COLORS.map((c) => (
               <button
                 key={c.hex}
+                type="button"
                 title={c.name}
+                aria-label={c.name}
+                aria-pressed={wireColor === c.hex}
                 onClick={() => onWireColorChange(c.hex)}
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: '50%',
-                  background: c.hex,
-                  border: wireColor === c.hex ? '2px solid #f8fafc' : '1px solid #475569',
-                  cursor: 'pointer',
-                }}
+                className={cn(
+                  'w-[22px] h-[22px] rounded-full cursor-pointer',
+                  c.bg,
+                  wireColor === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
+                )}
               />
             ))}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div className="flex gap-1">
           {(
             [
               ['curved', 'Curvo'],
               ['orthogonal', 'Ortogonal 90°'],
             ] as const
           ).map(([st, lbl]) => (
-            <button
+            <Button
               key={st}
+              size="xs"
+              aria-pressed={wireRouteStyle === st}
               onClick={() => onWireRouteStyleChange(st)}
-              style={{
-                flex: 1,
-                padding: '3px 5px',
-                borderRadius: 4,
-                border: `1px solid ${wireRouteStyle === st ? '#38bdf8' : '#334155'}`,
-                background: wireRouteStyle === st ? '#0369a1' : '#1e293b',
-                color: '#f8fafc',
-                fontSize: 10.5,
-                cursor: 'pointer',
-              }}
+              className={cn(
+                'flex-1 text-[10.5px]',
+                wireRouteStyle === st && 'border-accent bg-sky-700 text-text-primary',
+              )}
             >
               {lbl}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       {filteredGroups.length === 0 ? (
-        <div style={{ fontSize: 12, color: '#64748b', textAlign: 'center', padding: '12px 4px' }}>
+        <div className="text-xs text-text-muted text-center py-3 px-1">
           Nenhuma peça encontrada.
         </div>
       ) : (
         filteredGroups.map((g) => {
           const isCollapsed = !normalizedQuery && Boolean(collapsed[g.title]);
           return (
-            <div key={g.title} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div key={g.title} className="flex flex-col gap-1">
               <button
+                type="button"
+                aria-expanded={!isCollapsed}
                 onClick={() => toggleGroup(g.title)}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  background: 'transparent',
-                  border: 'none',
-                  padding: '2px 0',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  color: '#94a3b8',
-                  textTransform: 'uppercase',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
+                className="flex justify-between items-center bg-transparent border-0 py-0.5 text-[11px] font-semibold text-text-muted uppercase cursor-pointer text-left"
               >
                 <span>
                   {isCollapsed ? '▸' : '▾'} {g.title}
                 </span>
-                <span style={{ fontSize: 10, color: '#475569' }}>{g.types.length}</span>
+                <span className="text-[10px] text-text-muted">{g.types.length}</span>
               </button>
               {!isCollapsed &&
                 g.types.map((type) => {
@@ -246,26 +195,13 @@ export function ComponentPalette({
                   return (
                     <button
                       key={type}
+                      type="button"
                       title={def.description}
                       onClick={() => onAddComponent(type)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 7,
-                        textAlign: 'left',
-                        padding: '5px 7px',
-                        borderRadius: 6,
-                        border: '1px solid #1e293b',
-                        background: '#1e293b',
-                        color: '#e2e8f0',
-                        fontSize: 11.5,
-                        cursor: 'pointer',
-                      }}
+                      className="flex items-center gap-1.5 text-left px-2 py-1.5 rounded-md border border-border-subtle bg-surface-elevated hover:bg-slate-700/70 text-slate-200 text-[11.5px] cursor-pointer"
                     >
                       <ComponentIcon type={type} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {def.name}
-                      </span>
+                      <span className="truncate">{def.name}</span>
                     </button>
                   );
                 })}
