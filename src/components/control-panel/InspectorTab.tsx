@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
+import { bomToCsv, buildBomRows } from '../../projects/bom';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { Button, cn, Panel } from '../../ui';
 
@@ -39,6 +40,18 @@ export function InspectorTab({
 }: InspectorTabProps) {
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
+  const bomRows = buildBomRows(components);
+
+  const handleExportBomCsv = () => {
+    const csv = bomToCsv(bomRows);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'lista-de-materiais-bom.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleComponentKeyDown = (idx: number, compId: string, e: KeyboardEvent<HTMLButtonElement>) => {
     const nextIdx = getNextPartIndex(idx, e.key, components.length);
@@ -69,20 +82,131 @@ export function InspectorTab({
       >
         <div className={cn('font-semibold', faultCount > 0 ? 'text-red-300' : 'text-green-400')}>
           Diagnóstico Elétrico ({faultCount})
-        </div>
+          {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
         <div className="flex justify-between text-[11px] text-text-muted">
           <span>Orçamento de Energia:</span>
           <strong className={telemetry.powerBudget.overloaded ? 'text-red-400' : 'text-accent'}>
             {telemetry.powerBudget.totalLoadMa} / {telemetry.powerBudget.maxSupplyMa} mA
           </strong>
-        </div>
+          {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
         {(telemetry.spiBindings.length > 0 || telemetry.uartLinks.length > 0) && (
           <div className="flex justify-between text-[11px] text-text-muted">
             <span>Barramentos Ativos:</span>
             <strong className="text-text-secondary">
               SPI: {telemetry.spiBindings.length} · UART: {telemetry.uartLinks.length}
             </strong>
+            {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
           </div>
+        </details>
+      </Panel>
+    </div>
         )}
         {faultCount === 0 ? (
           <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica detectada no circuito.</div>
@@ -110,9 +234,83 @@ export function InspectorTab({
                     >
                       Mostrar no 3D
                     </Button>
-                  </div>
+                    {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
                 )}
-              </div>
+                {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
             );
           })
         )}
@@ -123,7 +321,44 @@ export function InspectorTab({
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-accent">Peças na Bancada ({components.length})</span>
           <span className="text-[10px] text-text-muted">↑↓ · R · Del</span>
-        </div>
+          {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
         {components.length === 0 ? (
           <div className="text-[11.5px] text-text-muted">Bancada vazia. Adicione peças pela paleta à esquerda.</div>
         ) : (
@@ -164,10 +399,84 @@ export function InspectorTab({
                   >
                     ×
                   </button>
-                </div>
+                  {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
               );
             })}
+            {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
           </div>
+        </details>
+      </Panel>
+    </div>
         )}
       </Panel>
 
@@ -212,10 +521,84 @@ export function InspectorTab({
                 >
                   ×
                 </button>
-              </div>
+                {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
+      </Panel>
+    </div>
             );
           })
         )}
+      </Panel>
+      {/* BOM (Lista de Materiais) */}
+      <Panel className="gap-1.5">
+        <details>
+          <summary className="cursor-pointer font-semibold text-accent">
+            Lista de Materiais — BOM ({bomRows.length} itens)
+          </summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {bomRows.length === 0 ? (
+              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+            ) : (
+              <>
+                <table className="w-full border-collapse text-[10.5px]">
+                  <thead>
+                    <tr className="text-left text-text-muted border-b border-border-subtle">
+                      <th className="py-1">Peça</th>
+                      <th className="py-1 text-right">Qtd</th>
+                      <th className="py-1 text-right">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bomRows.map((row) => (
+                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
+                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 text-right font-mono">{row.quantity}</td>
+                        <td className="py-1 text-right text-text-muted">{row.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
+                  Exportar BOM (.csv)
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
       </Panel>
     </div>
   );

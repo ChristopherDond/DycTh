@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { measureCircuitNodes } from '../sim/circuitSolver';
 import type { SimTelemetry } from '../sim/simBridge';
@@ -15,6 +15,9 @@ interface LabInstrumentsPanelProps {
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
 }
+
+const LOGIC_BUFFER_MAX = 60;
+const CHANNEL_COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#ec4899', '#a855f7', '#ef4444', '#14b8a6', '#eab308'];
 
 export function LabInstrumentsPanel({
   components,
@@ -60,7 +63,6 @@ export function LabInstrumentsPanel({
     const w = 284;
     const h = 44;
     if (scopeDrive && scopeDrive.freqHz >= 20 && scopeDrive.duty > 0 && scopeDrive.duty < 1) {
-      // Draw crisp periodic PWM square wave when high-frequency PWM is active
       const cycles = 4;
       const pts: string[] = [];
       const period = w / cycles;
@@ -100,6 +102,65 @@ export function LabInstrumentsPanel({
     if (!nodeA || !nodeB) return null;
     return measureCircuitNodes(components, wires, telemetry.mcuOutputs, nodeA, nodeB);
   }, [components, wires, telemetry.mcuOutputs, nodeA, nodeB]);
+
+  // Logic analyzer + voltage over time (zero cost when closed)
+  const [analyzerOpen, setAnalyzerOpen] = useState(false);
+  const [analyzerPaused, setAnalyzerPaused] = useState(false);
+  const [analyzerScale, setAnalyzerScale] = useState<1 | 2 | 5>(1);
+  const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
+  const [logicBuffer, setLogicBuffer] = useState<Array<{ tMs: number; voltages: Record<string, number> }>>([]);
+
+  const effectiveChannels = useMemo(() => {
+    if (selectedChannels.length > 0) return selectedChannels.slice(0, 8);
+    return (activeScopeKeys.length > 0 ? activeScopeKeys : mcuPins.map((p) => p.key)).slice(0, 4);
+  }, [activeScopeKeys, mcuPins, selectedChannels]);
+
+  useEffect(() => {
+    if (!analyzerOpen || analyzerPaused || effectiveChannels.length === 0) return;
+    const intervalMs = Math.max(40, Math.round(120 / analyzerScale));
+    const timer = window.setInterval(() => {
+      const voltages: Record<string, number> = {};
+      for (const key of effectiveChannels) {
+        const [cid, pid] = key.split(':');
+        const drive = telemetry.mcuOutputs[cid]?.[pid];
+        if (drive) {
+          voltages[key] = drive.voltage;
+        } else {
+          const m = measureCircuitNodes(components, wires, telemetry.mcuOutputs, key, key);
+          voltages[key] = m.voltageA ?? 0;
+        }
+      }
+      setLogicBuffer((prev) => [...prev.slice(-(LOGIC_BUFFER_MAX - 1)), { tMs: Date.now(), voltages }]);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [analyzerOpen, analyzerPaused, analyzerScale, components, effectiveChannels, telemetry.mcuOutputs, wires]);
+
+  const toggleChannel = (key: string) => {
+    setSelectedChannels((prev) => {
+      const base = prev.length > 0 ? prev : effectiveChannels;
+      if (base.includes(key)) return base.filter((k) => k !== key);
+      if (base.length >= 8) return prev;
+      return [...base, key];
+    });
+  };
+
+  const handleExportLogicCsv = () => {
+    if (logicBuffer.length === 0) return;
+    const t0 = logicBuffer[0].tMs;
+    const header = ['tempo_ms', ...effectiveChannels];
+    const rows = logicBuffer.map((row) => [
+      String(row.tMs - t0),
+      ...effectiveChannels.map((ch) => (row.voltages[ch] ?? 0).toFixed(2)),
+    ]);
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'analisador-logico.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <Panel className="p-2.5 text-[11.5px]">
@@ -212,6 +273,107 @@ export function LabInstrumentsPanel({
               </div>
             )}
           </div>
+
+          {/* 8-Channel Logic Analyzer */}
+          <details
+            className="border-t border-border-subtle pt-2"
+            onToggle={(e) => setAnalyzerOpen(e.currentTarget.open)}
+          >
+            <summary className="cursor-pointer font-semibold text-text-muted">
+              Analisador Lógico ({effectiveChannels.length}/8 canais)
+            </summary>
+            <div className="mt-2 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-1 flex-wrap">
+                <div className="flex gap-1">
+                  {([1, 2, 5] as const).map((s) => (
+                    <Button
+                      key={s}
+                      size="xs"
+                      variant={analyzerScale === s ? 'primary' : 'default'}
+                      onClick={() => setAnalyzerScale(s)}
+                      className="text-[10px]"
+                    >
+                      {s}x
+                    </Button>
+                  ))}
+                </div>
+                <div className="flex gap-1">
+                  <Button
+                    size="xs"
+                    variant={analyzerPaused ? 'warning' : 'default'}
+                    onClick={() => setAnalyzerPaused((p) => !p)}
+                    className="text-[10px]"
+                  >
+                    {analyzerPaused ? 'Retomar' : 'Pausar'}
+                  </Button>
+                  <Button
+                    size="xs"
+                    onClick={handleExportLogicCsv}
+                    disabled={logicBuffer.length === 0}
+                    className="text-[10px]"
+                  >
+                    Exportar CSV
+                  </Button>
+                </div>
+              </div>
+
+              {mcuPins.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {mcuPins.slice(0, 12).map((p) => {
+                    const active = effectiveChannels.includes(p.key);
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => toggleChannel(p.key)}
+                        className={cn(
+                          'px-1.5 py-0.5 rounded text-[10px] border cursor-pointer',
+                          active
+                            ? 'bg-sky-900 border-accent text-text-primary'
+                            : 'bg-surface-deep border-border-subtle text-text-muted',
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <svg
+                width="100%"
+                height={Math.max(40, effectiveChannels.length * 18)}
+                viewBox={`0 0 284 ${Math.max(40, effectiveChannels.length * 18)}`}
+                role="img"
+                aria-label="Analisador lógico multicanal"
+                className="bg-surface-deep rounded border border-border-subtle"
+              >
+                {effectiveChannels.map((ch, rowIdx) => {
+                  const yBase = rowIdx * 18 + 15;
+                  const step = 284 / Math.max(1, LOGIC_BUFFER_MAX - 1);
+                  const pts =
+                    logicBuffer.length > 0
+                      ? logicBuffer
+                          .map((sample, i) => {
+                            const v = Math.max(0, Math.min(5, sample.voltages[ch] ?? 0));
+                            const y = yBase - (v / 5) * 11;
+                            return `${(i * step).toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(' ')
+                      : `0,${yBase} 284,${yBase}`;
+                  return (
+                    <polyline
+                      key={ch}
+                      fill="none"
+                      stroke={CHANNEL_COLORS[rowIdx % CHANNEL_COLORS.length]}
+                      strokeWidth="1.4"
+                      points={pts}
+                    />
+                  );
+                })}
+              </svg>
+            </div>
+          </details>
         </div>
       </details>
     </Panel>
