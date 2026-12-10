@@ -1,0 +1,167 @@
+import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
+import type { SimTelemetry } from '../../sim/simBridge';
+import { cn, Panel } from '../../ui';
+
+interface InspectorTabProps {
+  telemetry: SimTelemetry;
+  components: PlacedComponent[];
+  wires: WireConnection[];
+  selectedComponentId: string | null;
+  selectedWireId: string | null;
+  onSelectComponent: (id: string | null) => void;
+  onSelectWire: (id: string | null) => void;
+  onDeleteComponent: (id: string) => void;
+  onDeleteWire: (id: string) => void;
+}
+
+export function InspectorTab({
+  telemetry,
+  components,
+  wires,
+  selectedComponentId,
+  selectedWireId,
+  onSelectComponent,
+  onSelectWire,
+  onDeleteComponent,
+  onDeleteWire,
+}: InspectorTabProps) {
+  const faultCount = telemetry.faults.length;
+  const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
+
+  return (
+    <div className="flex flex-col gap-2.5 text-xs">
+      {/* Faults summary */}
+      <Panel
+        className={cn(
+          'gap-1.5',
+          faultCount > 0 ? (hasErrorFault ? 'border-danger' : 'border-warning') : 'border-border-subtle',
+        )}
+      >
+        <div className={cn('font-semibold', faultCount > 0 ? 'text-red-300' : 'text-green-400')}>
+          Diagnóstico Elétrico ({faultCount})
+        </div>
+        <div className="flex justify-between text-[11px] text-text-muted">
+          <span>Orçamento de Energia:</span>
+          <strong className={telemetry.powerBudget.overloaded ? 'text-red-400' : 'text-accent'}>
+            {telemetry.powerBudget.totalLoadMa} / {telemetry.powerBudget.maxSupplyMa} mA
+          </strong>
+        </div>
+        {(telemetry.spiBindings.length > 0 || telemetry.uartLinks.length > 0) && (
+          <div className="flex justify-between text-[11px] text-text-muted">
+            <span>Barramentos Ativos:</span>
+            <strong className="text-text-secondary">
+              SPI: {telemetry.spiBindings.length} · UART: {telemetry.uartLinks.length}
+            </strong>
+          </div>
+        )}
+        {faultCount === 0 ? (
+          <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica detectada no circuito.</div>
+        ) : (
+          telemetry.faults.map((f) => (
+            <div
+              key={f.id}
+              role="alert"
+              className={cn(
+                'px-2 py-1.5 rounded text-red-50 text-[11px]',
+                f.severity === 'error' ? 'bg-red-900/50' : 'bg-amber-900/45',
+              )}
+            >
+              {f.message}
+            </div>
+          ))
+        )}
+      </Panel>
+
+      {/* Components list */}
+      <Panel className="gap-1">
+        <div className="font-semibold text-accent">Peças na Bancada ({components.length})</div>
+        {components.length === 0 ? (
+          <div className="text-[11.5px] text-text-muted">Bancada vazia.</div>
+        ) : (
+          components.map((c) => {
+            const isSel = c.id === selectedComponentId;
+            return (
+              <div
+                key={c.id}
+                className={cn(
+                  'flex items-center justify-between gap-1.5 px-1.5 py-1 rounded border',
+                  isSel ? 'bg-sky-950 border-accent' : 'bg-surface-base border-border-subtle',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectWire(null);
+                    onSelectComponent(c.id);
+                  }}
+                  className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11.5px] cursor-pointer p-0"
+                >
+                  {c.label}{' '}
+                  <span className="text-text-muted text-[10px]">
+                    ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteComponent(c.id)}
+                  aria-label={`Excluir ${c.label}`}
+                  title="Excluir peça"
+                  className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })
+        )}
+      </Panel>
+
+      {/* Wires list */}
+      <Panel className="gap-1">
+        <div className="font-semibold text-accent">Fios Conectados ({wires.length})</div>
+        {wires.length === 0 ? (
+          <div className="text-[11.5px] text-text-muted">Nenhum fio conectado.</div>
+        ) : (
+          wires.map((w) => {
+            const isSel = w.id === selectedWireId;
+            return (
+              <div
+                key={w.id}
+                className={cn(
+                  'flex items-center justify-between gap-1.5 px-1.5 py-1 rounded border',
+                  isSel ? 'bg-sky-950 border-accent' : 'bg-surface-base border-border-subtle',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectComponent(null);
+                    onSelectWire(w.id);
+                  }}
+                  className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11px] cursor-pointer p-0 flex items-center gap-1.5"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full border border-slate-500 shrink-0"
+                    style={{ backgroundColor: w.color }}
+                  />
+                  <span>
+                    {w.fromPinId} ↔ {w.toPinId}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteWire(w.id)}
+                  aria-label={`Excluir fio ${w.fromPinId} para ${w.toPinId}`}
+                  title="Excluir fio"
+                  className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })
+        )}
+      </Panel>
+    </div>
+  );
+}
