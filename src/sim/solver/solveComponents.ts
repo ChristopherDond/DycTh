@@ -51,6 +51,9 @@ export function solveCircuitInternal(
             kind: 'overvoltage',
             componentId: mcu.compId,
             message: `Sobretensão no pino ${label}:${p.pinId} (${v.toFixed(1)}V > máx ${p.maxVoltage}V)!`,
+            explanation: `O pino ${p.pinId} de ${label} suporta até ${p.maxVoltage}V, mas está recebendo ${v.toFixed(1)}V.`,
+            suggestedAction: `Conecte a uma fonte de ${p.maxVoltage}V ou use divisor resistivo/regulador.`,
+            targets: [mcu.compId],
           });
         }
       }
@@ -70,6 +73,9 @@ export function solveCircuitInternal(
             kind: 'overvoltage',
             componentId: comp.id,
             message: `Sobretensão no pino ${comp.label}:${pin.id} (${v.toFixed(1)}V > máx ${pin.maxVoltage}V)!`,
+            explanation: `O pino ${pin.id} de ${comp.label} suporta até ${pin.maxVoltage}V, mas está recebendo ${v.toFixed(1)}V.`,
+            suggestedAction: `Conecte a uma fonte de ${pin.maxVoltage}V ou use divisor resistivo/regulador.`,
+            targets: [comp.id],
           });
         }
       }
@@ -111,6 +117,9 @@ export function solveCircuitInternal(
         kind: 'led_overcurrent',
         componentId: comp.id,
         message: `${comp.label} queimou por sobrecorrente (${currentMa.toFixed(0)}mA > 35mA)! Adicione um resistor (ex: 220Ω).`,
+        explanation: `LED sem resistor limitador adequado: corrente de ${currentMa.toFixed(0)} mA > 35 mA.`,
+        suggestedAction: 'Adicione um resistor de 220 Ω em série entre o pino/fonte e o ânodo (A) ou cátodo (K) do LED.',
+        targets: [comp.id],
       });
     }
 
@@ -127,6 +136,9 @@ export function solveCircuitInternal(
           kind: 'pin_overcurrent',
           componentId: activeDriver.componentId,
           message: `Sobrecorrente no pino ${activeDriver.pinId} (${nextMa.toFixed(0)}mA > ${activeDriver.maxCurrentMa}mA).`,
+          explanation: `A soma das cargas no pino ${activeDriver.pinId} atingiu ${nextMa.toFixed(0)} mA (máx. ${activeDriver.maxCurrentMa ?? 40} mA).`,
+          suggestedAction: 'Aumente o valor do resistor em série ou distribua os LEDs em pinos diferentes.',
+          targets: [activeDriver.componentId],
         });
       }
     }
@@ -175,6 +187,9 @@ export function solveCircuitInternal(
         kind: 'reverse_polarity',
         componentId: comp.id,
         message: `Polaridade reversa em ${comp.label}: VCC no GND e GND em ${gndV.toFixed(1)}V!`,
+        explanation: `Os pinos VCC e GND de ${comp.label} estão invertidos.`,
+        suggestedAction: 'Troque os fios de alimentação para ligar VCC ao positivo e GND ao terra (0V).',
+        targets: [comp.id],
       });
     } else if (vccV !== undefined && vccV > maxV) {
       faults.push({
@@ -183,6 +198,9 @@ export function solveCircuitInternal(
         kind: 'overvoltage',
         componentId: comp.id,
         message: `Sobretensão em ${comp.label} (${vccV.toFixed(1)}V > máx ${maxV}V)!`,
+        explanation: `${comp.label} recebeu ${vccV.toFixed(1)}V no VCC, acima do máximo de ${maxV}V.`,
+        suggestedAction: `Alimente ${comp.label} com tensão de até ${maxV}V.`,
+        targets: [comp.id],
       });
     }
   }
@@ -613,6 +631,9 @@ export function solveCircuitInternal(
       severity: 'warning',
       kind: 'power_overload',
       message: `Sobrecarga de corrente: consumo estimado ${Math.round(totalLoadMa)} mA excede capacidade das fontes (${maxSupplyMa} mA).`,
+      explanation: `A demanda total (${Math.round(totalLoadMa)} mA) supera a capacidade das fontes (${maxSupplyMa} mA).`,
+      suggestedAction: 'Adicione uma bateria auxiliar ou regulador 7805 para os atuadores de maior consumo.',
+      targets: components.filter((c) => c.type === 'servo' || c.type === 'robot_chassis' || c.type === 'a4988').map((c) => c.id),
     });
   }
 

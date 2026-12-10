@@ -19,6 +19,9 @@ export interface CircuitFault {
     | 'power_overload';
   componentId?: string;
   message: string;
+  explanation?: string;
+  suggestedAction?: string;
+  targets?: string[];
 }
 
 export interface PowerBudget {

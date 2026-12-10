@@ -10,6 +10,8 @@ import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { StartScreen } from './components/StartScreen';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { uid, useProjectManager } from './hooks/useProjectManager';
@@ -26,6 +28,9 @@ import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
+import { evaluateTutorialStep, loadTutorialProgress, saveTutorialProgress } from './tutorials/engine';
+import { TUTORIALS } from './tutorials/tutorials';
+import type { TutorialDefinition } from './tutorials/types';
 import { Button, cn, Toast } from './ui';
 
 const SceneCanvas = lazy(() =>
@@ -66,6 +71,9 @@ export function App() {
   } = useSimulationController(components, wires);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [showStartScreen, setShowStartScreen] = useState(true);
+  const [tutorialProgress, setTutorialProgress] = useState(() => loadTutorialProgress());
+  const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
@@ -115,6 +123,47 @@ export function App() {
     resetHistory,
     onProjectLoaded: handleProjectLoaded,
   });
+
+  // Clear 3D fault highlight after 3.5s
+  useEffect(() => {
+    if (highlightedIds.length === 0) return;
+    const timer = window.setTimeout(() => setHighlightedIds([]), 3500);
+    return () => window.clearTimeout(timer);
+  }, [highlightedIds]);
+
+  const activeTutorial: TutorialDefinition | null = useMemo(
+    () => TUTORIALS.find((t) => t.id === tutorialProgress.activeTutorialId) ?? null,
+    [tutorialProgress.activeTutorialId],
+  );
+  const activeStepIndex = activeTutorial
+    ? Math.min(tutorialProgress.stepByTutorial[activeTutorial.id] ?? 0, activeTutorial.steps.length - 1)
+    : 0;
+  const activeStep = activeTutorial?.steps[activeStepIndex] ?? null;
+  const activeStepSatisfied = useMemo(
+    () => (activeStep ? evaluateTutorialStep(activeStep, { components, wires, telemetry }) : false),
+    [activeStep, components, wires, telemetry],
+  );
+
+  const updateTutorialProgress = useCallback((updater: (prev: typeof tutorialProgress) => typeof tutorialProgress) => {
+    setTutorialProgress((prev) => {
+      const next = updater(prev);
+      saveTutorialProgress(next);
+      return next;
+    });
+  }, []);
+
+  const handleStartTutorial = useCallback(
+    (tut: TutorialDefinition) => {
+      setShowStartScreen(false);
+      setViewMode('workbench');
+      updateTutorialProgress((prev) => ({
+        ...prev,
+        activeTutorialId: tut.id,
+        stepByTutorial: { ...prev.stepByTutorial, [tut.id]: prev.stepByTutorial[tut.id] ?? 0 },
+      }));
+    },
+    [setViewMode, updateTutorialProgress],
+  );
 
   // Keep selection valid after undo/redo or clear
   useEffect(() => {
@@ -403,6 +452,9 @@ export function App() {
       <header className="min-h-11 bg-surface-deep border-b border-border-subtle px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
           <strong className="text-[15px] text-accent mr-0.5">DycTh 3D</strong>
+          <Button onClick={() => setShowStartScreen((v) => !v)} title="Abrir tela inicial">
+            Início
+          </Button>
           <select
             aria-label="Selecionar projeto"
             value={currentProjectId}
@@ -451,7 +503,10 @@ export function App() {
 
           <Button
             variant="primary"
-            onClick={() => loadProject(BLANK_PROJECT)}
+            onClick={() => {
+              setShowStartScreen(false);
+              loadProject(BLANK_PROJECT);
+            }}
             title="Abrir Bancada Vazia"
           >
             + Nova Bancada
@@ -537,7 +592,10 @@ export function App() {
             <Button
               key={mode}
               variant={viewMode === mode ? 'primary' : 'default'}
-              onClick={() => setViewMode(mode)}
+              onClick={() => {
+                setShowStartScreen(false);
+                setViewMode(mode);
+              }}
               className={viewMode === mode ? 'font-semibold' : 'bg-surface-base'}
             >
               {label}
@@ -605,6 +663,8 @@ export function App() {
               workbenchPhysics={workbenchPhysics}
               selectedComponentId={selectedComponentId}
               selectedWireId={selectedWireId}
+              highlightedIds={highlightedIds}
+              highlightedTarget={activeStep?.target ?? null}
               pendingWireStart={pendingWireStart}
               wireColor={wireColor}
               onSelectComponent={setSelectedComponentId}
@@ -645,6 +705,76 @@ export function App() {
               onDeleteWire={handleDeleteWire}
             />
           )}
+
+          <StartScreen
+            open={showStartScreen}
+            starterProjects={STARTER_PROJECTS}
+            savedProjects={savedProjects}
+            completedTutorialIds={tutorialProgress.completedIds}
+            onClose={() => setShowStartScreen(false)}
+            onOpenExample={(proj) => {
+              setShowStartScreen(false);
+              loadProject(proj);
+            }}
+            onBlankWorkbench={() => {
+              setShowStartScreen(false);
+              loadProject(BLANK_PROJECT);
+            }}
+            onStartTutorial={handleStartTutorial}
+          />
+
+          <TutorialOverlay
+            tutorial={activeTutorial}
+            stepIndex={activeStepIndex}
+            stepSatisfied={activeStepSatisfied}
+            onPrevStep={() => {
+              if (!activeTutorial) return;
+              updateTutorialProgress((prev) => ({
+                ...prev,
+                stepByTutorial: {
+                  ...prev.stepByTutorial,
+                  [activeTutorial.id]: Math.max(0, activeStepIndex - 1),
+                },
+              }));
+            }}
+            onNextStep={() => {
+              if (!activeTutorial) return;
+              const isLast = activeStepIndex >= activeTutorial.steps.length - 1;
+              updateTutorialProgress((prev) => {
+                if (isLast) {
+                  const completedIds = prev.completedIds.includes(activeTutorial.id)
+                    ? prev.completedIds
+                    : [...prev.completedIds, activeTutorial.id];
+                  return { ...prev, completedIds, activeTutorialId: null };
+                }
+                return {
+                  ...prev,
+                  stepByTutorial: {
+                    ...prev.stepByTutorial,
+                    [activeTutorial.id]: activeStepIndex + 1,
+                  },
+                };
+              });
+            }}
+            onSkipStep={() => {
+              if (!activeTutorial) return;
+              const isLast = activeStepIndex >= activeTutorial.steps.length - 1;
+              updateTutorialProgress((prev) => ({
+                ...prev,
+                activeTutorialId: isLast ? null : prev.activeTutorialId,
+                stepByTutorial: isLast
+                  ? prev.stepByTutorial
+                  : { ...prev.stepByTutorial, [activeTutorial.id]: activeStepIndex + 1 },
+              }));
+            }}
+            onLoadStarterProject={(pid) => {
+              const found = allProjects.find((p) => p.id === pid);
+              if (found) loadProject(found);
+            }}
+            onClose={() =>
+              updateTutorialProgress((prev) => ({ ...prev, activeTutorialId: null }))
+            }
+          />
 
           {/* Top-left floating status pills inside 3D viewport */}
           <div
@@ -731,6 +861,10 @@ export function App() {
             onDeleteComponent={handleDeleteComponent}
             onUpdateWire={handleUpdateWire}
             onDeleteWire={handleDeleteWire}
+            onShowIn3D={(targets) => {
+              setHighlightedIds(targets);
+              if (targets[0]) setSelectedComponentId(targets[0]);
+            }}
           />
         </div>
       </div>

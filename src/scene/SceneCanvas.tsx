@@ -4,7 +4,7 @@ import { ContactShadows, Environment, Grid, Lightformer, OrbitControls } from '@
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { PlacedComponent, WireConnection } from '../catalog/components';
+import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
 import type { WorkspaceViewMode } from '../projects/projectStore';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import {
@@ -38,6 +38,8 @@ interface SceneCanvasProps {
   workbenchPhysics?: boolean;
   selectedComponentId: string | null;
   selectedWireId: string | null;
+  highlightedIds?: string[];
+  highlightedTarget?: { componentType?: ComponentType; pinId?: string } | null;
   pendingWireStart: PendingWireStart | null;
   wireColor: string;
   onSelectComponent: (id: string | null) => void;
@@ -94,6 +96,8 @@ export function SceneCanvas({
   workbenchPhysics = false,
   selectedComponentId,
   selectedWireId,
+  highlightedIds = [],
+  highlightedTarget = null,
   pendingWireStart,
   wireColor,
   onSelectComponent,
@@ -202,6 +206,8 @@ export function SceneCanvas({
               bridge={bridge}
               selectedComponentId={selectedComponentId}
               selectedWireId={selectedWireId}
+              highlightedIds={highlightedIds}
+              highlightedTarget={highlightedTarget}
               pendingWireStart={pendingWireStart}
               wireColor={wireColor}
               onSelectComponent={onSelectComponent}

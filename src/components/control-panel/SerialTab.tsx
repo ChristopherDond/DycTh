@@ -19,7 +19,9 @@ export function SerialTab({ serialLogs, onClearSerial }: SerialTabProps) {
         aria-live="polite"
         className="flex-1 p-2 rounded-md bg-surface-deep border border-border-subtle font-mono text-[11px] text-green-400 overflow-y-auto whitespace-pre-wrap"
       >
-        {serialLogs.length === 0 ? 'Aguardando saída serial...' : serialLogs.slice(-80).join('\n')}
+        {serialLogs.length === 0
+          ? 'Nenhuma saída serial ainda. Inicie a simulação para visualizar logs.'
+          : serialLogs.slice(-80).join('\n')}
       </div>
     </div>
   );

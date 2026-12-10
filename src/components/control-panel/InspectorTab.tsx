@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
 import type { SimTelemetry } from '../../sim/simBridge';
-import { cn, Panel } from '../../ui';
+import { Button, cn, Panel } from '../../ui';
 
 interface InspectorTabProps {
   telemetry: SimTelemetry;
@@ -13,6 +13,7 @@ interface InspectorTabProps {
   onSelectWire: (id: string | null) => void;
   onDeleteComponent: (id: string) => void;
   onDeleteWire: (id: string) => void;
+  onShowIn3D?: (targets: string[]) => void;
 }
 
 export function getNextPartIndex(currentIndex: number, key: string, count: number): number | null {
@@ -34,6 +35,7 @@ export function InspectorTab({
   onSelectWire,
   onDeleteComponent,
   onDeleteWire,
+  onShowIn3D,
 }: InspectorTabProps) {
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
@@ -85,18 +87,34 @@ export function InspectorTab({
         {faultCount === 0 ? (
           <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica detectada no circuito.</div>
         ) : (
-          telemetry.faults.map((f) => (
-            <div
-              key={f.id}
-              role="alert"
-              className={cn(
-                'px-2 py-1.5 rounded text-red-50 text-[11px]',
-                f.severity === 'error' ? 'bg-red-900/50' : 'bg-amber-900/45',
-              )}
-            >
-              {f.message}
-            </div>
-          ))
+          telemetry.faults.map((f) => {
+            const targets = f.targets?.length ? f.targets : f.componentId ? [f.componentId] : [];
+            return (
+              <div
+                key={f.id}
+                role="alert"
+                className={cn(
+                  'px-2 py-1.5 rounded text-red-50 text-[11px] flex flex-col gap-1',
+                  f.severity === 'error' ? 'bg-red-900/50' : 'bg-amber-900/45',
+                )}
+              >
+                <div className="font-semibold">{f.message}</div>
+                {f.explanation && <div className="text-red-100/90">{f.explanation}</div>}
+                {f.suggestedAction && <div className="text-amber-200">{f.suggestedAction}</div>}
+                {onShowIn3D && targets.length > 0 && (
+                  <div>
+                    <Button
+                      size="xs"
+                      onClick={() => onShowIn3D(targets)}
+                      className="text-[10.5px]"
+                    >
+                      Mostrar no 3D
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </Panel>
 
@@ -107,7 +125,7 @@ export function InspectorTab({
           <span className="text-[10px] text-text-muted">↑↓ · R · Del</span>
         </div>
         {components.length === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Bancada vazia.</div>
+          <div className="text-[11.5px] text-text-muted">Bancada vazia. Adicione peças pela paleta à esquerda.</div>
         ) : (
           <div role="listbox" aria-label="Peças na Bancada" className="flex flex-col gap-1">
             {components.map((c, idx) => {
@@ -157,7 +175,7 @@ export function InspectorTab({
       <Panel className="gap-1">
         <div className="font-semibold text-accent">Fios Conectados ({wires.length})</div>
         {wires.length === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Nenhum fio conectado.</div>
+          <div className="text-[11.5px] text-text-muted">Nenhum fio conectado. Clique em dois pinos na bancada 3D.</div>
         ) : (
           wires.map((w) => {
             const isSel = w.id === selectedWireId;
