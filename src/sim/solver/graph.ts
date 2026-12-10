@@ -1,0 +1,745 @@
+import { COMPONENT_CATALOG, type ComponentDefinition, PlacedComponent, WireConnection } from '../../catalog/components';
+import { findBreadboardPinContacts } from '../../scene/breadboardSnap';
+import type {
+  CircuitFault,
+  DriverGroup,
+  McuCachedMeta,
+  McuDriverGroup,
+  McuPinDrive,
+  NetDriver,
+  NodeMeasurement,
+  SolvedCircuit,
+} from './types';
+
+const KEYPAD_4X4_LAYOUT = [
+  ['1', '2', '3', 'A'],
+  ['4', '5', '6', 'B'],
+  ['7', '8', '9', 'C'],
+  ['*', '0', '#', 'D'],
+];
+
+export const UART_PAIRS: Partial<Record<PlacedComponent['type'], Array<{ tx: string; rx: string }>>> = {
+  arduino_uno: [{ tx: 'D1', rx: 'D0' }],
+  arduino_nano: [{ tx: 'D1', rx: 'D0' }],
+  arduino_mega: [
+    { tx: 'D1', rx: 'D0' },
+    { tx: 'D18', rx: 'D19' },
+    { tx: 'D16', rx: 'D17' },
+    { tx: 'D14', rx: 'D15' },
+  ],
+  rpi_pico: [
+    { tx: 'GP0', rx: 'GP1' },
+    { tx: 'GP4', rx: 'GP5' },
+  ],
+  rpi_pico_w: [
+    { tx: 'GP0', rx: 'GP1' },
+    { tx: 'GP4', rx: 'GP5' },
+  ],
+  esp32_devkit: [{ tx: 'G17', rx: 'G16' }],
+  esp32_s3: [
+    { tx: 'G43', rx: 'G44' },
+    { tx: 'G17', rx: 'G18' },
+  ],
+  rpi_sbc: [{ tx: 'GPIO14', rx: 'GPIO15' }],
+};
+
+export const keyOf = (compId: string, pinId: string) => `${compId}:${pinId}`;
+
+/**
+ * Computes the internal breadboard bus group for a given pinId, or null if not a breadboard pin.
+ * - tp_1..30 share top + rail
+ * - tn_1..30 share top - rail
+ * - bp_1..30 share bottom + rail
+ * - bn_1..30 share bottom - rail
+ * - 1a..1e share column 1 top strip; 1f..1j share column 1 bottom strip
+ */
+export function getBreadboardBusKey(compId: string, pinId: string): string | null {
+  if (pinId.startsWith('tp_')) return `${compId}:rail_tp`;
+  if (pinId.startsWith('tn_')) return `${compId}:rail_tn`;
+  if (pinId.startsWith('bp_')) return `${compId}:rail_bp`;
+  if (pinId.startsWith('bn_')) return `${compId}:rail_bn`;
+  const m = /^(\d+)([a-j])$/.exec(pinId);
+  if (!m) return null;
+  const col = m[1];
+  const half = m[2] <= 'e' ? 'top' : 'bot';
+  return `${compId}:strip_${col}_${half}`;
+}
+
+export class UnionFind {
+  public parent: Map<string, string>;
+
+  constructor(initial?: Map<string, string>) {
+    this.parent = initial ? new Map(initial) : new Map();
+  }
+
+  find(x: string): string {
+    let p = this.parent.get(x);
+    if (!p) {
+      this.parent.set(x, x);
+      return x;
+    }
+    if (p !== x) {
+      p = this.find(p);
+      this.parent.set(x, p);
+    }
+    return p;
+  }
+
+  peek(x: string): string {
+    let cur = x;
+    let p = this.parent.get(cur);
+    if (!p) return cur;
+    while (p !== cur) {
+      cur = p;
+      p = this.parent.get(cur) ?? cur;
+    }
+    return cur;
+  }
+
+  union(a: string, b: string) {
+    const ra = this.find(a);
+    const rb = this.find(b);
+    if (ra !== rb) this.parent.set(ra, rb);
+  }
+
+  flatten(): Map<string, string> {
+    for (const k of this.parent.keys()) {
+      this.find(k);
+    }
+    return this.parent;
+  }
+}
+
+export interface BaseCircuitGraph {
+  baseParent: Map<string, string>;
+  baseUf: UnionFind;
+  hasPreResolve: boolean;
+  hasRelays: boolean;
+  pinNetsByCompId: Map<string, Map<string, string>>;
+  driverGroups: DriverGroup[];
+  resistorAdj: Map<string, Array<{ toNet: string; ohm: number }>>;
+  netToMcuPin: Map<string, { mcuId: string; pinId: string }>;
+  uartLinks: SolvedCircuit['uartLinks'];
+  mcuMeta: McuCachedMeta[];
+}
+
+const BASE_GRAPH_CACHE_MAX = 4;
+const baseGraphCache = new Map<string, BaseCircuitGraph>();
+
+/** Clears the internal memoized circuit-topology cache (useful for isolated tests/benchmarks). */
+export function clearCircuitSolverCache(): void {
+  baseGraphCache.clear();
+}
+
+function computeBaseGraphKey(components: PlacedComponent[], wires: WireConnection[]): string {
+  const parts: string[] = [String(components.length), String(wires.length)];
+  for (let i = 0; i < components.length; i++) {
+    const c = components[i];
+    const def = COMPONENT_CATALOG[c.type];
+    parts.push(`${c.id}\x1f${c.type}`);
+    if (c.type === 'breadboard' || def.breadboardFootprint) {
+      parts.push(`${c.position[0]},${c.position[1]},${c.position[2]},${c.rotationY}`);
+    }
+    if (c.type === 'button') parts.push(c.props?.pressed ? 'b1' : 'b0');
+    else if (c.type === 'keypad_4x4') parts.push(`k${c.props?.pressedKey ?? ''}`);
+    else if (c.type === 'resistor') parts.push(`r${c.props?.resistanceOhm ?? 220}`);
+    else if (c.type === 'battery_lipo') parts.push(`v${c.props?.batteryVoltage ?? 7.4}`);
+  }
+  for (let i = 0; i < wires.length; i++) {
+    const w = wires[i];
+    parts.push(`${w.fromComponentId}:${w.fromPinId}>${w.toComponentId}:${w.toPinId}`);
+  }
+  return parts.join('\x1e');
+}
+
+function buildStaticDriver(
+  comp: PlacedComponent,
+  pinId: string,
+  role: string,
+): NetDriver | null {
+  if (role === 'power_5v') {
+    return {
+      kind: '5v',
+      voltage: 5.0,
+      componentId: comp.id,
+      pinId,
+      maxCurrentMa: comp.type === 'battery_5v' ? 1000 : 500,
+    };
+  }
+  if (role === 'power_3v3') {
+    return {
+      kind: '3v3',
+      voltage: 3.3,
+      componentId: comp.id,
+      pinId,
+      maxCurrentMa: 300,
+    };
+  }
+  if (role === 'power_vbat') {
+    return {
+      kind: 'vbat',
+      voltage: comp.props?.batteryVoltage ?? 7.4,
+      componentId: comp.id,
+      pinId,
+      maxCurrentMa: 2000,
+    };
+  }
+  if (role === 'gnd') {
+    return { kind: 'gnd', voltage: 0, componentId: comp.id, pinId };
+  }
+  return null;
+}
+
+function buildBaseCircuitGraph(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+): BaseCircuitGraph {
+  const baseUf = new UnionFind();
+  const compIds = new Set<string>();
+  let hasPreResolve = false;
+  let hasRelays = false;
+
+  for (const comp of components) {
+    compIds.add(comp.id);
+    if (comp.type === 'relay_5v') {
+      hasPreResolve = true;
+      hasRelays = true;
+    } else if (comp.type === 'regulator_7805') {
+      hasPreResolve = true;
+    }
+    const def = COMPONENT_CATALOG[comp.type];
+    for (const pin of def.pins) {
+      const k = keyOf(comp.id, pin.id);
+      baseUf.find(k);
+      if (comp.type === 'breadboard') {
+        const bus = getBreadboardBusKey(comp.id, pin.id);
+        if (bus) baseUf.union(k, bus);
+      }
+    }
+    if (comp.type === 'button' && comp.props?.pressed) {
+      baseUf.union(keyOf(comp.id, 'A'), keyOf(comp.id, 'B'));
+    }
+    if (comp.type === 'keypad_4x4' && comp.props?.pressedKey) {
+      const k = comp.props.pressedKey;
+      for (let r = 0; r < 4; r++) {
+        const c = KEYPAD_4X4_LAYOUT[r].indexOf(k);
+        if (c >= 0) {
+          baseUf.union(keyOf(comp.id, `R${r + 1}`), keyOf(comp.id, `C${c + 1}`));
+          break;
+        }
+      }
+    }
+  }
+
+  for (const contact of findBreadboardPinContacts(components)) {
+    baseUf.union(
+      keyOf(contact.componentId, contact.pinId),
+      keyOf(contact.breadboardId, contact.breadboardPinId),
+    );
+  }
+
+  for (const w of wires) {
+    if (compIds.has(w.fromComponentId) && compIds.has(w.toComponentId)) {
+      baseUf.union(keyOf(w.fromComponentId, w.fromPinId), keyOf(w.toComponentId, w.toPinId));
+    }
+  }
+
+  const baseParent = baseUf.flatten();
+  const pinNetsByCompId = new Map<string, Map<string, string>>();
+  const driverGroups: DriverGroup[] = [];
+  const resistorAdj = new Map<string, Array<{ toNet: string; ohm: number }>>();
+  const netToMcuPin = new Map<string, { mcuId: string; pinId: string }>();
+  const mcuMeta: McuCachedMeta[] = [];
+
+  if (!hasRelays) {
+    const mcuComps: PlacedComponent[] = [];
+    for (let i = 0; i < components.length; i++) {
+      const comp = components[i];
+      const def: ComponentDefinition = COMPONENT_CATALOG[comp.type];
+      if (comp.type === 'breadboard') continue;
+
+      const pinMap = new Map<string, string>();
+      pinNetsByCompId.set(comp.id, pinMap);
+
+      if (def.isMcu) {
+        mcuComps.push(comp);
+        const mcuEntries: McuDriverGroup['entries'] = [];
+        const overvoltagePins: McuCachedMeta['overvoltagePins'] = [];
+        const inputPins: McuCachedMeta['inputPins'] = [];
+
+        for (const pin of def.pins) {
+          const net = baseUf.peek(keyOf(comp.id, pin.id));
+          pinMap.set(pin.id, net);
+          if (pin.maxVoltage) {
+            overvoltagePins.push({ pinId: pin.id, maxVoltage: pin.maxVoltage, net });
+          }
+          const sd = buildStaticDriver(comp, pin.id, pin.role);
+          if (sd) {
+            mcuEntries.push({ isGpio: false, net, driver: sd });
+          } else {
+            mcuEntries.push({ isGpio: true, pinId: pin.id, net });
+          }
+          if (pin.role !== 'power_5v' && pin.role !== 'power_3v3' && pin.role !== 'gnd') {
+            if (!netToMcuPin.has(net)) {
+              netToMcuPin.set(net, { mcuId: comp.id, pinId: pin.id });
+            }
+            inputPins.push({ pinId: pin.id, net });
+          }
+        }
+        driverGroups.push({
+          kind: 'mcu',
+          compId: comp.id,
+          maxPinCurrentMa: def.maxPinCurrentMa ?? 40,
+          entries: mcuEntries,
+        });
+        mcuMeta.push({
+          compIndex: i,
+          compId: comp.id,
+          logicVoltage: def.logicVoltage ?? 5.0,
+          overvoltagePins,
+          inputPins,
+        });
+      } else {
+        const staticEntries: Array<{ net: string; driver: NetDriver }> = [];
+        for (const pin of def.pins) {
+          const net = baseUf.peek(keyOf(comp.id, pin.id));
+          pinMap.set(pin.id, net);
+          const sd = buildStaticDriver(comp, pin.id, pin.role);
+          if (sd) staticEntries.push({ net, driver: sd });
+        }
+        if (staticEntries.length > 0) {
+          driverGroups.push({ kind: 'static', entries: staticEntries });
+        }
+        if (comp.type === 'resistor') {
+          const n1 = pinMap.get('P1')!;
+          const n2 = pinMap.get('P2')!;
+          const ohm = Math.max(1, comp.props?.resistanceOhm ?? 220);
+          const adj1 = resistorAdj.get(n1);
+          if (adj1) adj1.push({ toNet: n2, ohm });
+          else resistorAdj.set(n1, [{ toNet: n2, ohm }]);
+          const adj2 = resistorAdj.get(n2);
+          if (adj2) adj2.push({ toNet: n1, ohm });
+          else resistorAdj.set(n2, [{ toNet: n1, ohm }]);
+        }
+      }
+    }
+
+    const uartLinks: SolvedCircuit['uartLinks'] = [];
+    for (const srcMcu of mcuComps) {
+      const srcPairs = UART_PAIRS[srcMcu.type] ?? [];
+      const srcPinMap = pinNetsByCompId.get(srcMcu.id);
+      for (const sp of srcPairs) {
+        const txNet = srcPinMap?.get(sp.tx);
+        if (!txNet) continue;
+        for (const dstMcu of mcuComps) {
+          if (dstMcu.id === srcMcu.id) continue;
+          const dstPairs = UART_PAIRS[dstMcu.type] ?? [];
+          const dstPinMap = pinNetsByCompId.get(dstMcu.id);
+          for (const dp of dstPairs) {
+            if (dstPinMap?.get(dp.rx) === txNet) {
+              uartLinks.push({
+                fromMcuId: srcMcu.id,
+                fromTxPin: sp.tx,
+                toMcuId: dstMcu.id,
+                toRxPin: dp.rx,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      baseParent,
+      baseUf,
+      hasPreResolve,
+      hasRelays,
+      pinNetsByCompId,
+      driverGroups,
+      resistorAdj,
+      netToMcuPin,
+      uartLinks,
+      mcuMeta,
+    };
+  }
+
+  return {
+    baseParent,
+    baseUf,
+    hasPreResolve,
+    hasRelays,
+    pinNetsByCompId,
+    driverGroups,
+    resistorAdj,
+    netToMcuPin,
+    uartLinks: [],
+    mcuMeta,
+  };
+}
+
+function getBaseCircuitGraph(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+  useCache: boolean,
+): BaseCircuitGraph {
+  if (!useCache) {
+    return buildBaseCircuitGraph(components, wires);
+  }
+  const key = computeBaseGraphKey(components, wires);
+  const cached = baseGraphCache.get(key);
+  if (cached) return cached;
+
+  const built = buildBaseCircuitGraph(components, wires);
+  if (baseGraphCache.size >= BASE_GRAPH_CACHE_MAX) {
+    const oldest = baseGraphCache.keys().next().value;
+    if (oldest !== undefined) baseGraphCache.delete(oldest);
+  }
+  baseGraphCache.set(key, built);
+  return built;
+}
+
+function findShortestResistorPath(
+  startNet: string,
+  resistorAdj: Map<string, Array<{ toNet: string; ohm: number }>>,
+  onVisit: (net: string, ohm: number) => boolean,
+): void {
+  if (!resistorAdj.has(startNet)) return;
+  const dist = new Map<string, number>([[startNet, 0]]);
+  const queue: Array<{ net: string; ohm: number }> = [{ net: startNet, ohm: 0 }];
+
+  while (queue.length > 0) {
+    let bestIdx = 0;
+    for (let i = 1; i < queue.length; i++) {
+      if (queue[i].ohm < queue[bestIdx].ohm) bestIdx = i;
+    }
+    const cur = queue[bestIdx];
+    queue[bestIdx] = queue[queue.length - 1];
+    queue.pop();
+
+    if (cur.ohm > (dist.get(cur.net) ?? Infinity)) continue;
+    if (onVisit(cur.net, cur.ohm)) return;
+
+    const edges = resistorAdj.get(cur.net);
+    if (!edges) continue;
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i];
+      const nextOhm = cur.ohm + edge.ohm;
+      if (nextOhm < (dist.get(edge.toNet) ?? Infinity)) {
+        dist.set(edge.toNet, nextOhm);
+        queue.push({ net: edge.toNet, ohm: nextOhm });
+      }
+    }
+  }
+}
+
+export function buildCircuitGraph(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+  mcuOutputs: Record<string, Record<string, McuPinDrive>>,
+  useCache = true,
+) {
+  const base = getBaseCircuitGraph(components, wires, useCache);
+  const hasRelays = base.hasRelays;
+  const uf = hasRelays ? new UnionFind(base.baseParent) : base.baseUf;
+  const getPinNet = (compId: string, pinId: string): string =>
+    hasRelays
+      ? uf.find(keyOf(compId, pinId))
+      : base.pinNetsByCompId.get(compId)?.get(pinId) ?? base.baseUf.peek(keyOf(compId, pinId));
+
+  // Resolve 7805 linear regulators & 5V relays before final net driver merge
+  const faults: CircuitFault[] = [];
+  const activeRegulators = new Set<string>();
+  const relayStates: Record<string, boolean> = {};
+  if (base.hasPreResolve) {
+    const preNetMaxV = new Map<string, number>();
+    const preNetHasGnd = new Set<string>();
+    for (const comp of components) {
+      if (comp.type === 'breadboard') continue;
+      const def = COMPONENT_CATALOG[comp.type];
+      for (const pin of def.pins) {
+        const net = getPinNet(comp.id, pin.id);
+        if (pin.role === 'power_5v') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 5));
+        else if (pin.role === 'power_3v3') preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, 3.3));
+        else if (pin.role === 'power_vbat') {
+          const vBat = comp.props?.batteryVoltage ?? 7.4;
+          preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, vBat));
+        } else if (pin.role === 'gnd') preNetHasGnd.add(net);
+        else if (def.isMcu) {
+          const drive = mcuOutputs[comp.id]?.[pin.id];
+          if (drive?.outputActive) {
+            if (drive.high) preNetMaxV.set(net, Math.max(preNetMaxV.get(net) ?? 0, drive.voltage));
+            else preNetHasGnd.add(net);
+          }
+        }
+      }
+    }
+    for (const comp of components) {
+      if (comp.type !== 'regulator_7805') continue;
+      const inNet = getPinNet(comp.id, 'IN');
+      const gndNet = getPinNet(comp.id, 'GND');
+      const inV = preNetMaxV.get(inNet) ?? 0;
+      const gndV = preNetMaxV.get(gndNet) ?? 0;
+      if (preNetHasGnd.has(inNet) && gndV >= 2.0) {
+        faults.push({
+          id: `revpol-${comp.id}`,
+          severity: 'error',
+          kind: 'reverse_polarity',
+          componentId: comp.id,
+          message: `Polaridade reversa no ${comp.label}: IN no GND e GND em ${gndV.toFixed(1)}V!`,
+        });
+      } else if (inV > 24) {
+        faults.push({
+          id: `ov-${comp.id}`,
+          severity: 'error',
+          kind: 'overvoltage',
+          componentId: comp.id,
+          message: `Sobretensão no ${comp.label} (${inV.toFixed(1)}V > 24V máx)!`,
+        });
+      } else if (inV >= 6.5 && preNetHasGnd.has(gndNet)) {
+        activeRegulators.add(comp.id);
+        const outNet = getPinNet(comp.id, 'OUT');
+        preNetMaxV.set(outNet, Math.max(preNetMaxV.get(outNet) ?? 0, 5.0));
+      }
+    }
+    if (hasRelays) {
+      for (const comp of components) {
+        if (comp.type !== 'relay_5v') continue;
+        const vccNet = uf.find(keyOf(comp.id, 'VCC'));
+        const gndNet = uf.find(keyOf(comp.id, 'GND'));
+        const inNet = uf.find(keyOf(comp.id, 'IN'));
+        const active =
+          (preNetMaxV.get(vccNet) ?? 0) >= 3.0 &&
+          preNetHasGnd.has(gndNet) &&
+          (preNetMaxV.get(inNet) ?? 0) >= 2.0;
+        relayStates[comp.id] = active;
+        uf.union(keyOf(comp.id, 'COM'), keyOf(comp.id, active ? 'NO' : 'NC'));
+      }
+    }
+  }
+
+  // Identify sources driving each net
+  const netDrivers = new Map<string, NetDriver[]>();
+  const addDriver = (net: string, driver: NetDriver) => {
+    const arr = netDrivers.get(net);
+    if (arr) arr.push(driver);
+    else netDrivers.set(net, [driver]);
+  };
+
+  if (!hasRelays) {
+    if (activeRegulators.size > 0) {
+      for (const regId of activeRegulators) {
+        addDriver(getPinNet(regId, 'OUT'), {
+          kind: '5v',
+          voltage: 5.0,
+          componentId: regId,
+          pinId: 'OUT',
+          maxCurrentMa: 1000,
+        });
+      }
+    }
+    for (let i = 0; i < base.driverGroups.length; i++) {
+      const grp = base.driverGroups[i];
+      if (grp.kind === 'static') {
+        for (let j = 0; j < grp.entries.length; j++) {
+          const e = grp.entries[j];
+          addDriver(e.net, e.driver);
+        }
+      } else {
+        const compOutputs = mcuOutputs[grp.compId];
+        for (let j = 0; j < grp.entries.length; j++) {
+          const e = grp.entries[j];
+          if (!e.isGpio) {
+            addDriver(e.net, e.driver);
+          } else if (compOutputs) {
+            const drive = compOutputs[e.pinId];
+            if (drive?.outputActive) {
+              addDriver(e.net, {
+                kind: 'gpio',
+                voltage: drive.voltage,
+                high: drive.high,
+                componentId: grp.compId,
+                pinId: e.pinId,
+                maxCurrentMa: grp.maxPinCurrentMa,
+              });
+            }
+          }
+        }
+      }
+    }
+  } else {
+    for (const comp of components) {
+      if (comp.type === 'breadboard') continue;
+      const def = COMPONENT_CATALOG[comp.type];
+      if (comp.type === 'regulator_7805' && activeRegulators.has(comp.id)) {
+        addDriver(uf.find(keyOf(comp.id, 'OUT')), {
+          kind: '5v',
+          voltage: 5.0,
+          componentId: comp.id,
+          pinId: 'OUT',
+          maxCurrentMa: 1000,
+        });
+      }
+      const compOutputs = def.isMcu ? mcuOutputs[comp.id] : undefined;
+      for (const pin of def.pins) {
+        const net = uf.find(keyOf(comp.id, pin.id));
+        const sd = buildStaticDriver(comp, pin.id, pin.role);
+        if (sd) {
+          addDriver(net, sd);
+        } else if (compOutputs) {
+          const drive = compOutputs[pin.id];
+          if (drive?.outputActive) {
+            addDriver(net, {
+              kind: 'gpio',
+              voltage: drive.voltage,
+              high: drive.high,
+              componentId: comp.id,
+              pinId: pin.id,
+              maxCurrentMa: def.maxPinCurrentMa ?? 40,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const netVoltagePreliminary = (net: string): number | undefined => {
+    const drivers = netDrivers.get(net);
+    return drivers && drivers.length > 0 ? drivers[0].voltage : undefined;
+  };
+
+  // Resolve potentiometer wiper & LDR AO analog dividers once supply nets are known
+  for (const comp of components) {
+    if (comp.type !== 'potentiometer' && comp.type !== 'ldr') continue;
+    const outPin = comp.type === 'potentiometer' ? 'WIPER' : 'AO';
+    const alpha =
+      comp.type === 'potentiometer'
+        ? Math.max(0, Math.min(1, comp.props?.potValue ?? 0.5))
+        : Math.max(0, Math.min(1, comp.props?.lightLevel ?? 0.5));
+    const vHigh = netVoltagePreliminary(getPinNet(comp.id, 'VCC'));
+    const vLow = netVoltagePreliminary(getPinNet(comp.id, 'GND'));
+    if (vHigh !== undefined && vLow !== undefined) {
+      addDriver(getPinNet(comp.id, outPin), {
+        kind: 'pot_wiper',
+        voltage: vLow + (vHigh - vLow) * alpha,
+        componentId: comp.id,
+        pinId: outPin,
+      });
+    }
+  }
+
+  // Detect direct short circuits & net voltages
+  const netVoltages = new Map<string, number>();
+
+  for (const [net, drivers] of netDrivers.entries()) {
+    const hasGnd = drivers.some((d) => d.kind === 'gnd' || (d.kind === 'gpio' && !d.high));
+    const has5v = drivers.some((d) => d.kind === '5v');
+    const has3v3 = drivers.some((d) => d.kind === '3v3');
+    const hasVbat = drivers.some((d) => d.kind === 'vbat');
+    const hasGpioHigh = drivers.some((d) => d.kind === 'gpio' && d.high);
+
+    if ((has5v || has3v3 || hasVbat || hasGpioHigh) && hasGnd) {
+      const culprit = drivers.find((d) => d.kind !== 'gnd');
+      faults.push({
+        id: `short-${net}`,
+        severity: 'error',
+        kind: 'short_circuit',
+        componentId: culprit?.componentId,
+        message: `Curto-circuito detectado! Alimentação/saída HIGH conectada diretamente ao GND/LOW.`,
+      });
+      netVoltages.set(net, 0);
+      continue;
+    }
+
+    if ((has5v && has3v3) || (hasVbat && (has5v || has3v3))) {
+      faults.push({
+        id: `rail-conflict-${net}`,
+        severity: 'error',
+        kind: 'short_circuit',
+        message: hasVbat
+          ? `Conflito de barramento: Bateria LiPo conectada diretamente a 5V/3.3V! Use um Regulador 7805.`
+          : `Conflito de barramento: 5V conectado diretamente a 3.3V!`,
+      });
+      netVoltages.set(net, drivers.reduce((m, d) => Math.max(m, d.voltage), 0));
+      continue;
+    }
+
+    netVoltages.set(net, drivers.reduce((m, d) => Math.max(m, d.voltage), 0));
+  }
+
+  let resistorAdj = base.resistorAdj;
+  if (hasRelays) {
+    resistorAdj = new Map<string, Array<{ toNet: string; ohm: number }>>();
+    for (const comp of components) {
+      if (comp.type !== 'resistor') continue;
+      const n1 = uf.find(keyOf(comp.id, 'P1'));
+      const n2 = uf.find(keyOf(comp.id, 'P2'));
+      const ohm = Math.max(1, comp.props?.resistanceOhm ?? 220);
+      resistorAdj.set(n1, [...(resistorAdj.get(n1) ?? []), { toNet: n2, ohm }]);
+      resistorAdj.set(n2, [...(resistorAdj.get(n2) ?? []), { toNet: n1, ohm }]);
+    }
+  }
+
+  const effectiveSource = (targetNet: string): { voltage: number; seriesOhm: number; driver?: NetDriver } | null => {
+    const directV = netVoltages.get(targetNet);
+    if (directV !== undefined) {
+      const drivers = netDrivers.get(targetNet) ?? [];
+      return { voltage: directV, seriesOhm: 0, driver: drivers[0] };
+    }
+    let found: { voltage: number; seriesOhm: number; driver?: NetDriver } | null = null;
+    findShortestResistorPath(targetNet, resistorAdj, (net, ohm) => {
+      const v = netVoltages.get(net);
+      if (v !== undefined) {
+        const drivers = netDrivers.get(net) ?? [];
+        found = { voltage: v, seriesOhm: ohm, driver: drivers[0] };
+        return true;
+      }
+      return false;
+    });
+    return found;
+  };
+
+  return {
+    base,
+    hasRelays,
+    uf,
+    getPinNet,
+    netVoltages,
+    resistorAdj,
+    effectiveSource,
+    faults,
+    relayStates,
+    activeRegulators,
+  };
+}
+
+/**
+ * Virtual multimeter probe helper: computes voltage difference, continuity, and resistance between two component pins.
+ */
+export function measureCircuitNodes(
+  components: PlacedComponent[],
+  wires: WireConnection[],
+  mcuOutputs: Record<string, Record<string, McuPinDrive>>,
+  nodeA: string,
+  nodeB: string,
+): NodeMeasurement {
+  const { uf, hasRelays, resistorAdj, effectiveSource } = buildCircuitGraph(components, wires, mcuOutputs);
+  const netA = hasRelays ? uf.find(nodeA) : uf.peek(nodeA);
+  const netB = hasRelays ? uf.find(nodeB) : uf.peek(nodeB);
+  const continuity = netA === netB;
+  const voltageA = effectiveSource(netA)?.voltage ?? null;
+  const voltageB = effectiveSource(netB)?.voltage ?? null;
+  const voltageDiff = voltageA !== null && voltageB !== null ? voltageA - voltageB : null;
+
+  let resistanceOhm: number | null = continuity ? 0 : null;
+  if (!continuity) {
+    findShortestResistorPath(netA, resistorAdj, (net, ohm) => {
+      if (net === netB) {
+        resistanceOhm = ohm;
+        return true;
+      }
+      return false;
+    });
+  }
+
+  return { nodeA, nodeB, voltageA, voltageB, voltageDiff, continuity, resistanceOhm };
+}
