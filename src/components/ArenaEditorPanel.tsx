@@ -7,6 +7,7 @@ import {
   type TerrainKind,
   type TerrainZone,
 } from '../scene/arenaConfig';
+import { Button, Panel } from '../ui';
 
 interface ArenaEditorPanelProps {
   arenaConfig: ArenaConfig;
@@ -20,16 +21,6 @@ const TERRAIN_PRESETS: Record<TerrainKind, Omit<TerrainZone, 'id' | 'center' | '
   grass: { kind: 'grass', label: 'Grama', friction: 0.65, rollingDragFactor: 0.72, linearDamping: 2.4, color: '#166534' },
   ice: { kind: 'ice', label: 'Gelo', friction: 0.04, rollingDragFactor: 1.0, linearDamping: 0.15, color: '#bae6fd' },
 };
-
-const btnStyle = {
-  padding: '4px 7px',
-  borderRadius: 4,
-  border: '1px solid #334155',
-  background: '#1e293b',
-  color: '#f8fafc',
-  fontSize: 10.5,
-  cursor: 'pointer',
-} as const;
 
 export function ArenaEditorPanel({
   arenaConfig,
@@ -97,39 +88,17 @@ export function ArenaEditorPanel({
   const editableObstacles = arenaConfig.obstacles.filter((o) => !o.id.startsWith('wall-'));
 
   return (
-    <div
-      style={{
-        padding: 10,
-        borderRadius: 8,
-        background: '#111827',
-        border: '1px solid #1e293b',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        fontSize: 11.5,
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong style={{ color: '#38bdf8' }}>Editor de Arena 3D</strong>
-        <button onClick={() => onChange(createDefaultArenaConfig())} style={btnStyle}>
+    <Panel className="p-2.5 flex flex-col gap-2 text-[11.5px]">
+      <div className="flex justify-between items-center">
+        <strong className="text-accent">Editor de Arena 3D</strong>
+        <Button size="xs" onClick={() => onChange(createDefaultArenaConfig())} className="text-[10.5px]">
           Restaurar Padrão
-        </button>
+        </Button>
       </div>
 
       {/* Experimental Workbench Physics Toggle */}
-      <label
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '6px 8px',
-          borderRadius: 6,
-          background: '#0f172a',
-          border: '1px solid #1e293b',
-          cursor: 'pointer',
-        }}
-      >
-        <span style={{ color: '#cbd5e1', fontSize: 11 }}>Física na Bancada (Experimental)</span>
+      <label className="flex items-center justify-between px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle cursor-pointer">
+        <span className="text-text-secondary text-[11px]">Física na Bancada (Experimental)</span>
         <input
           type="checkbox"
           checked={workbenchPhysics}
@@ -138,92 +107,79 @@ export function ArenaEditorPanel({
       </label>
 
       {/* Quick add buttons */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-        <button onClick={addObstacle} style={btnStyle}>+ Obstáculo</button>
-        <button onClick={addRamp} style={btnStyle}>+ Rampa 10°</button>
-        <button onClick={() => addTerrain('ice')} style={btnStyle}>+ Gelo</button>
-        <button onClick={() => addTerrain('grass')} style={btnStyle}>+ Grama</button>
-        <button onClick={() => addGrabbable('cube')} style={btnStyle}>+ Cubo</button>
-        <button onClick={() => addGrabbable('sphere')} style={btnStyle}>+ Esfera</button>
+      <div className="flex flex-wrap gap-1">
+        <Button size="xs" onClick={addObstacle} className="text-[10.5px]">+ Obstáculo</Button>
+        <Button size="xs" onClick={addRamp} className="text-[10.5px]">+ Rampa 10°</Button>
+        <Button size="xs" onClick={() => addTerrain('ice')} className="text-[10.5px]">+ Gelo</Button>
+        <Button size="xs" onClick={() => addTerrain('grass')} className="text-[10.5px]">+ Grama</Button>
+        <Button size="xs" onClick={() => addGrabbable('cube')} className="text-[10.5px]">+ Cubo</Button>
+        <Button size="xs" onClick={() => addGrabbable('sphere')} className="text-[10.5px]">+ Esfera</Button>
       </div>
 
       {/* Editable obstacles */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span style={{ color: '#94a3b8', fontSize: 11 }}>Obstáculos ({editableObstacles.length})</span>
+      <div className="flex flex-col gap-1">
+        <span className="text-text-muted text-[11px]">Obstáculos ({editableObstacles.length})</span>
         {editableObstacles.map((o) => (
           <div
             key={o.id}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 4,
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#0f172a',
-              fontSize: 10.5,
-            }}
+            className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]"
           >
-            <span style={{ color: '#e2e8f0' }}>
+            <span className="text-slate-200">
               {o.id} ({o.position[0].toFixed(1)}, {o.position[2].toFixed(1)})
             </span>
-            <div style={{ display: 'flex', gap: 2 }}>
-              <button onClick={() => nudgeObstacle(o.id, -0.2, 0)} style={btnStyle} title="Mover -X">←</button>
-              <button onClick={() => nudgeObstacle(o.id, 0.2, 0)} style={btnStyle} title="Mover +X">→</button>
-              <button onClick={() => nudgeObstacle(o.id, 0, 0.2)} style={btnStyle} title="Mover +Z">↑</button>
-              <button onClick={() => nudgeObstacle(o.id, 0, -0.2)} style={btnStyle} title="Mover -Z">↓</button>
-              <button
+            <div className="flex gap-0.5">
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, -0.2, 0)} title="Mover -X" aria-label={`Mover ${o.id} para -X`} className="px-1.5 py-0.5 text-[10.5px]">←</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0.2, 0)} title="Mover +X" aria-label={`Mover ${o.id} para +X`} className="px-1.5 py-0.5 text-[10.5px]">→</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, 0.2)} title="Mover +Z" aria-label={`Mover ${o.id} para +Z`} className="px-1.5 py-0.5 text-[10.5px]">↑</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, -0.2)} title="Mover -Z" aria-label={`Mover ${o.id} para -Z`} className="px-1.5 py-0.5 text-[10.5px]">↓</Button>
+              <Button
+                size="xs"
                 onClick={() =>
                   onChange({
                     ...arenaConfig,
                     obstacles: arenaConfig.obstacles.filter((x) => x.id !== o.id),
                   })
                 }
-                style={{ ...btnStyle, color: '#f87171' }}
                 title="Remover obstáculo"
+                aria-label={`Remover obstáculo ${o.id}`}
+                className="px-1.5 py-0.5 text-[10.5px] text-red-400"
               >
                 ×
-              </button>
+              </Button>
             </div>
           </div>
         ))}
       </div>
 
       {/* Editable grabbables */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span style={{ color: '#94a3b8', fontSize: 11 }}>
+      <div className="flex flex-col gap-1">
+        <span className="text-text-muted text-[11px]">
           Blocos Pegáveis ({arenaConfig.grabbables.length}) · Rampas ({arenaConfig.ramps.length}) · Terrenos ({arenaConfig.terrains.length})
         </span>
         {arenaConfig.grabbables.map((g) => (
           <div
             key={g.id}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '3px 6px',
-              borderRadius: 4,
-              background: '#0f172a',
-              fontSize: 10.5,
-            }}
+            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]"
           >
-            <span style={{ color: '#e2e8f0' }}>
+            <span className="text-slate-200">
               {g.shape === 'cube' ? 'Cubo' : 'Esfera'} {g.id}
             </span>
-            <button
+            <Button
+              size="xs"
               onClick={() =>
                 onChange({
                   ...arenaConfig,
                   grabbables: arenaConfig.grabbables.filter((x) => x.id !== g.id),
                 })
               }
-              style={{ ...btnStyle, color: '#f87171' }}
+              aria-label={`Remover ${g.shape === 'cube' ? 'cubo' : 'esfera'} ${g.id}`}
+              className="px-1.5 py-0.5 text-[10.5px] text-red-400"
             >
               ×
-            </button>
+            </Button>
           </div>
         ))}
       </div>
-    </div>
+    </Panel>
   );
 }

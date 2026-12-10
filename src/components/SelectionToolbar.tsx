@@ -1,4 +1,5 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
+import { Button, cn } from '../ui';
 
 interface SelectionToolbarProps {
   selectedComponent: PlacedComponent | null;
@@ -10,18 +11,14 @@ interface SelectionToolbarProps {
   onDeleteWire: (id: string) => void;
 }
 
-const btnStyle = {
-  padding: '5px 10px',
-  borderRadius: 5,
-  border: '1px solid #334155',
-  background: '#1e293b',
-  color: '#f8fafc',
-  fontSize: 11.5,
-  cursor: 'pointer',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 5,
-} as const;
+const WIRE_SWATCHES = [
+  { hex: '#ef4444', label: 'Vermelho', bg: 'bg-red-500' },
+  { hex: '#111827', label: 'Preto', bg: 'bg-gray-900' },
+  { hex: '#3b82f6', label: 'Azul', bg: 'bg-blue-500' },
+  { hex: '#22c55e', label: 'Verde', bg: 'bg-green-500' },
+  { hex: '#eab308', label: 'Amarelo', bg: 'bg-yellow-500' },
+  { hex: '#a855f7', label: 'Roxo', bg: 'bg-purple-500' },
+] as const;
 
 export function SelectionToolbar({
   selectedComponent,
@@ -36,95 +33,90 @@ export function SelectionToolbar({
 
   return (
     <div
-      style={{
-        position: 'absolute',
-        bottom: 14,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 20,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 10px',
-        borderRadius: 8,
-        background: 'rgba(15, 23, 42, 0.94)',
-        border: '1px solid #38bdf8',
-        boxShadow: '0 8px 24px rgba(2, 6, 23, 0.6)',
-        color: '#f8fafc',
-        fontSize: 12,
-      }}
+      role="toolbar"
+      aria-label="Ações da seleção"
+      className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-base/95 border border-accent shadow-[0_8px_24px_rgba(2,6,23,0.6)] text-text-primary text-xs"
     >
       {selectedComponent ? (
         <>
-          <span style={{ fontWeight: 600, color: '#38bdf8', paddingRight: 4, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="font-semibold text-accent pr-1 max-w-[160px] truncate">
             {selectedComponent.label}
           </span>
-          <button
+          <Button
+            size="xs"
             onClick={() => onRotate(selectedComponent.id)}
             title="Girar 90° (R)"
-            style={btnStyle}
+            className="gap-1.5 text-[11.5px]"
           >
-            Girar 90° <kbd style={{ fontSize: 10, color: '#94a3b8' }}>R</kbd>
-          </button>
-          <button
+            Girar 90° <kbd className="text-[10px] text-text-muted">R</kbd>
+          </Button>
+          <Button
+            size="xs"
             onClick={() => onDuplicate(selectedComponent.id)}
             title="Duplicar peça (Ctrl+D)"
-            style={btnStyle}
+            className="gap-1.5 text-[11.5px]"
           >
-            Duplicar <kbd style={{ fontSize: 10, color: '#94a3b8' }}>Ctrl+D</kbd>
-          </button>
-          <button
+            Duplicar <kbd className="text-[10px] text-text-muted">Ctrl+D</kbd>
+          </Button>
+          <Button
+            variant="danger"
+            size="xs"
             onClick={() => onDeleteComponent(selectedComponent.id)}
             title="Excluir peça e seus fios (Delete)"
-            style={{ ...btnStyle, background: '#dc2626', border: '1px solid #ef4444' }}
+            className="gap-1.5 text-[11.5px]"
           >
-            Excluir <kbd style={{ fontSize: 10, color: '#fecaca' }}>Del</kbd>
-          </button>
+            Excluir <kbd className="text-[10px] text-red-200">Del</kbd>
+          </Button>
         </>
       ) : selectedWire ? (
         <>
-          <span style={{ fontWeight: 600, color: '#38bdf8', paddingRight: 4 }}>
+          <span className="font-semibold text-accent pr-1">
             Fio {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
           </span>
           {onUpdateWire && (
             <>
-              <button
+              <Button
+                size="xs"
                 onClick={() =>
                   onUpdateWire(selectedWire.id, {
                     routeStyle: selectedWire.routeStyle === 'orthogonal' ? 'curved' : 'orthogonal',
                   })
                 }
                 title="Alternar estilo do fio (Curvo / 90°)"
-                style={btnStyle}
+                className="text-[11.5px]"
               >
                 {selectedWire.routeStyle === 'orthogonal' ? 'Curvo' : '90°'}
-              </button>
-              <div style={{ display: 'flex', gap: 3 }}>
-                {['#ef4444', '#111827', '#3b82f6', '#22c55e', '#eab308', '#a855f7'].map((hex) => (
+              </Button>
+              <div className="flex gap-1" role="group" aria-label="Cor do fio">
+                {WIRE_SWATCHES.map((swatch) => (
                   <button
-                    key={hex}
-                    onClick={() => onUpdateWire(selectedWire.id, { color: hex })}
-                    title="Alterar cor do fio"
-                    style={{
-                      width: 15,
-                      height: 15,
-                      borderRadius: '50%',
-                      background: hex,
-                      border: selectedWire.color === hex ? '2px solid #f8fafc' : '1px solid #475569',
-                      cursor: 'pointer',
-                    }}
+                    key={swatch.hex}
+                    type="button"
+                    aria-label={`Cor ${swatch.label}`}
+                    aria-pressed={selectedWire.color === swatch.hex}
+                    onClick={() => onUpdateWire(selectedWire.id, { color: swatch.hex })}
+                    title={`Alterar cor para ${swatch.label}`}
+                    className={cn(
+                      'w-[15px] h-[15px] rounded-full cursor-pointer',
+                      swatch.bg,
+                      selectedWire.color === swatch.hex
+                        ? 'border-2 border-text-primary'
+                        : 'border border-slate-600',
+                    )}
                   />
                 ))}
               </div>
             </>
           )}
-          <button
+          <Button
+            variant="danger"
+            size="xs"
             onClick={() => onDeleteWire(selectedWire.id)}
             title="Excluir fio selecionado (Delete)"
-            style={{ ...btnStyle, background: '#dc2626', border: '1px solid #ef4444' }}
+            className="gap-1.5 text-[11.5px]"
           >
-            Excluir <kbd style={{ fontSize: 10, color: '#fecaca' }}>Del</kbd>
-          </button>
+            Excluir <kbd className="text-[10px] text-red-200">Del</kbd>
+          </Button>
         </>
       ) : null}
     </div>
