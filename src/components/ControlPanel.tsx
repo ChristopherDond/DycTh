@@ -1,6 +1,6 @@
 import { type ChangeEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
-import type { ArenaConfig } from '../scene/PhysicsWorld';
+import type { ArenaConfig } from '../scene/arenaConfig';
 import { computeSourceHash, isMcuCodeDirty } from '../sim/hash';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';

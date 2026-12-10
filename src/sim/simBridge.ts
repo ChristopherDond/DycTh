@@ -2,7 +2,8 @@ import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '..
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
 import type { Lcd1602State } from './i2c/lcd1602';
-import { buildMqttPublishPacket, type IotEvent } from './iot/mqttBridge';
+import { buildMqttPublishPacket } from './iot/mqttPacket';
+import type { IotEvent } from './iot/mqttBridge';
 import type {
   ImuMotionSample,
   SimTickSnapshot,

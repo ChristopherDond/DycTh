@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -7,20 +7,25 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { WorkspaceViewMode } from '../projects/projectStore';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
-import { ArticulatedArmPhysics, DynamicGrabbables } from './ArticulatedArmPhysics';
-import { createTrackCanvas } from './lineTrack';
 import {
   type ArenaConfig,
   type ArenaGrabbable,
-  ArenaMode,
-  createArenaWorld,
-  createWorkbenchPhysicsWorld,
+  type ArenaMode,
   DEFAULT_ARENA_CONFIG,
-  initRapier,
-  markWorldFreed,
-} from './PhysicsWorld';
-import { RobotChassis } from './RobotChassis';
+  shouldLoadPhysics,
+} from './arenaConfig';
+import { createTrackCanvas } from './lineTrack';
 import { PendingWireStart, WorkbenchScene } from './WorkbenchScene';
+
+const RobotChassis = lazy(() =>
+  import('./RobotChassis').then((m) => ({ default: m.RobotChassis })),
+);
+const DynamicGrabbables = lazy(() =>
+  import('./ArticulatedArmPhysics').then((m) => ({ default: m.DynamicGrabbables })),
+);
+const ArticulatedArmPhysics = lazy(() =>
+  import('./ArticulatedArmPhysics').then((m) => ({ default: m.ArticulatedArmPhysics })),
+);
 
 interface SceneCanvasProps {
   viewMode: WorkspaceViewMode;
@@ -123,20 +128,23 @@ export function SceneCanvas({
   }, []);
 
   useEffect(() => {
-    const needPhysics = viewMode !== 'workbench' || workbenchPhysics;
+    const needPhysics = shouldLoadPhysics(viewMode, workbenchPhysics);
     if (!needPhysics) {
       setRapierState(null);
       return;
     }
     let active = true;
     let createdWorld: RAPIER.World | null = null;
+    let physicsMod: typeof import('./PhysicsWorld') | null = null;
 
-    initRapier().then((rapier) => {
+    import('./PhysicsWorld').then(async (pw) => {
+      physicsMod = pw;
+      const rapier = await pw.initRapier();
       if (!active) return;
       createdWorld =
         viewMode === 'workbench'
-          ? createWorkbenchPhysicsWorld(rapier)
-          : createArenaWorld(rapier, arenaMode, activeArena);
+          ? pw.createWorkbenchPhysicsWorld(rapier)
+          : pw.createArenaWorld(rapier, arenaMode, activeArena);
       setRapierState({ rapier, world: createdWorld });
     });
 
@@ -145,8 +153,8 @@ export function SceneCanvas({
       setRapierState(null);
       const w = createdWorld;
       createdWorld = null;
-      if (w) {
-        markWorldFreed(w);
+      if (w && physicsMod) {
+        physicsMod.markWorldFreed(w);
         queueMicrotask(() => w.free());
       }
     };
@@ -208,7 +216,7 @@ export function SceneCanvas({
               onDraggingChange={setDragging}
             />
             {workbenchPhysics && rapierState && (
-              <>
+              <Suspense fallback={null}>
                 <DynamicGrabbables
                   rapier={rapierState.rapier}
                   world={rapierState.world}
@@ -234,7 +242,7 @@ export function SceneCanvas({
                     resetCounter={resetCounter}
                   />
                 )}
-              </>
+              </Suspense>
             )}
             <ContactShadows position={[0, 0.0005, 0]} opacity={0.45} scale={0.75} blur={1.8} far={0.15} />
           </>
@@ -299,7 +307,7 @@ export function SceneCanvas({
                 </mesh>
               ))}
             {rapierState && (
-              <>
+              <Suspense fallback={null}>
                 <RobotChassis
                   rapier={rapierState.rapier}
                   world={rapierState.world}
@@ -337,7 +345,7 @@ export function SceneCanvas({
                     resetCounter={resetCounter}
                   />
                 )}
-              </>
+              </Suspense>
             )}
           </>
         )}
