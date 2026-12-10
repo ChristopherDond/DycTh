@@ -75,6 +75,10 @@ export function PartMesh3D({
 }: PartMesh3DProps) {
   const def = COMPONENT_CATALOG[component.type];
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
+  const isCoarsePointer = useMemo(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+    [],
+  );
 
   const hasFault = telemetry.faults.some((f) => f.componentId === component.id);
   const ledState = telemetry.ledStates[component.id];
@@ -262,7 +266,7 @@ export function PartMesh3D({
                 onHoverPin(null);
               }}
             >
-              <sphereGeometry args={[isPinHighlighted ? 0.0028 : isHov ? 0.0024 : 0.0017, 10, 10]} />
+              <sphereGeometry args={[isPinHighlighted || isCoarsePointer ? 0.0028 : isHov ? 0.0024 : 0.0017, 10, 10]} />
               <meshStandardMaterial
                 color={color}
                 metalness={0.65}
@@ -275,7 +279,7 @@ export function PartMesh3D({
         })}
 
       {selected && (
-        <Html position={[0, def.size[1] + 0.022, 0]} center distanceFactor={0.6}>
+        <Html position={[0, def.size[1] + 0.022, 0]} center distanceFactor={0.6} zIndexRange={[10, 0]}>
           <div
             style={{
               background: 'rgba(15, 23, 42, 0.92)',

@@ -30,7 +30,7 @@ export function StartScreen({
     <div
       role="region"
       aria-label="Tela inicial DycTh 3D"
-      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4"
+      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4"
     >
       <Panel className="pointer-events-auto w-full max-w-[680px] p-5 bg-surface-deep/95 border border-accent/60 shadow-2xl gap-4">
         <div className="flex items-start justify-between gap-3">
