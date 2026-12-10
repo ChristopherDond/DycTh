@@ -1,0 +1,143 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
+  test('(a) abre exemplo, roda simulação e verifica saída serial/LED', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+    // Vai para aba Serial e verifica saída ON/OFF do Blink
+    await page.getByRole('tab', { name: 'Serial' }).click();
+    await expect(page.getByRole('log')).toContainText(/ON|OFF/, { timeout: 15_000 });
+    expect(errors).toEqual([]);
+  });
+
+  test('(b) importar .dycth.json inválido mostra erro legível sem crash', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Fechar tela inicial' }).click();
+
+    const fileInput = page.locator('header input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: 'invalido.dycth.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{ "name": "Quebrado", "components": [{ "type": "nao_existe" }] }'),
+    });
+
+    await expect(page.getByRole('alert').first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('alert').first()).toContainText(/inválid|Erro/i);
+  });
+
+  test('(c) importar projeto legado v1 válido e abrir na bancada', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Fechar tela inicial' }).click();
+
+    const legacyV1 = {
+      id: 'legacy-v1-test',
+      name: 'Projeto Legado V1',
+      description: 'Fixture v1 sem schemaVersion',
+      viewMode: 'workbench',
+      components: [
+        { id: 'u1', type: 'arduino_uno', label: 'Uno V1', position: [0, 0, 0], rotationY: 0 },
+        { id: 'l1', type: 'led', label: 'LED V1', position: [0.1, 0, 0], rotationY: 0 },
+      ],
+      wires: [],
+    };
+
+    const fileInput = page.locator('header input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: 'legado-v1.dycth.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(legacyV1)),
+    });
+
+    await expect(page.getByLabel('Nome do projeto')).toHaveValue('Projeto Legado V1');
+  });
+
+  test('(d) completa o tutorial 1 (LED + resistor)', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Iniciar Tutorial 1' }).click();
+    await expect(page.getByRole('complementary', { name: 'Tutorial guiado' })).toBeVisible();
+
+    // Carrega o circuito base do tutorial 1 (Arduino Uno + Breadboard + Resistor + LED)
+    await page.getByRole('button', { name: 'Base' }).click();
+    await expect(page.getByText('Passo validado!')).toBeVisible({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Próximo' }).click();
+    await expect(page.getByText('Passo validado!')).toBeVisible({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Próximo' }).click();
+
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(page.getByText('Passo validado!')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Concluir' }).click();
+
+    await expect(page.getByRole('complementary', { name: 'Tutorial guiado' })).toBeHidden();
+  });
+
+  test('(e) abre link compartilhável #p= com diálogo de confirmação', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
+
+    // Gera e aplica o fragmento #p= via botão Copiar link (em headless clipboard pode falhar e cair no fallback location.hash)
+    await page.getByRole('button', { name: 'Copiar link' }).click();
+    await expect(page).toHaveURL(/#p=/, { timeout: 5_000 }).catch(async () => {
+      // Se clipboard funcionou em headless, lê o texto copiado e navega para ele
+      const clip = await page.evaluate(() => {
+        const nav = (globalThis as unknown as { navigator?: { clipboard?: { readText(): Promise<string> } } }).navigator;
+        return nav?.clipboard ? nav.clipboard.readText() : '';
+      });
+      if (clip) await page.goto(clip);
+    });
+
+    // Recarrega a página com o hash #p= para validar o fluxo de abertura via URL
+    const urlWithHash = page.url();
+    if (urlWithHash.includes('#p=')) {
+      await page.goto(urlWithHash);
+    }
+
+    await expect(page.getByRole('dialog', { name: 'Abrir projeto compartilhado?' })).toBeVisible({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Abrir Projeto' }).click();
+    await expect(page.getByRole('dialog', { name: 'Abrir projeto compartilhado?' })).toBeHidden();
+  });
+
+  test('(f) compilação indisponível no servidor exibe mensagem acionável', async ({ page }) => {
+    await page.route('**/api/capabilities', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          boards: {
+            arduino_uno: {
+              available: false,
+              supportsExtraFiles: true,
+              reason: 'arduino-cli indisponível no servidor mockado; use um preset.',
+            },
+          },
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
+    await expect(page.getByText('arduino-cli indisponível no servidor mockado; use um preset.')).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+
+  test('auditoria de acessibilidade WCAG 2.1 AA (tela inicial, bancada e diálogo de atalhos)', async ({ page }) => {
+    await page.goto('/');
+    const startScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(startScan.violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Fechar tela inicial' }).click();
+    const benchScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(benchScan.violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Atalhos de teclado' }).click();
+    await expect(page.getByRole('dialog', { name: 'Atalhos de Teclado' })).toBeVisible();
+    const dialogScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(dialogScan.violations).toEqual([]);
+  });
+});

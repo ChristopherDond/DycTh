@@ -65,7 +65,7 @@ export function SelectionToolbar({
             title="Excluir peça e seus fios (Delete)"
             className="gap-1.5 text-[11.5px]"
           >
-            Excluir <kbd className="text-[10px] text-red-200">Del</kbd>
+            Excluir <kbd className="text-[10px] text-white">Del</kbd>
           </Button>
         </>
       ) : selectedWire ? (
@@ -115,7 +115,7 @@ export function SelectionToolbar({
             title="Excluir fio selecionado (Delete)"
             className="gap-1.5 text-[11.5px]"
           >
-            Excluir <kbd className="text-[10px] text-red-200">Del</kbd>
+            Excluir <kbd className="text-[10px] text-white">Del</kbd>
           </Button>
         </>
       ) : null}
