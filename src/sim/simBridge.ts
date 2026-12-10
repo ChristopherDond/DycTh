@@ -69,7 +69,7 @@ export interface SimBridgeOptions {
 type SimPropPatch = Partial<NonNullable<PlacedComponent['props']>>;
 
 const MAX_BRIDGE_BINARY_CACHE = 32;
-const DEFAULT_WATCHDOG_MS = 2000;
+const DEFAULT_WATCHDOG_MS = 2800;
 const REALTIME_WINDOW_MS = 2000;
 const REALTIME_WARN_MIN_ELAPSED_MS = 600;
 const REALTIME_WARN_RATIO = 0.7;

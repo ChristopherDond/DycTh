@@ -84,6 +84,23 @@ export function App() {
   } = useSimulationController(components, wires);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('dycth_theme_v1') === 'light'
+        ? 'light'
+        : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('dycth_theme_v1', theme);
+    } catch {
+      /* Ignore storage write failure in private mode */
+    }
+  }, [theme]);
   const [showStartScreen, setShowStartScreen] = useState(true);
   const [tutorialProgress, setTutorialProgress] = useState(() => loadTutorialProgress());
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
@@ -724,6 +741,13 @@ export function App() {
               {label}
             </Button>
           ))}
+          <Button
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            aria-label="Alternar tema claro ou escuro"
+            title="Alternar tema (Claro / Escuro)"
+          >
+            {theme === 'dark' ? 'Claro' : 'Escuro'}
+          </Button>
           <Button
             onClick={() => setShortcutsOpen(true)}
             aria-label="Atalhos de teclado"

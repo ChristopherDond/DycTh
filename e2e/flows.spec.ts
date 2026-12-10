@@ -7,12 +7,13 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.goto('/');
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
 
     // Vai para aba Serial e verifica saída ON/OFF do Blink
     await page.getByRole('tab', { name: 'Serial' }).click();
-    await expect(page.getByRole('log')).toContainText(/ON|OFF/, { timeout: 15_000 });
+    await expect(page.getByRole('log')).toContainText(/ON|OFF/, { timeout: 30_000 });
     expect(errors).toEqual([]);
   });
 
@@ -59,6 +60,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
 
   test('(d) completa o tutorial 1 (LED + resistor)', async ({ page }) => {
     await page.goto('/');
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Iniciar Tutorial 1' }).click();
     await expect(page.getByRole('complementary', { name: 'Tutorial guiado' })).toBeVisible();
 

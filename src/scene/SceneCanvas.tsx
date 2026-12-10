@@ -173,7 +173,7 @@ export function SceneCanvas({
     viewMode === 'workbench' ? [0, 0.34, 0.24] : [1.8, 1.8, 2.2];
 
   return (
-    <div style={{ flex: 1, height: '100%', position: 'relative', background: '#0b1120' }}>
+    <div style={{ flex: 1, height: '100%', position: 'relative', background: '#0b1120', touchAction: 'none' }}>
       <Canvas
         key={viewMode === 'workbench' ? 'cam-wb' : 'cam-arena'}
         shadows
@@ -360,6 +360,7 @@ export function SceneCanvas({
           ref={orbitRef}
           makeDefault
           enabled={!dragging}
+          touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
           maxPolarAngle={Math.PI / 2 - 0.04}
           minDistance={viewMode === 'workbench' ? 0.08 : 0.5}
           maxDistance={viewMode === 'workbench' ? 1.4 : 12}
