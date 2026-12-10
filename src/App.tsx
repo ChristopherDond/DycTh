@@ -1,5 +1,4 @@
-import { type ChangeEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { buzzerAudio } from './audio/buzzerAudio';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   COMPONENT_CATALOG,
   ComponentType,
@@ -11,127 +10,28 @@ import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
-import { StorageQuotaError } from './projects/projectRepository';
-import { CURRENT_SCHEMA_VERSION, parseProjectFile } from './projects/projectSchema';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { uid, useProjectManager } from './hooks/useProjectManager';
+import { useSimulationController } from './hooks/useSimulationController';
 import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
-  deleteSavedProject,
-  duplicateProject,
   findFreeSlotXZ,
-  loadSavedProjects,
-  saveProjectToStorage,
-  SimProject,
   STARTER_PROJECTS,
-  WorkspaceViewMode,
 } from './projects/projectStore';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
-import { type ArenaConfig, createDefaultArenaConfig } from './scene/arenaConfig';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
-import { SimBridge, SimTelemetry } from './sim/simBridge';
+import { Button, Toast } from './ui';
 
 const SceneCanvas = lazy(() =>
   import('./scene/SceneCanvas').then((m) => ({ default: m.SceneCanvas })),
 );
 
-const INITIAL_TELEMETRY: SimTelemetry = {
-  running: false,
-  timeScale: 1.0,
-  stalled: false,
-  stalledMessage: null,
-  realTimeFactor: null,
-  slowSimulationWarning: false,
-  lostSimTimeMs: 0,
-  motors: { left: 0, right: 0 },
-  faults: [],
-  halted: false,
-  ledStates: {},
-  servoAngles: {},
-  buzzerFreqs: {},
-  mcuOutputs: {},
-  robotBindings: {},
-  hcsr04Bindings: [],
-  irBindings: [],
-  servoBindings: [],
-  i2cBindings: [],
-  neopixelBindings: [],
-  spiBindings: [],
-  uartLinks: [],
-  powerBudget: { totalLoadMa: 0, maxSupplyMa: 0, overloaded: false },
-  rfPacketCount: 0,
-  relayStates: {},
-  l298nMotors: {},
-  oledBuffers: {},
-  lcdDisplays: {},
-  stepperAngles: {},
-  armAngles: {},
-  neopixelColors: {},
-  pwmHistory: {},
-  iotLogs: [],
-  mqttWsUrl: '',
-  mqttWsConnected: false,
-  distanceM: null,
-  serialLogs: [],
-  error: null,
-};
-
-function uid(prefix: string) {
-  return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
-const headerBtnStyle = {
-  padding: '4px 8px',
-  borderRadius: 5,
-  border: '1px solid #334155',
-  background: '#1e293b',
-  color: '#e2e8f0',
-  fontSize: 11,
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-} as const;
-
 export function App() {
-  const [savedProjects, setSavedProjects] = useState<SimProject[]>([]);
-  const [alertBanner, setAlertBanner] = useState<{ title: string; details: string[]; offerExport?: boolean } | null>(null);
-  const allProjects = useMemo(
-    () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS, ...savedProjects],
-    [savedProjects],
-  );
-
-  useEffect(() => {
-    let active = true;
-    loadSavedProjects()
-      .then((list) => { if (active) setSavedProjects(list); })
-      .catch((err) => {
-        if (!active) return;
-        setAlertBanner({
-          title: 'Não foi possível carregar os projetos salvos',
-          details: [err instanceof Error ? err.message : String(err)],
-        });
-      });
-    return () => { active = false; };
-  }, []);
-
-  const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
-  const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
-  const [viewMode, setViewMode] = useState<WorkspaceViewMode>(STARTER_PROJECTS[0].viewMode);
-  const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(() =>
-    STARTER_PROJECTS[0].arenaConfig
-      ? structuredClone(STARTER_PROJECTS[0].arenaConfig)
-      : createDefaultArenaConfig(),
-  );
-  const [workbenchPhysics, setWorkbenchPhysics] = useState(false);
-
   const {
     components,
     wires,
@@ -149,25 +49,67 @@ export function App() {
     wires: STARTER_PROJECTS[0].wires,
   });
 
-  const [telemetry, setTelemetry] = useState<SimTelemetry>(INITIAL_TELEMETRY);
+  const {
+    bridge,
+    telemetry,
+    resetCounter,
+    setResetCounter,
+    muted,
+    setMuted,
+    probeCaptureSlot,
+    setProbeCaptureSlot,
+    probeA,
+    setProbeA,
+    probeB,
+    setProbeB,
+  } = useSimulationController(components, wires);
+
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>('uno');
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [pendingWireStart, setPendingWireStart] = useState<PendingWireStart | null>(null);
   const [wireColor, setWireColor] = useState<string>('#ef4444');
   const [wireRouteStyle, setWireRouteStyle] = useState<WireRouteStyle>('curved');
   const [hoverPin, setHoverPin] = useState<string | null>(null);
-  const [resetCounter, setResetCounter] = useState(0);
-  const [muted, setMuted] = useState(false);
-  const [probeCaptureSlot, setProbeCaptureSlot] = useState<'A' | 'B' | null>(null);
-  const [probeA, setProbeA] = useState('');
-  const [probeB, setProbeB] = useState('');
 
-  const bridge = useMemo(() => new SimBridge(setTelemetry), []);
+  const handleProjectLoaded = useCallback(
+    (firstComponentId: string | null) => {
+      setSelectedComponentId(firstComponentId);
+      setSelectedWireId(null);
+      setPendingWireStart(null);
+      setProbeCaptureSlot(null);
+      setResetCounter((c) => c + 1);
+    },
+    [setProbeCaptureSlot, setResetCounter],
+  );
 
-  // Sync circuit topology & firmware with worker whenever components or wires change
-  useEffect(() => {
-    bridge.syncCircuit(components, wires, false);
-  }, [bridge, components, wires]);
+  const {
+    savedProjects,
+    allProjects,
+    alertBanner,
+    setAlertBanner,
+    currentProjectId,
+    projectName,
+    setProjectName,
+    viewMode,
+    setViewMode,
+    arenaConfig,
+    setArenaConfig,
+    workbenchPhysics,
+    setWorkbenchPhysics,
+    isSavedProject,
+    loadProject,
+    handleSaveProject,
+    handleDuplicateProject,
+    handleDeleteSavedProject,
+    handleExportJson,
+    handleImportJson,
+  } = useProjectManager({
+    bridge,
+    components,
+    wires,
+    resetHistory,
+    onProjectLoaded: handleProjectLoaded,
+  });
 
   // Keep selection valid after undo/redo or clear
   useEffect(() => {
@@ -178,43 +120,6 @@ export function App() {
       setSelectedWireId(null);
     }
   }, [components, wires, selectedComponentId, selectedWireId]);
-
-  useEffect(() => {
-    return () => {
-      buzzerAudio.dispose();
-      bridge.dispose();
-    };
-  }, [bridge]);
-
-  // Drive Web Audio buzzer from active buzzers
-  useEffect(() => {
-    if (!telemetry.running || telemetry.halted) {
-      buzzerAudio.update(0, true);
-      return;
-    }
-    const activeFreq = Object.values(telemetry.buzzerFreqs).find((f) => f >= 40) ?? 0;
-    buzzerAudio.update(activeFreq, muted);
-  }, [telemetry.running, telemetry.halted, telemetry.buzzerFreqs, muted]);
-
-  const loadProject = useCallback(
-    (proj: SimProject) => {
-      bridge.setRunning(false);
-      setCurrentProjectId(proj.id);
-      setProjectName(proj.name);
-      setViewMode(proj.viewMode);
-      setArenaConfig(proj.arenaConfig ? structuredClone(proj.arenaConfig) : createDefaultArenaConfig());
-      const clonedComps = structuredClone(proj.components);
-      const clonedWires = structuredClone(proj.wires);
-      resetHistory({ components: clonedComps, wires: clonedWires });
-      setSelectedComponentId(clonedComps[0]?.id ?? null);
-      setSelectedWireId(null);
-      setPendingWireStart(null);
-      setProbeCaptureSlot(null);
-      bridge.syncCircuit(clonedComps, clonedWires, true);
-      setResetCounter((c) => c + 1);
-    },
-    [bridge, resetHistory],
-  );
 
   const applyComponentPatch = useCallback(
     (prev: PlacedComponent[], id: string, patch: Partial<PlacedComponent>): PlacedComponent[] => {
@@ -330,65 +235,24 @@ export function App() {
     [commit],
   );
 
-  // Global keyboard shortcuts (disabled while typing in inputs/textareas/selects)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setPendingWireStart(null);
-        setProbeCaptureSlot(null);
-        setSelectedComponentId(null);
-        setSelectedWireId(null);
-        return;
-      }
-      if (isEditableElement(e.target)) return;
+  const handleEscape = useCallback(() => {
+    setPendingWireStart(null);
+    setProbeCaptureSlot(null);
+    setSelectedComponentId(null);
+    setSelectedWireId(null);
+  }, [setProbeCaptureSlot]);
 
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-
-      if (mod && key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if ((mod && key === 'y') || (mod && e.shiftKey && key === 'z')) {
-        e.preventDefault();
-        redo();
-        return;
-      }
-      if (mod && key === 'd') {
-        if (selectedComponentId) {
-          e.preventDefault();
-          handleDuplicateComponent(selectedComponentId);
-        }
-        return;
-      }
-      if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
-        if (selectedComponentId) {
-          e.preventDefault();
-          handleDeleteComponent(selectedComponentId);
-        } else if (selectedWireId) {
-          e.preventDefault();
-          handleDeleteWire(selectedWireId);
-        }
-        return;
-      }
-      if (!mod && !e.altKey && key === 'r' && selectedComponentId) {
-        e.preventDefault();
-        handleRotateComponent(selectedComponentId);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
+  useGlobalShortcuts({
     selectedComponentId,
     selectedWireId,
     undo,
     redo,
-    handleDuplicateComponent,
-    handleDeleteComponent,
-    handleDeleteWire,
-    handleRotateComponent,
-  ]);
+    onDuplicateComponent: handleDuplicateComponent,
+    onDeleteComponent: handleDeleteComponent,
+    onDeleteWire: handleDeleteWire,
+    onRotateComponent: handleRotateComponent,
+    onEscape: handleEscape,
+  });
 
   const handleAddComponent = (type: ComponentType) => {
     const def = COMPONENT_CATALOG[type];
@@ -471,7 +335,7 @@ export function App() {
       commit((prev) => ({ ...prev, wires: [...prev.wires, wire] }));
       setPendingWireStart(null);
     },
-    [probeCaptureSlot, pendingWireStart, wireColor, wireRouteStyle, commit],
+    [probeCaptureSlot, pendingWireStart, wireColor, wireRouteStyle, commit, setProbeA, setProbeB, setProbeCaptureSlot],
   );
 
   const handleMoveComponent = useCallback(
@@ -517,132 +381,6 @@ export function App() {
     setPendingWireStart(null);
   };
 
-  const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
-
-  const handleSaveProject = async () => {
-    const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS].find(
-      (p) => p.id === currentProjectId,
-    );
-    const saveId = builtIn ? uid('proj') : currentProjectId;
-    const trimmed = projectName.trim();
-    const saveName = builtIn
-      ? trimmed && trimmed !== builtIn.name
-        ? trimmed
-        : builtIn.id === BLANK_PROJECT.id
-          ? 'Novo Projeto'
-          : `${builtIn.name} (Meu)`
-      : trimmed || 'Projeto sem nome';
-
-    const proj: SimProject = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      id: saveId,
-      name: saveName,
-      description: 'Projeto salvo no navegador',
-      viewMode,
-      components: structuredClone(components),
-      wires: structuredClone(wires),
-      arenaConfig: structuredClone(arenaConfig),
-    };
-    try {
-      const next = await saveProjectToStorage(proj);
-      setSavedProjects(next);
-      setCurrentProjectId(saveId);
-      setProjectName(saveName);
-      setAlertBanner(null);
-    } catch (err) {
-      setAlertBanner({
-        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao salvar projeto',
-        details: [err instanceof Error ? err.message : String(err)],
-        offerExport: err instanceof StorageQuotaError,
-      });
-    }
-  };
-
-  const handleDuplicateProject = async () => {
-    const current: SimProject = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      id: currentProjectId,
-      name: projectName.trim() || 'Projeto',
-      description: 'Projeto duplicado',
-      viewMode,
-      components,
-      wires,
-      arenaConfig,
-    };
-    const copy = duplicateProject(current, uid('proj'));
-    try {
-      const next = await saveProjectToStorage(copy);
-      setSavedProjects(next);
-      loadProject(copy);
-      setAlertBanner(null);
-    } catch (err) {
-      setAlertBanner({
-        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao duplicar projeto',
-        details: [err instanceof Error ? err.message : String(err)],
-        offerExport: err instanceof StorageQuotaError,
-      });
-    }
-  };
-
-  const handleDeleteSavedProject = async () => {
-    if (!isSavedProject) return;
-    try {
-      const next = await deleteSavedProject(currentProjectId);
-      setSavedProjects(next);
-      loadProject(BLANK_PROJECT);
-      setAlertBanner(null);
-    } catch (err) {
-      setAlertBanner({
-        title: 'Falha ao excluir projeto',
-        details: [err instanceof Error ? err.message : String(err)],
-      });
-    }
-  };
-
-  const handleExportJson = () => {
-    const proj: SimProject = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      id: currentProjectId,
-      name: projectName,
-      description: 'Exportado do DycTh Lab 3D',
-      viewMode,
-      components,
-      wires,
-      arenaConfig,
-    };
-    const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.dycth.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const result = parseProjectFile(text, file.size);
-      if (!result.ok) {
-        setAlertBanner({
-          title: `Não foi possível importar "${file.name}"`,
-          details: result.issues.slice(0, 8).map((iss) => `${iss.path}: ${iss.message}`),
-        });
-        return;
-      }
-      setAlertBanner(null);
-      loadProject({ ...result.project, id: uid('import') });
-    } catch (err) {
-      setAlertBanner({
-        title: `Falha ao ler "${file.name}"`,
-        details: [err instanceof Error ? err.message : String(err)],
-      });
-    }
-  };
-
   const selectedComp = useMemo(
     () => components.find((c) => c.id === selectedComponentId) ?? null,
     [components, selectedComponentId],
@@ -654,23 +392,11 @@ export function App() {
   const hasRobot = components.some((c) => c.type === 'robot_chassis');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100vw', height: '100vh', overflow: 'hidden' }}>
+    <div className="flex flex-col w-screen h-screen overflow-hidden bg-surface-base text-text-primary">
       {/* Top Studio Bar */}
-      <header
-        style={{
-          minHeight: 44,
-          background: '#020617',
-          borderBottom: '1px solid #1e293b',
-          padding: '4px 12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: 15, color: '#38bdf8', marginRight: 2 }}>DycTh 3D</strong>
+      <header className="min-h-11 bg-surface-deep border-b border-border-subtle px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <strong className="text-[15px] text-accent mr-0.5">DycTh 3D</strong>
           <select
             aria-label="Selecionar projeto"
             value={currentProjectId}
@@ -678,15 +404,7 @@ export function App() {
               const found = allProjects.find((p) => p.id === e.target.value);
               if (found) loadProject(found);
             }}
-            style={{
-              padding: '4px 6px',
-              borderRadius: 6,
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '1px solid #334155',
-              fontSize: 11.5,
-              maxWidth: 230,
-            }}
+            className="px-1.5 py-1 rounded-md bg-surface-base text-text-primary border border-border-strong text-[11.5px] max-w-[230px]"
           >
             <optgroup label="Novo">
               <option value={BLANK_PROJECT.id}>{BLANK_PROJECT.name}</option>
@@ -722,77 +440,63 @@ export function App() {
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             placeholder="Nome do projeto"
-            style={{
-              padding: '4px 7px',
-              borderRadius: 5,
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '1px solid #334155',
-              fontSize: 11.5,
-              width: 150,
-            }}
+            className="px-2 py-1 rounded-[5px] bg-surface-base text-text-primary border border-border-strong text-[11.5px] w-[150px]"
           />
 
-          <button
+          <Button
+            variant="primary"
             onClick={() => loadProject(BLANK_PROJECT)}
             title="Abrir Bancada Vazia"
-            style={{ ...headerBtnStyle, background: '#0369a1', border: '1px solid #0284c7', color: '#f8fafc' }}
           >
             + Nova Bancada
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleClearWorkbench}
             disabled={components.length === 0 && wires.length === 0}
             title="Limpar peças e fios da bancada (desfazível com Ctrl+Z)"
-            style={{
-              ...headerBtnStyle,
-              opacity: components.length === 0 && wires.length === 0 ? 0.45 : 1,
-            }}
           >
             Limpar Bancada
-          </button>
-          <button onClick={handleDuplicateProject} title="Duplicar projeto atual" style={headerBtnStyle}>
+          </Button>
+          <Button onClick={handleDuplicateProject} title="Duplicar projeto atual">
             Duplicar
-          </button>
-          <button onClick={handleSaveProject} title="Salvar projeto no navegador" style={headerBtnStyle}>
+          </Button>
+          <Button onClick={handleSaveProject} title="Salvar projeto no navegador">
             Salvar
-          </button>
+          </Button>
           {isSavedProject && (
-            <button
+            <Button
+              variant="danger"
               onClick={handleDeleteSavedProject}
               title="Excluir projeto salvo"
-              style={{ ...headerBtnStyle, background: '#7f1d1d', border: '1px solid #dc2626', color: '#fecaca' }}
             >
               Excluir Projeto
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             onClick={undo}
             disabled={!canUndo}
+            aria-label="Desfazer"
             title="Desfazer (Ctrl+Z)"
-            style={{ ...headerBtnStyle, opacity: canUndo ? 1 : 0.4 }}
           >
             ↶
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={redo}
             disabled={!canRedo}
+            aria-label="Refazer"
             title="Refazer (Ctrl+Y)"
-            style={{ ...headerBtnStyle, opacity: canRedo ? 1 : 0.4 }}
           >
             ↷
-          </button>
-          <button onClick={handleExportJson} style={headerBtnStyle}>
-            Exportar .json
-          </button>
-          <label style={headerBtnStyle}>
+          </Button>
+          <Button onClick={handleExportJson}>Exportar .json</Button>
+          <label className="inline-flex items-center justify-center gap-1 rounded-[5px] border border-border-strong bg-surface-elevated px-2 py-1 text-[11px] text-text-primary whitespace-nowrap cursor-pointer hover:bg-slate-700">
             Importar
-            <input type="file" accept=".json" onChange={handleImportJson} style={{ display: 'none' }} />
+            <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
           </label>
         </div>
 
         {/* View Mode Switcher */}
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div className="flex gap-1">
           {(
             [
               ['workbench', 'Bancada 3D'],
@@ -800,87 +504,31 @@ export function App() {
               ['line-track', 'Seguidor de Linha'],
             ] as const
           ).map(([mode, label]) => (
-            <button
+            <Button
               key={mode}
+              variant={viewMode === mode ? 'primary' : 'default'}
               onClick={() => setViewMode(mode)}
-              style={{
-                padding: '5px 10px',
-                borderRadius: 5,
-                border: '1px solid #334155',
-                background: viewMode === mode ? '#0284c7' : '#0f172a',
-                color: '#f8fafc',
-                fontSize: 11,
-                fontWeight: viewMode === mode ? 600 : 400,
-                cursor: 'pointer',
-              }}
+              className={viewMode === mode ? 'font-semibold' : 'bg-surface-base'}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       </header>
 
       {alertBanner && (
-        <div
-          role="alert"
-          style={{
-            background: '#450a0a',
-            borderBottom: '1px solid #ef4444',
-            color: '#fecaca',
-            padding: '8px 14px',
-            fontSize: 12,
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div>
-            <strong style={{ color: '#fca5a5' }}>{alertBanner.title}</strong>
-            <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
-              {alertBanner.details.map((msg, i) => (
-                <li key={i}>{msg}</li>
-              ))}
-            </ul>
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            {alertBanner.offerExport && (
-              <button
-                onClick={handleExportJson}
-                style={{
-                  padding: '3px 8px',
-                  borderRadius: 4,
-                  border: '1px solid #f87171',
-                  background: '#7f1d1d',
-                  color: '#fef2f2',
-                  fontSize: 11,
-                  cursor: 'pointer',
-                }}
-              >
-                Exportar .json
-              </button>
-            )}
-            <button
-              onClick={() => setAlertBanner(null)}
-              aria-label="Fechar aviso"
-              style={{
-                padding: '3px 8px',
-                borderRadius: 4,
-                border: '1px solid #7f1d1d',
-                background: '#1e293b',
-                color: '#f8fafc',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
-            >
-              Fechar
-            </button>
-          </div>
-        </div>
+        <Toast
+          tone="error"
+          title={alertBanner.title}
+          details={alertBanner.details}
+          actionLabel={alertBanner.offerExport ? 'Exportar .json' : undefined}
+          onAction={alertBanner.offerExport ? handleExportJson : undefined}
+          onDismiss={() => setAlertBanner(null)}
+        />
       )}
 
       {/* Main Workspace */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
+      <div className="flex flex-1 overflow-hidden relative">
         {viewMode === 'workbench' && (
           <ComponentPalette
             wireColor={wireColor}
@@ -891,10 +539,10 @@ export function App() {
           />
         )}
 
-        <div style={{ flex: 1, position: 'relative', display: 'flex' }}>
+        <div className="flex-1 relative flex">
           <Suspense
             fallback={
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0b1120', color: '#94a3b8', fontSize: 13 }}>
+              <div className="flex-1 flex items-center justify-center bg-surface-canvas text-text-muted text-[13px]">
                 Carregando motor 3D...
               </div>
             }
@@ -952,75 +600,24 @@ export function App() {
           )}
 
           {/* Top-left floating status pills inside 3D viewport */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 10,
-              left: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              pointerEvents: 'none',
-              maxWidth: 440,
-            }}
-          >
+          <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 pointer-events-none max-w-[440px]">
             {hoverPin && (
-              <div
-                style={{
-                  background: 'rgba(15, 23, 42, 0.9)',
-                  border: '1px solid #38bdf8',
-                  color: '#f8fafc',
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                }}
-              >
+              <div className="bg-surface-base/90 border border-accent text-text-primary px-2 py-1 rounded-md text-xs">
                 {hoverPin}
               </div>
             )}
 
             {pendingWireStart && (
-              <div
-                style={{
-                  background: 'rgba(2, 132, 199, 0.92)',
-                  color: '#fff',
-                  padding: '5px 10px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  pointerEvents: 'auto',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
+              <div className="bg-accent-solid/90 text-white px-2.5 py-1.5 rounded-md text-xs pointer-events-auto flex items-center gap-2">
                 <span>Ligando fio de {pendingWireStart.pinId}... Clique no pino destino.</span>
-                <button
-                  onClick={() => setPendingWireStart(null)}
-                  style={{
-                    background: '#0f172a',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: 4,
-                    padding: '2px 6px',
-                    fontSize: 11,
-                    cursor: 'pointer',
-                  }}
-                >
+                <Button size="xs" onClick={() => setPendingWireStart(null)}>
                   Esc
-                </button>
+                </Button>
               </div>
             )}
 
             {viewMode !== 'workbench' && !hasRobot && (
-              <div
-                style={{
-                  background: 'rgba(180, 83, 9, 0.92)',
-                  color: '#fef3c7',
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                }}
-              >
+              <div className="bg-amber-700/90 text-amber-100 px-2.5 py-1.5 rounded-md text-xs">
                 Adicione e conecte um Chassi Robô + L298N na Bancada 3D (ou abra um exemplo de Robô 3D) para dirigir na Arena!
               </div>
             )}
@@ -1028,14 +625,12 @@ export function App() {
             {telemetry.faults.map((f) => (
               <div
                 key={f.id}
-                style={{
-                  background: f.severity === 'error' ? 'rgba(153, 27, 27, 0.94)' : 'rgba(146, 64, 14, 0.92)',
-                  border: `1px solid ${f.severity === 'error' ? '#ef4444' : '#f59e0b'}`,
-                  color: '#fef2f2',
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                }}
+                role="alert"
+                className={
+                  f.severity === 'error'
+                    ? 'bg-red-800/95 border border-danger text-red-50 px-2.5 py-1.5 rounded-md text-xs'
+                    : 'bg-amber-800/90 border border-warning text-red-50 px-2.5 py-1.5 rounded-md text-xs'
+                }
               >
                 {f.message}
               </div>
