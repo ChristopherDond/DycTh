@@ -5,6 +5,7 @@ import { ESP32_PRESETS } from '../../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../../sim/mcu/rpiPresets';
 import { type BinarySource, FIRMWARE_PRESETS } from '../../sim/presets';
+import { getCodeLibraryForBoard } from '../../sim/codeLibrary';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { cn, Panel } from '../../ui';
 import { CodeEditorPanel } from '../CodeEditorPanel';
@@ -187,6 +188,37 @@ export function CodeTab({
           {presetCfg.options.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {presetCfg && (
+        <select
+          aria-label="Biblioteca de exemplos comentados"
+          defaultValue=""
+          onChange={(e) => {
+            const ex = getCodeLibraryForBoard(presetCfg.board).find((x) => x.id === e.target.value);
+            if (!ex) return;
+            onUpdateComponent(activeMcu.id, {
+              props: {
+                ...activeMcu.props,
+                firmwarePresetId: ex.presetId,
+                code: ex.code,
+                hexOrBin: ex.hexOrBin,
+                binaryFormat: ex.binaryFormat,
+              },
+            });
+            e.target.value = '';
+          }}
+          className="px-2 py-1 rounded-md bg-surface-base text-text-secondary border border-border-subtle text-[11px]"
+        >
+          <option value="" disabled>
+            Biblioteca de Código Didático...
+          </option>
+          {getCodeLibraryForBoard(presetCfg.board).map((ex) => (
+            <option key={ex.id} value={ex.id}>
+              {ex.title} — {ex.description}
             </option>
           ))}
         </select>

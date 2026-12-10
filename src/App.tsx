@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   COMPONENT_CATALOG,
   ComponentType,
@@ -6,6 +6,7 @@ import {
   WireConnection,
   type WireRouteStyle,
 } from './catalog/components';
+import { ChallengeOverlay } from './components/ChallengeOverlay';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { SelectionToolbar } from './components/SelectionToolbar';
@@ -20,18 +21,30 @@ import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
   findFreeSlotXZ,
+  type SimProject,
   STARTER_PROJECTS,
 } from './projects/projectStore';
+import {
+  decodeProjectShareFragment,
+  encodeProjectShareFragment,
+  SHARE_HASH_PREFIX,
+} from './projects/shareLink';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
+import {
+  buildChallengeReportJson,
+  type ChallengeDefinition,
+  evaluateChallenge,
+  validateChallengeFile,
+} from './tutorials/challenge';
 import { evaluateTutorialStep, loadTutorialProgress, saveTutorialProgress } from './tutorials/engine';
 import { TUTORIALS } from './tutorials/tutorials';
 import type { TutorialDefinition } from './tutorials/types';
-import { Button, cn, Toast } from './ui';
+import { Button, cn, Dialog, Toast } from './ui';
 
 const SceneCanvas = lazy(() =>
   import('./scene/SceneCanvas').then((m) => ({ default: m.SceneCanvas })),
@@ -74,6 +87,9 @@ export function App() {
   const [showStartScreen, setShowStartScreen] = useState(true);
   const [tutorialProgress, setTutorialProgress] = useState(() => loadTutorialProgress());
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
+  const [pendingShareProject, setPendingShareProject] = useState<SimProject | null>(null);
+  const [shareToast, setShareToast] = useState<{ tone: 'info' | 'error'; title: string } | null>(null);
+  const [activeChallenge, setActiveChallenge] = useState<ChallengeDefinition | null>(null);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
@@ -130,6 +146,36 @@ export function App() {
     const timer = window.setTimeout(() => setHighlightedIds([]), 3500);
     return () => window.clearTimeout(timer);
   }, [highlightedIds]);
+
+  // Auto-dismiss share link toast
+  useEffect(() => {
+    if (!shareToast) return;
+    const t = window.setTimeout(() => setShareToast(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [shareToast]);
+
+  // Decode shareable project link from URL hash (#p=...)
+  useEffect(() => {
+    const checkHash = async () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith(SHARE_HASH_PREFIX)) return;
+      const res = await decodeProjectShareFragment(hash);
+      if (res.ok) {
+        setPendingShareProject(res.project);
+      } else {
+        setAlertBanner({ title: 'Link compartilhado inválido', details: [res.error] });
+      }
+    };
+    void checkHash();
+    const onHash = () => void checkHash();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [setAlertBanner]);
+
+  const challengeEvaluation = useMemo(
+    () => (activeChallenge ? evaluateChallenge(activeChallenge, { components, wires, telemetry }) : null),
+    [activeChallenge, components, wires, telemetry],
+  );
 
   const activeTutorial: TutorialDefinition | null = useMemo(
     () => TUTORIALS.find((t) => t.id === tutorialProgress.activeTutorialId) ?? null,
@@ -259,13 +305,20 @@ export function App() {
 
   const handleDeleteComponent = useCallback(
     (id: string) => {
+      if (activeChallenge?.lockedComponentIds.includes(id)) {
+        setAlertBanner({
+          title: 'Peça travada no desafio',
+          details: ['Esta peça faz parte da base do desafio e não pode ser removida.'],
+        });
+        return;
+      }
       commit((prev) => ({
         components: prev.components.filter((c) => c.id !== id),
         wires: prev.wires.filter((w) => w.fromComponentId !== id && w.toComponentId !== id),
       }));
       setSelectedComponentId((curr) => (curr === id ? null : curr));
     },
-    [commit],
+    [activeChallenge, commit, setAlertBanner],
   );
 
   const handleDeleteWire = useCallback(
@@ -427,6 +480,66 @@ export function App() {
     [replace],
   );
 
+  const handleCopyShareLink = async () => {
+    const cur: SimProject = {
+      id: currentProjectId,
+      name: projectName,
+      description: 'Compartilhado via link',
+      viewMode,
+      components,
+      wires,
+      arenaConfig,
+    };
+    const encoded = await encodeProjectShareFragment(cur);
+    if (!encoded.ok) {
+      setAlertBanner({ title: 'Link muito grande', details: [encoded.error], offerExport: true });
+      return;
+    }
+    const url = `${window.location.origin}${window.location.pathname}${encoded.fragment}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareToast({ tone: 'info', title: 'Link compartilhável copiado!' });
+    } catch {
+      window.location.hash = encoded.fragment;
+      setShareToast({ tone: 'info', title: 'Link aplicado na barra de endereço!' });
+    }
+  };
+
+  const handleImportChallenge = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const res = validateChallengeFile(parsed);
+      if (!res.ok) {
+        setAlertBanner({ title: 'Desafio inválido', details: [res.error] });
+        return;
+      }
+      setShowStartScreen(false);
+      setActiveChallenge(res.challenge);
+      loadProject(res.challenge.project);
+    } catch (err) {
+      setAlertBanner({
+        title: 'Erro ao abrir desafio',
+        details: [err instanceof Error ? err.message : 'Arquivo JSON inválido.'],
+      });
+    }
+  };
+
+  const handleExportChallengeResult = () => {
+    if (!activeChallenge || !challengeEvaluation) return;
+    const json = buildChallengeReportJson(activeChallenge, challengeEvaluation);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeChallenge.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-resultado.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleClearWorkbench = () => {
     if (components.length === 0 && wires.length === 0) return;
     bridge.setRunning(false);
@@ -550,9 +663,19 @@ export function App() {
             ↷
           </Button>
           <Button onClick={handleExportJson}>Exportar .json</Button>
+          <Button onClick={handleCopyShareLink} title="Copiar link compartilhável do projeto">
+            Copiar link
+          </Button>
           <label className="inline-flex items-center justify-center gap-1 rounded-[5px] border border-border-strong bg-surface-elevated px-2 py-1 text-[11px] text-text-primary whitespace-nowrap cursor-pointer hover:bg-slate-700">
             Importar
             <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
+          </label>
+          <label
+            title="Carregar arquivo .dycth-challenge.json"
+            className="inline-flex items-center justify-center gap-1 rounded-[5px] border border-warning/60 bg-surface-elevated px-2 py-1 text-[11px] text-amber-200 whitespace-nowrap cursor-pointer hover:bg-slate-700"
+          >
+            Desafio
+            <input type="file" accept=".json" onChange={handleImportChallenge} className="hidden" />
           </label>
         </div>
 
@@ -620,6 +743,14 @@ export function App() {
           actionLabel={alertBanner.offerExport ? 'Exportar .json' : undefined}
           onAction={alertBanner.offerExport ? handleExportJson : undefined}
           onDismiss={() => setAlertBanner(null)}
+        />
+      )}
+
+      {shareToast && (
+        <Toast
+          tone={shareToast.tone}
+          title={shareToast.title}
+          onDismiss={() => setShareToast(null)}
         />
       )}
 
@@ -776,6 +907,13 @@ export function App() {
             }
           />
 
+          <ChallengeOverlay
+            challenge={activeChallenge}
+            evaluation={challengeEvaluation}
+            onExportResult={handleExportChallengeResult}
+            onClose={() => setActiveChallenge(null)}
+          />
+
           {/* Top-left floating status pills inside 3D viewport */}
           <div
             aria-live="polite"
@@ -870,6 +1008,34 @@ export function App() {
       </div>
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <Dialog
+        open={Boolean(pendingShareProject)}
+        onClose={() => setPendingShareProject(null)}
+        title="Abrir projeto compartilhado?"
+      >
+        {pendingShareProject && (
+          <div className="flex flex-col gap-3 text-xs">
+            <p className="text-text-secondary m-0">
+              O link contém o projeto <strong>{pendingShareProject.name}</strong> ({pendingShareProject.components.length} peças, {pendingShareProject.wires.length} fios). Abrir irá substituir a bancada atual.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setPendingShareProject(null)}>Cancelar</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setShowStartScreen(false);
+                  loadProject(pendingShareProject);
+                  setPendingShareProject(null);
+                  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                }}
+              >
+                Abrir Projeto
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }
