@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PlacedComponent, WireConnection } from '../../catalog/components';
+import { ADVANCED_PROJECTS, STARTER_PROJECTS } from '../../projects/projectStore';
 import { snapComponentToBreadboards } from '../../scene/breadboardSnap';
-import { measureCircuitNodes, solveCircuit } from '../circuitSolver';
+import { clearCircuitSolverCache, measureCircuitNodes, solveCircuit, solveCircuitUncached } from '../circuitSolver';
 
 describe('solveCircuit (netlist & safety solver)', () => {
   it('computes realistic LED brightness through breadboard strips and 220 ohm resistor', () => {
@@ -329,5 +330,85 @@ describe('solveCircuit (netlist & safety solver)', () => {
     const ovLoad = solveCircuit(overloadComps, overloadWires);
     expect(ovLoad.powerBudget.overloaded).toBe(true);
     expect(ovLoad.faults.some((f) => f.kind === 'power_overload')).toBe(true);
+  });
+
+  it('produces identical results with cached graph vs uncached solve across starter & advanced projects', () => {
+    clearCircuitSolverCache();
+    const activeOutputs = {
+      uno: {
+        D13: { outputActive: true, high: true, voltage: 5.0, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+        D9: { outputActive: true, high: false, voltage: 0.4, duty: 0.08, pulseWidthUs: 1500, freqHz: 50 },
+        D7: { outputActive: true, high: true, voltage: 5.0, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+      },
+      mega: {
+        D9: { outputActive: true, high: false, voltage: 0.5, duty: 0.1, pulseWidthUs: 1800, freqHz: 50 },
+        D22: { outputActive: true, high: true, voltage: 5.0, duty: 1, pulseWidthUs: 10, freqHz: 500 },
+      },
+      nano: {
+        D13: { outputActive: true, high: true, voltage: 5.0, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+      },
+      pico: {
+        GP15: { outputActive: true, high: true, voltage: 3.3, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+      },
+      esp: {
+        G4: { outputActive: true, high: true, voltage: 3.3, duty: 0.5, pulseWidthUs: 0, freqHz: 1000 },
+      },
+    };
+
+    for (const proj of [...STARTER_PROJECTS, ...ADVANCED_PROJECTS]) {
+      // Prime cache, then verify second cached hit and dynamic mcuOutputs match uncached exactly
+      const firstCached = solveCircuit(proj.components, proj.wires, {});
+      const secondCached = solveCircuit(proj.components, proj.wires, activeOutputs);
+      const uncachedIdle = solveCircuitUncached(proj.components, proj.wires, {});
+      const uncachedActive = solveCircuitUncached(proj.components, proj.wires, activeOutputs);
+
+      expect(firstCached).toEqual(uncachedIdle);
+      expect(secondCached).toEqual(uncachedActive);
+    }
+  });
+
+  it('invalidates or preserves solver cache accurately on prop updates, relays, and button presses', () => {
+    clearCircuitSolverCache();
+    const components: PlacedComponent[] = [
+      { id: 'uno', type: 'arduino_uno', label: 'Uno', position: [0, 0, 0], rotationY: 0 },
+      { id: 'btn', type: 'button', label: 'Btn', position: [0.05, 0, 0], rotationY: 0, props: { pressed: false } },
+      { id: 'pot', type: 'potentiometer', label: 'Pot', position: [0.1, 0, 0], rotationY: 0, props: { potValue: 0.2 } },
+      { id: 'rel', type: 'relay_5v', label: 'Relé', position: [0.15, 0, 0], rotationY: 0 },
+      { id: 'r1', type: 'resistor', label: 'R1', position: [0.2, 0, 0], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'led1', type: 'led', label: 'LED', position: [0.25, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'btn', toPinId: 'A', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'btn', fromPinId: 'B', toComponentId: 'uno', toPinId: 'D2', color: '#3b82f6' },
+      { id: 'w3', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'pot', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w4', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'pot', toPinId: 'GND', color: '#111827' },
+      { id: 'w5', fromComponentId: 'pot', fromPinId: 'WIPER', toComponentId: 'uno', toPinId: 'A0', color: '#22c55e' },
+      { id: 'w6', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'rel', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w7', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'rel', toPinId: 'GND', color: '#111827' },
+      { id: 'w8', fromComponentId: 'uno', fromPinId: 'D7', toComponentId: 'rel', toPinId: 'IN', color: '#eab308' },
+      { id: 'w9', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'rel', toPinId: 'COM', color: '#ef4444' },
+      { id: 'w10', fromComponentId: 'rel', fromPinId: 'NO', toComponentId: 'r1', toPinId: 'P1', color: '#f59e0b' },
+      { id: 'w11', fromComponentId: 'r1', fromPinId: 'P2', toComponentId: 'led1', toPinId: 'A', color: '#ef4444' },
+      { id: 'w12', fromComponentId: 'led1', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+    ];
+
+    const mcuOff = { uno: { D7: { outputActive: true, high: false, voltage: 0, duty: 0, pulseWidthUs: 0, freqHz: 0 } } };
+    const mcuOn = { uno: { D7: { outputActive: true, high: true, voltage: 5, duty: 1, pulseWidthUs: 0, freqHz: 0 } } };
+
+    expect(solveCircuit(components, wires, mcuOff)).toEqual(solveCircuitUncached(components, wires, mcuOff));
+    expect(solveCircuit(components, wires, mcuOn)).toEqual(solveCircuitUncached(components, wires, mcuOn));
+
+    // Update potValue & press button (including new array with modified props)
+    const updated = components.map((c) =>
+      c.id === 'pot'
+        ? { ...c, props: { ...c.props, potValue: 0.9 } }
+        : c.id === 'btn'
+          ? { ...c, props: { ...c.props, pressed: true } }
+          : c,
+    );
+    const resUpdated = solveCircuit(updated, wires, mcuOn);
+    expect(resUpdated).toEqual(solveCircuitUncached(updated, wires, mcuOn));
+    expect(resUpdated.mcuInputs.uno.D2.high).toBe(true);
+    expect(resUpdated.mcuInputs.uno.A0.voltage).toBeCloseTo(4.5, 2);
   });
 });

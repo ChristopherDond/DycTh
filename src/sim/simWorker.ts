@@ -31,7 +31,18 @@ export interface WheelEncoderSample {
 }
 
 export type SimWorkerInMessage =
-  | { type: 'syncCircuit'; components: PlacedComponent[]; wires: WireConnection[]; resetMcus?: boolean }
+  | {
+      type: 'syncCircuit';
+      components: PlacedComponent[];
+      wires: WireConnection[];
+      resetMcus?: boolean;
+      binaryRefs?: Record<string, string>;
+      binaries?: Record<string, string>;
+    }
+  | {
+      type: 'updateProps';
+      propsById: Record<string, Partial<NonNullable<PlacedComponent['props']>>>;
+    }
   | {
       type: 'tick';
       durationUs: number;
@@ -75,59 +86,8 @@ export interface SimTickSnapshot {
 
 export type SimWorkerOutMessage =
   | { type: 'ready'; snapshot: SimTickSnapshot }
-  | { type: 'tickResult'; snapshot: SimTickSnapshot }
+  | { type: 'tickResult'; snapshot: SimTickSnapshot; simulatedUs?: number }
   | { type: 'error'; message: string };
-
-let components: PlacedComponent[] = [];
-let wires: WireConnection[] = [];
-const runners = new Map<string, McuRunner>();
-const runnerKeys = new Map<string, string>();
-const i2cBridges = new Map<string, I2cControllerBridge>();
-const spiBridges = new Map<string, SpiControllerBridge>();
-const oledDevices = new Map<string, Ssd1306Device>();
-const lcdDevices = new Map<string, Lcd1602Device>();
-const mpuDevices = new Map<string, Mpu6050Device>();
-const stepperStates = new Map<string, StepperMotorState>();
-const microSdDevices = new Map<string, MicroSdSpiDevice>();
-const nrf24Devices = new Map<string, Nrf24RadioDevice>();
-const rfAir = new VirtualRfAir();
-const mqttBroker = new VirtualMqttBroker();
-const espTcpRouter = createEsp32TcpRouter(mqttBroker);
-let activeUartLinks: SolvedCircuit['uartLinks'] = [];
-let oledFrames: Record<string, Uint8Array> = {};
-let lcdFrames: Record<string, Lcd1602State> = {};
-let neopixelColors: Record<string, string[]> = {};
-let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
-
-function createRunner(comp: PlacedComponent): McuRunner | null {
-  if (comp.type === 'rpi_sbc') {
-    const src = comp.props?.code ?? comp.props?.hexOrBin ?? '';
-    const runner = new RpiPythonRunner(src, comp.props?.files);
-    runner.attachMqttBroker(mqttBroker);
-    return runner;
-  }
-  const payload = comp.props?.hexOrBin;
-  if (!payload) return null;
-  if (comp.type === 'arduino_uno' || comp.type === 'arduino_nano' || comp.type === 'arduino_mega') {
-    return new AvrUnoRunner(payload, comp.type);
-  }
-  if (comp.type === 'rpi_pico' || comp.type === 'rpi_pico_w') {
-    const fmt = comp.props?.binaryFormat;
-    const runner = new Rp2040PicoRunner(
-      payload,
-      fmt === 'hex' || fmt === 'uf2' ? fmt : 'bin',
-      comp.type,
-    );
-    if (comp.type === 'rpi_pico_w') runner.attachMqttBroker(mqttBroker);
-    return runner;
-  }
-  if (comp.type === 'esp32_devkit' || comp.type === 'esp32_s3') {
-    const runner = new Esp32WasmRunner(payload, comp.type);
-    runner.attachTcpHandler(espTcpRouter);
-    return runner;
-  }
-  return null;
-}
 
 const MCU_TYPES = new Set([
   'arduino_uno',
@@ -140,329 +100,447 @@ const MCU_TYPES = new Set([
   'rpi_sbc',
 ]);
 
-function syncRunners(forceReset = false) {
-  const activeIds = new Set<string>();
-  for (const comp of components) {
-    if (!MCU_TYPES.has(comp.type)) {
-      continue;
-    }
-    activeIds.add(comp.id);
-    const extraFilesSig =
-      comp.type === 'rpi_sbc' && comp.props?.files ? JSON.stringify(comp.props.files) : '';
-    const bodySig =
-      comp.type === 'rpi_sbc'
-        ? `${comp.props?.code ?? comp.props?.hexOrBin ?? ''}::${extraFilesSig}`
-        : comp.props?.hexOrBin ?? '';
-    const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${bodySig}`;
-    if (forceReset || !runners.has(comp.id) || runnerKeys.get(comp.id) !== sig) {
-      const r = createRunner(comp);
-      if (r) {
-        r.attachUartTxCallback?.((txPin, byte) => {
-          for (const link of activeUartLinks) {
-            if (link.fromMcuId === comp.id && link.fromTxPin === txPin) {
-              runners.get(link.toMcuId)?.receiveUartByte?.(link.toRxPin, byte);
-            }
-          }
-        });
-        runners.set(comp.id, r);
-        runnerKeys.set(comp.id, sig);
-      } else {
-        runners.delete(comp.id);
-        runnerKeys.delete(comp.id);
-      }
-      delete mcuOutputs[comp.id];
-    }
-  }
-  for (const id of Array.from(runners.keys())) {
-    if (!activeIds.has(id)) {
-      runners.delete(id);
-      runnerKeys.delete(id);
-      delete mcuOutputs[id];
-    }
-  }
+const MAX_WORKER_BINARIES = 32;
+
+export interface SimWorkerRuntimeDeps {
+  solveCircuit?: typeof solveCircuit;
+  createRunner?: (comp: PlacedComponent, payload?: string) => McuRunner | null;
 }
 
-function hbridgeMotorsFor(mcuId: string | undefined, pins: Record<string, string> | undefined): MotorCommand {
-  if (!mcuId || !pins) return { left: 0, right: 0 };
-  const mcuDrive = mcuOutputs[mcuId] ?? {};
-  const isHigh = (pin?: string) => (pin ? Boolean(mcuDrive[pin]?.high) : false);
-  const dutyOf = (pin?: string) => (pin ? (mcuDrive[pin]?.duty ?? 1) : 1);
-  return computeHBridgeDrive(
-    isHigh(pins.in1),
-    isHigh(pins.in2),
-    dutyOf(pins.ena),
-    isHigh(pins.in3),
-    isHigh(pins.in4),
-    dutyOf(pins.enb),
-  );
-}
-
-function syncI2cPeripherals(
-  solved: SolvedCircuit,
-  imuMotionBySensorId?: Record<string, ImuMotionSample>,
+export function createSimWorkerRuntime(
+  postMessage: (msg: SimWorkerOutMessage) => void,
+  deps: SimWorkerRuntimeDeps = {},
 ) {
-  for (const [mcuId, runner] of runners.entries()) {
-    let bridge = i2cBridges.get(mcuId);
-    if (!bridge) {
-      bridge = new I2cControllerBridge();
-      i2cBridges.set(mcuId, bridge);
+  const solveFn = deps.solveCircuit ?? solveCircuit;
+  let components: PlacedComponent[] = [];
+  let wires: WireConnection[] = [];
+  let componentBinaryRefs: Record<string, string> = {};
+  const binaryStore = new Map<string, string>();
+  const runners = new Map<string, McuRunner>();
+  const runnerKeys = new Map<string, string>();
+  const i2cBridges = new Map<string, I2cControllerBridge>();
+  const spiBridges = new Map<string, SpiControllerBridge>();
+  const oledDevices = new Map<string, Ssd1306Device>();
+  const lcdDevices = new Map<string, Lcd1602Device>();
+  const mpuDevices = new Map<string, Mpu6050Device>();
+  const stepperStates = new Map<string, StepperMotorState>();
+  const microSdDevices = new Map<string, MicroSdSpiDevice>();
+  const nrf24Devices = new Map<string, Nrf24RadioDevice>();
+  const rfAir = new VirtualRfAir();
+  const mqttBroker = new VirtualMqttBroker();
+  const espTcpRouter = createEsp32TcpRouter(mqttBroker);
+  let activeUartLinks: SolvedCircuit['uartLinks'] = [];
+  let oledFrames: Record<string, Uint8Array> = {};
+  let lcdFrames: Record<string, Lcd1602State> = {};
+  let neopixelColors: Record<string, string[]> = {};
+  let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
+  let lastSolved: SolvedCircuit | null = null;
+
+  function resolveBinaryPayload(comp: PlacedComponent): string | undefined {
+    if (comp.props?.hexOrBin) return comp.props.hexOrBin;
+    const ref = componentBinaryRefs[comp.id];
+    return ref ? binaryStore.get(ref) : undefined;
+  }
+
+  function createRunner(comp: PlacedComponent): McuRunner | null {
+    const payload = resolveBinaryPayload(comp);
+    if (deps.createRunner) {
+      const custom = deps.createRunner(comp, payload);
+      if (custom) {
+        if (comp.type === 'rpi_sbc' || comp.type === 'rpi_pico_w') {
+          custom.attachMqttBroker?.(mqttBroker);
+        }
+        return custom;
+      }
+      return null;
     }
-    bridge.clearDevices();
-    runner.attachI2cBridge?.(bridge);
+    if (comp.type === 'rpi_sbc') {
+      const src = comp.props?.code ?? payload ?? '';
+      const runner = new RpiPythonRunner(src, comp.props?.files);
+      runner.attachMqttBroker(mqttBroker);
+      return runner;
+    }
+    if (!payload) return null;
+    if (comp.type === 'arduino_uno' || comp.type === 'arduino_nano' || comp.type === 'arduino_mega') {
+      return new AvrUnoRunner(payload, comp.type);
+    }
+    if (comp.type === 'rpi_pico' || comp.type === 'rpi_pico_w') {
+      const fmt = comp.props?.binaryFormat;
+      const runner = new Rp2040PicoRunner(
+        payload,
+        fmt === 'hex' || fmt === 'uf2' ? fmt : 'bin',
+        comp.type,
+      );
+      if (comp.type === 'rpi_pico_w') runner.attachMqttBroker(mqttBroker);
+      return runner;
+    }
+    if (comp.type === 'esp32_devkit' || comp.type === 'esp32_s3') {
+      const runner = new Esp32WasmRunner(payload, comp.type);
+      runner.attachTcpHandler(espTcpRouter);
+      return runner;
+    }
+    return null;
+  }
+
+  function syncRunners(forceReset = false) {
+    const activeIds = new Set<string>();
+    for (const comp of components) {
+      if (!MCU_TYPES.has(comp.type)) {
+        continue;
+      }
+      activeIds.add(comp.id);
+      const extraFilesSig =
+        comp.type === 'rpi_sbc' && comp.props?.files ? JSON.stringify(comp.props.files) : '';
+      const bodySig =
+        comp.type === 'rpi_sbc'
+          ? `${comp.props?.code ?? resolveBinaryPayload(comp) ?? ''}::${extraFilesSig}`
+          : componentBinaryRefs[comp.id] ?? comp.props?.hexOrBin ?? '';
+      const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${bodySig}`;
+      if (forceReset || !runners.has(comp.id) || runnerKeys.get(comp.id) !== sig) {
+        const r = createRunner(comp);
+        if (r) {
+          r.attachUartTxCallback?.((txPin, byte) => {
+            for (const link of activeUartLinks) {
+              if (link.fromMcuId === comp.id && link.fromTxPin === txPin) {
+                runners.get(link.toMcuId)?.receiveUartByte?.(link.toRxPin, byte);
+              }
+            }
+          });
+          runners.set(comp.id, r);
+          runnerKeys.set(comp.id, sig);
+        } else {
+          runners.delete(comp.id);
+          runnerKeys.delete(comp.id);
+        }
+        delete mcuOutputs[comp.id];
+      }
+    }
+    for (const id of Array.from(runners.keys())) {
+      if (!activeIds.has(id)) {
+        runners.delete(id);
+        runnerKeys.delete(id);
+        delete mcuOutputs[id];
+      }
+    }
+  }
+
+  function clearPeripherals() {
+    oledDevices.clear();
+    lcdDevices.clear();
+    mpuDevices.clear();
+    stepperStates.clear();
+    microSdDevices.clear();
+    nrf24Devices.clear();
+    rfAir.clear();
+    oledFrames = {};
+    lcdFrames = {};
+    neopixelColors = {};
+  }
+
+  function hbridgeMotorsFor(mcuId: string | undefined, pins: Record<string, string> | undefined): MotorCommand {
+    if (!mcuId || !pins) return { left: 0, right: 0 };
+    const mcuDrive = mcuOutputs[mcuId] ?? {};
+    const isHigh = (pin?: string) => (pin ? Boolean(mcuDrive[pin]?.high) : false);
+    const dutyOf = (pin?: string) => (pin ? (mcuDrive[pin]?.duty ?? 1) : 1);
+    return computeHBridgeDrive(
+      isHigh(pins.in1),
+      isHigh(pins.in2),
+      dutyOf(pins.ena),
+      isHigh(pins.in3),
+      isHigh(pins.in4),
+      dutyOf(pins.enb),
+    );
+  }
+
+  function syncI2cPeripherals(
+    solved: SolvedCircuit,
+    imuMotionBySensorId?: Record<string, ImuMotionSample>,
+  ) {
+    for (const [mcuId, runner] of runners.entries()) {
+      let bridge = i2cBridges.get(mcuId);
+      if (!bridge) {
+        bridge = new I2cControllerBridge();
+        i2cBridges.set(mcuId, bridge);
+      }
+      bridge.clearDevices();
+      runner.attachI2cBridge?.(bridge);
+
+      for (const b of solved.i2cBindings) {
+        if (b.mcuId !== mcuId || !b.powered) continue;
+        if (b.deviceType === 'oled_ssd1306') {
+          let dev = oledDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new Ssd1306Device(b.address);
+            oledDevices.set(b.deviceId, dev);
+          }
+          bridge.registerDevice(dev);
+        } else if (b.deviceType === 'lcd_16x2') {
+          let dev = lcdDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new Lcd1602Device(b.address);
+            lcdDevices.set(b.deviceId, dev);
+          }
+          bridge.registerDevice(dev);
+        } else if (b.deviceType === 'mpu6050') {
+          let dev = mpuDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new Mpu6050Device(b.address);
+            mpuDevices.set(b.deviceId, dev);
+          }
+          const liveImu = imuMotionBySensorId?.[b.deviceId];
+          if (liveImu) {
+            dev.setMotion(liveImu.axG, liveImu.ayG, liveImu.azG, liveImu.gxDegS, liveImu.gyDegS, liveImu.gzDegS);
+          } else {
+            const comp = components.find((c) => c.id === b.deviceId);
+            const rx = ((comp?.props?.tiltX ?? 0) * Math.PI) / 180;
+            const rz = ((comp?.props?.tiltZ ?? 0) * Math.PI) / 180;
+            dev.setMotion(Math.sin(rz), Math.sin(rx), Math.cos(rx) * Math.cos(rz), 0, 0, 0);
+          }
+          bridge.registerDevice(dev);
+        }
+      }
+    }
+  }
+
+  function syncSpiPeripherals(solved: SolvedCircuit) {
+    for (const [mcuId, runner] of runners.entries()) {
+      let bridge = spiBridges.get(mcuId);
+      if (!bridge) {
+        bridge = new SpiControllerBridge();
+        spiBridges.set(mcuId, bridge);
+      }
+      bridge.clearDevices();
+      runner.attachSpiBridge?.(bridge);
+
+      for (const b of solved.spiBindings) {
+        if (b.mcuId !== mcuId || !b.powered) continue;
+        if (b.deviceType === 'microsd_module') {
+          let dev = microSdDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new MicroSdSpiDevice(b.deviceId);
+            microSdDevices.set(b.deviceId, dev);
+          }
+          bridge.registerDevice(b.csPin, dev);
+        } else if (b.deviceType === 'nrf24_radio') {
+          let dev = nrf24Devices.get(b.deviceId);
+          if (!dev) {
+            dev = new Nrf24RadioDevice(b.deviceId, rfAir);
+            nrf24Devices.set(b.deviceId, dev);
+          }
+          bridge.registerDevice(b.csPin, dev);
+        }
+      }
+    }
+  }
+
+  function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
+    const solved = lastSolved ?? solveFn(components, wires, mcuOutputs);
+    lastSolved = solved;
+    const motors = solved.halted
+      ? { left: 0, right: 0 }
+      : hbridgeMotorsFor(solved.robotBindings.mcuId, solved.robotBindings.pins);
+
+    const l298nMotors: Record<string, MotorCommand> = {};
+    if (!solved.halted) {
+      for (const b of solved.l298nBindings) {
+        l298nMotors[b.moduleId] = hbridgeMotorsFor(b.mcuId, b.pins);
+      }
+    }
 
     for (const b of solved.i2cBindings) {
-      if (b.mcuId !== mcuId || !b.powered) continue;
-      if (b.deviceType === 'oled_ssd1306') {
-        let dev = oledDevices.get(b.deviceId);
-        if (!dev) {
-          dev = new Ssd1306Device(b.address);
-          oledDevices.set(b.deviceId, dev);
-        }
-        bridge.registerDevice(dev);
-      } else if (b.deviceType === 'lcd_16x2') {
-        let dev = lcdDevices.get(b.deviceId);
-        if (!dev) {
-          dev = new Lcd1602Device(b.address);
-          lcdDevices.set(b.deviceId, dev);
-        }
-        bridge.registerDevice(dev);
-      } else if (b.deviceType === 'mpu6050') {
-        let dev = mpuDevices.get(b.deviceId);
-        if (!dev) {
-          dev = new Mpu6050Device(b.address);
-          mpuDevices.set(b.deviceId, dev);
-        }
-        const liveImu = imuMotionBySensorId?.[b.deviceId];
-        if (liveImu) {
-          dev.setMotion(liveImu.axG, liveImu.ayG, liveImu.azG, liveImu.gxDegS, liveImu.gyDegS, liveImu.gzDegS);
-        } else {
-          const comp = components.find((c) => c.id === b.deviceId);
-          const rx = ((comp?.props?.tiltX ?? 0) * Math.PI) / 180;
-          const rz = ((comp?.props?.tiltZ ?? 0) * Math.PI) / 180;
-          dev.setMotion(Math.sin(rz), Math.sin(rx), Math.cos(rx) * Math.cos(rz), 0, 0, 0);
-        }
-        bridge.registerDevice(dev);
+      if (b.deviceType === 'oled_ssd1306' && b.powered) {
+        const dev = oledDevices.get(b.deviceId);
+        const frame = dev?.getFrameIfDirty();
+        if (frame) oledFrames[b.deviceId] = frame;
+      } else if (b.deviceType === 'lcd_16x2' && b.powered) {
+        const dev = lcdDevices.get(b.deviceId);
+        const frame = dev?.getStateIfDirty();
+        if (frame) lcdFrames[b.deviceId] = frame;
       }
     }
-  }
-}
 
-function syncSpiPeripherals(solved: SolvedCircuit) {
-  for (const [mcuId, runner] of runners.entries()) {
-    let bridge = spiBridges.get(mcuId);
-    if (!bridge) {
-      bridge = new SpiControllerBridge();
-      spiBridges.set(mcuId, bridge);
+    const stepperAngles: Record<string, number> = {};
+    for (const [id, st] of stepperStates.entries()) {
+      stepperAngles[id] = st.angleDeg;
     }
-    bridge.clearDevices();
-    runner.attachSpiBridge?.(bridge);
 
-    for (const b of solved.spiBindings) {
-      if (b.mcuId !== mcuId || !b.powered) continue;
-      if (b.deviceType === 'microsd_module') {
-        let dev = microSdDevices.get(b.deviceId);
-        if (!dev) {
-          dev = new MicroSdSpiDevice(b.deviceId);
-          microSdDevices.set(b.deviceId, dev);
+    return {
+      faults: solved.faults,
+      halted: solved.halted,
+      ledStates: solved.ledStates,
+      servoAngles: solved.servoAngles,
+      buzzerFreqs: solved.buzzerFreqs,
+      mcuOutputs: { ...mcuOutputs },
+      motors,
+      robotBindings: solved.robotBindings,
+      hcsr04Bindings: solved.hcsr04Bindings,
+      irBindings: solved.irBindings,
+      servoBindings: solved.servoBindings,
+      i2cBindings: solved.i2cBindings,
+      neopixelBindings: solved.neopixelBindings,
+      spiBindings: solved.spiBindings,
+      uartLinks: solved.uartLinks,
+      powerBudget: solved.powerBudget,
+      rfPacketCount: rfAir.packetCount,
+      relayStates: solved.relayStates,
+      l298nMotors,
+      oledBuffers: { ...oledFrames },
+      lcdDisplays: { ...lcdFrames },
+      stepperAngles,
+      armAngles: solved.armAngles,
+      neopixelColors: { ...neopixelColors },
+      iotEvents: mqttBroker.drainEvents(),
+      serialLines,
+      diagnostics,
+    };
+  }
+
+  function handleMessage(msg: SimWorkerInMessage) {
+    try {
+      if (msg.type === 'syncCircuit') {
+        if (msg.binaries) {
+          for (const [ref, payload] of Object.entries(msg.binaries)) {
+            if (!binaryStore.has(ref) && binaryStore.size >= MAX_WORKER_BINARIES) {
+              const oldest = binaryStore.keys().next().value;
+              if (oldest !== undefined) binaryStore.delete(oldest);
+            }
+            binaryStore.set(ref, payload);
+          }
         }
-        bridge.registerDevice(b.csPin, dev);
-      } else if (b.deviceType === 'nrf24_radio') {
-        let dev = nrf24Devices.get(b.deviceId);
-        if (!dev) {
-          dev = new Nrf24RadioDevice(b.deviceId, rfAir);
-          nrf24Devices.set(b.deviceId, dev);
+        componentBinaryRefs = msg.binaryRefs ?? {};
+        components = msg.components;
+        wires = msg.wires;
+        syncRunners(Boolean(msg.resetMcus));
+        if (msg.resetMcus) {
+          clearPeripherals();
         }
-        bridge.registerDevice(b.csPin, dev);
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'updateProps') {
+        components = components.map((c) => {
+          const patch = msg.propsById[c.id];
+          return patch ? { ...c, props: { ...c.props, ...patch } } : c;
+        });
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'mqttPublish') {
+        mqttBroker.publishFromHost(msg.topic, msg.payload);
+        postMessage({ type: 'tickResult', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'reset') {
+        mcuOutputs = {};
+        clearPeripherals();
+        for (const r of runners.values()) r.reset();
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'tick') {
+        const preSolved = lastSolved ?? solveFn(components, wires, mcuOutputs);
+        lastSolved = preSolved;
+        activeUartLinks = preSolved.uartLinks;
+        const serialLines: string[] = [];
+        const diagnostics: string[] = [];
+
+        if (!preSolved.halted) {
+          syncI2cPeripherals(preSolved, msg.imuMotionBySensorId);
+          syncSpiPeripherals(preSolved);
+          let mcuStepped = false;
+          for (const [mcuId, runner] of runners.entries()) {
+            const hcsr: Hcsr04SensorInput[] = preSolved.hcsr04Bindings
+              .filter((b) => b.mcuId === mcuId && b.powered)
+              .map((b) => ({
+                sensorId: b.sensorId,
+                trigPin: b.trigPin,
+                echoPin: b.echoPin,
+                distanceM: msg.distancesBySensorId[b.sensorId] ?? null,
+              }));
+
+            const irs: IrSensorInput[] = preSolved.irBindings
+              .filter((b) => b.mcuId === mcuId && b.powered)
+              .map((b) => ({
+                sensorId: b.sensorId,
+                outPin: b.outPin,
+                detectedBlack: msg.irBlackBySensorId[b.sensorId] ?? false,
+              }));
+
+            const inputs = { ...(preSolved.mcuInputs[mcuId] ?? {}) };
+            // Inject quadrature wheel encoder A/B pulses if wired to this MCU
+            if (msg.wheelEncoders && preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
+              const p = preSolved.robotBindings.pins;
+              const vHigh = runner.logicVoltage;
+              if (p.encLA) inputs[p.encLA] = { voltage: msg.wheelEncoders.leftA ? vHigh : 0, high: msg.wheelEncoders.leftA };
+              if (p.encLB) inputs[p.encLB] = { voltage: msg.wheelEncoders.leftB ? vHigh : 0, high: msg.wheelEncoders.leftB };
+              if (p.encRA) inputs[p.encRA] = { voltage: msg.wheelEncoders.rightA ? vHigh : 0, high: msg.wheelEncoders.rightA };
+              if (p.encRB) inputs[p.encRB] = { voltage: msg.wheelEncoders.rightB ? vHigh : 0, high: msg.wheelEncoders.rightB };
+            }
+
+            const stepRes = runner.step(
+              msg.durationUs,
+              inputs,
+              hcsr,
+              irs,
+            );
+            mcuOutputs[mcuId] = stepRes.pins;
+            mcuStepped = true;
+            if (stepRes.neopixelFrames) {
+              for (const nb of preSolved.neopixelBindings) {
+                if (nb.mcuId === mcuId && nb.powered && stepRes.neopixelFrames[nb.dinPin]) {
+                  neopixelColors[nb.stripId] = stepRes.neopixelFrames[nb.dinPin];
+                }
+              }
+            }
+            serialLines.push(...stepRes.serialLines);
+            diagnostics.push(...stepRes.diagnostics);
+          }
+
+          // Advance A4988 + NEMA 17 stepper motors
+          const dtSec = msg.durationUs / 1_000_000;
+          for (const sb of preSolved.stepperBindings) {
+            if (!sb.motorId || !sb.mcuId || !sb.stepPin) continue;
+            const drive = mcuOutputs[sb.mcuId] ?? {};
+            const stepDrive = drive[sb.stepPin];
+            const dirDrive = sb.dirPin ? drive[sb.dirPin] : undefined;
+            const enDrive = sb.enPin ? drive[sb.enPin] : undefined;
+            const enabled = enDrive?.outputActive ? !enDrive.high : true;
+            const cur = stepperStates.get(sb.motorId) ?? createStepperState();
+            stepperStates.set(
+              sb.motorId,
+              advanceA4988Stepper(cur, {
+                powered: sb.powered,
+                enabled,
+                dirHigh: Boolean(dirDrive?.high),
+                stepHigh: Boolean(stepDrive?.high),
+                stepFreqHz: stepDrive?.freqHz,
+                dtSec,
+              }),
+            );
+          }
+
+          if (mcuStepped) {
+            lastSolved = null;
+          }
+        }
+
+        postMessage({
+          type: 'tickResult',
+          simulatedUs: msg.durationUs,
+          snapshot: buildSnapshot(serialLines, diagnostics),
+        });
       }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      postMessage({ type: 'error', message });
     }
-  }
-}
-
-function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
-  const solved = solveCircuit(components, wires, mcuOutputs);
-  const motors = solved.halted
-    ? { left: 0, right: 0 }
-    : hbridgeMotorsFor(solved.robotBindings.mcuId, solved.robotBindings.pins);
-
-  const l298nMotors: Record<string, MotorCommand> = {};
-  if (!solved.halted) {
-    for (const b of solved.l298nBindings) {
-      l298nMotors[b.moduleId] = hbridgeMotorsFor(b.mcuId, b.pins);
-    }
-  }
-
-  for (const b of solved.i2cBindings) {
-    if (b.deviceType === 'oled_ssd1306' && b.powered) {
-      const dev = oledDevices.get(b.deviceId);
-      const frame = dev?.getFrameIfDirty();
-      if (frame) oledFrames[b.deviceId] = frame;
-    } else if (b.deviceType === 'lcd_16x2' && b.powered) {
-      const dev = lcdDevices.get(b.deviceId);
-      const frame = dev?.getStateIfDirty();
-      if (frame) lcdFrames[b.deviceId] = frame;
-    }
-  }
-
-  const stepperAngles: Record<string, number> = {};
-  for (const [id, st] of stepperStates.entries()) {
-    stepperAngles[id] = st.angleDeg;
   }
 
   return {
-    faults: solved.faults,
-    halted: solved.halted,
-    ledStates: solved.ledStates,
-    servoAngles: solved.servoAngles,
-    buzzerFreqs: solved.buzzerFreqs,
-    mcuOutputs: { ...mcuOutputs },
-    motors,
-    robotBindings: solved.robotBindings,
-    hcsr04Bindings: solved.hcsr04Bindings,
-    irBindings: solved.irBindings,
-    servoBindings: solved.servoBindings,
-    i2cBindings: solved.i2cBindings,
-    neopixelBindings: solved.neopixelBindings,
-    spiBindings: solved.spiBindings,
-    uartLinks: solved.uartLinks,
-    powerBudget: solved.powerBudget,
-    rfPacketCount: rfAir.packetCount,
-    relayStates: solved.relayStates,
-    l298nMotors,
-    oledBuffers: { ...oledFrames },
-    lcdDisplays: { ...lcdFrames },
-    stepperAngles,
-    armAngles: solved.armAngles,
-    neopixelColors: { ...neopixelColors },
-    iotEvents: mqttBroker.drainEvents(),
-    serialLines,
-    diagnostics,
+    handleMessage,
+    getBinaryCacheSize: () => binaryStore.size,
+    getRunnerCount: () => runners.size,
   };
 }
 
-self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
-  const msg = event.data;
-  try {
-    if (msg.type === 'syncCircuit') {
-      components = msg.components;
-      wires = msg.wires;
-      syncRunners(Boolean(msg.resetMcus));
-      if (msg.resetMcus) {
-        oledDevices.clear();
-        lcdDevices.clear();
-        mpuDevices.clear();
-        stepperStates.clear();
-        microSdDevices.clear();
-        nrf24Devices.clear();
-        rfAir.clear();
-        oledFrames = {};
-        lcdFrames = {};
-        neopixelColors = {};
-      }
-      self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
-    } else if (msg.type === 'mqttPublish') {
-      mqttBroker.publishFromHost(msg.topic, msg.payload);
-      self.postMessage({ type: 'tickResult', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
-    } else if (msg.type === 'reset') {
-      mcuOutputs = {};
-      oledDevices.clear();
-      lcdDevices.clear();
-      mpuDevices.clear();
-      stepperStates.clear();
-      microSdDevices.clear();
-      nrf24Devices.clear();
-      rfAir.clear();
-      oledFrames = {};
-      lcdFrames = {};
-      neopixelColors = {};
-      for (const r of runners.values()) r.reset();
-      self.postMessage({ type: 'ready', snapshot: buildSnapshot([], []) } satisfies SimWorkerOutMessage);
-    } else if (msg.type === 'tick') {
-      const preSolved = solveCircuit(components, wires, mcuOutputs);
-      activeUartLinks = preSolved.uartLinks;
-      const serialLines: string[] = [];
-      const diagnostics: string[] = [];
-
-      if (!preSolved.halted) {
-        syncI2cPeripherals(preSolved, msg.imuMotionBySensorId);
-        syncSpiPeripherals(preSolved);
-        for (const [mcuId, runner] of runners.entries()) {
-          const hcsr: Hcsr04SensorInput[] = preSolved.hcsr04Bindings
-            .filter((b) => b.mcuId === mcuId && b.powered)
-            .map((b) => ({
-              sensorId: b.sensorId,
-              trigPin: b.trigPin,
-              echoPin: b.echoPin,
-              distanceM: msg.distancesBySensorId[b.sensorId] ?? null,
-            }));
-
-          const irs: IrSensorInput[] = preSolved.irBindings
-            .filter((b) => b.mcuId === mcuId && b.powered)
-            .map((b) => ({
-              sensorId: b.sensorId,
-              outPin: b.outPin,
-              detectedBlack: msg.irBlackBySensorId[b.sensorId] ?? false,
-            }));
-
-          const inputs = { ...(preSolved.mcuInputs[mcuId] ?? {}) };
-          // Inject quadrature wheel encoder A/B pulses if wired to this MCU
-          if (msg.wheelEncoders && preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
-            const p = preSolved.robotBindings.pins;
-            const vHigh = runner.logicVoltage;
-            if (p.encLA) inputs[p.encLA] = { voltage: msg.wheelEncoders.leftA ? vHigh : 0, high: msg.wheelEncoders.leftA };
-            if (p.encLB) inputs[p.encLB] = { voltage: msg.wheelEncoders.leftB ? vHigh : 0, high: msg.wheelEncoders.leftB };
-            if (p.encRA) inputs[p.encRA] = { voltage: msg.wheelEncoders.rightA ? vHigh : 0, high: msg.wheelEncoders.rightA };
-            if (p.encRB) inputs[p.encRB] = { voltage: msg.wheelEncoders.rightB ? vHigh : 0, high: msg.wheelEncoders.rightB };
-          }
-
-          const stepRes = runner.step(
-            msg.durationUs,
-            inputs,
-            hcsr,
-            irs,
-          );
-          mcuOutputs[mcuId] = stepRes.pins;
-          if (stepRes.neopixelFrames) {
-            for (const nb of preSolved.neopixelBindings) {
-              if (nb.mcuId === mcuId && nb.powered && stepRes.neopixelFrames[nb.dinPin]) {
-                neopixelColors[nb.stripId] = stepRes.neopixelFrames[nb.dinPin];
-              }
-            }
-          }
-          serialLines.push(...stepRes.serialLines);
-          diagnostics.push(...stepRes.diagnostics);
-        }
-
-        // Advance A4988 + NEMA 17 stepper motors
-        const dtSec = msg.durationUs / 1_000_000;
-        for (const sb of preSolved.stepperBindings) {
-          if (!sb.motorId || !sb.mcuId || !sb.stepPin) continue;
-          const drive = mcuOutputs[sb.mcuId] ?? {};
-          const stepDrive = drive[sb.stepPin];
-          const dirDrive = sb.dirPin ? drive[sb.dirPin] : undefined;
-          const enDrive = sb.enPin ? drive[sb.enPin] : undefined;
-          const enabled = enDrive?.outputActive ? !enDrive.high : true;
-          const cur = stepperStates.get(sb.motorId) ?? createStepperState();
-          stepperStates.set(
-            sb.motorId,
-            advanceA4988Stepper(cur, {
-              powered: sb.powered,
-              enabled,
-              dirHigh: Boolean(dirDrive?.high),
-              stepHigh: Boolean(stepDrive?.high),
-              stepFreqHz: stepDrive?.freqHz,
-              dtSec,
-            }),
-          );
-        }
-      }
-
-      self.postMessage({
-        type: 'tickResult',
-        snapshot: buildSnapshot(serialLines, diagnostics),
-      } satisfies SimWorkerOutMessage);
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    self.postMessage({ type: 'error', message } satisfies SimWorkerOutMessage);
-  }
-};
+if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  const runtime = createSimWorkerRuntime((msg) => self.postMessage(msg));
+  self.onmessage = (event: MessageEvent<SimWorkerInMessage>) => {
+    runtime.handleMessage(event.data);
+  };
+}
