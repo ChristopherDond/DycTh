@@ -87,6 +87,8 @@ export function deriveEditorCompileState(
 
 interface CodeEditorPanelProps {
   board?: McuBoardType;
+  mcuId?: string;
+  binaryPayload?: string;
   code: string;
   files?: Record<string, string>;
   isDirty?: boolean;
@@ -118,6 +120,8 @@ const BOARD_LABELS: Record<McuBoardType, string> = {
 
 export function CodeEditorPanel({
   board = 'arduino_uno',
+  mcuId,
+  binaryPayload,
   code,
   files = {},
   isDirty = false,
@@ -140,6 +144,7 @@ export function CodeEditorPanel({
   const [capsSnapshot, setCapsSnapshot] = useState(getInitialCapabilitiesSnapshot);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  const lastCompiledBinaryRef = useRef<string | undefined>(undefined);
 
   const capabilitiesState = capsSnapshot.status;
   const capabilities = capsSnapshot.capabilities;
@@ -192,6 +197,13 @@ export function CodeEditorPanel({
   useEffect(() => {
     onCompileAvailabilityChange?.(!isRpi && capabilitiesState === 'ready' && !compileUnavailable);
   }, [capabilitiesState, compileUnavailable, isRpi, onCompileAvailabilityChange]);
+
+  useEffect(() => {
+    if (binaryPayload !== lastCompiledBinaryRef.current) {
+      setStatus(null);
+      lastCompiledBinaryRef.current = undefined;
+    }
+  }, [board, mcuId, binaryPayload]);
 
   useEffect(() => {
     if (activeFile !== mainFileName && !(activeFile in files)) {
@@ -285,6 +297,7 @@ export function CodeEditorPanel({
       }
       const [srcHash, binHash] = await Promise.all([computeSourceHash(code, files), sha256Hex(result.binary)]);
       const ms = Math.round(performance.now() - t0);
+      lastCompiledBinaryRef.current = result.binary;
       onCompiledBinary(result.binary, result.format, srcHash, binHash);
       setStatus({
         ok: true,

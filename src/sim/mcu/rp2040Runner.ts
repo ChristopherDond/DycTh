@@ -1,12 +1,14 @@
-import { GPIOPinState, I2CMode, RP2040 } from 'rp2040js';
+import { ConsoleLogger, GPIOPinState, I2CMode, LogLevel, RP2040, Simulator } from 'rp2040js';
 import type { I2cControllerBridge } from '../i2c/i2cBus';
 import type { VirtualMqttBroker } from '../iot/mqttBridge';
 import { parseIntelHex } from '../hexLoader';
 import type { SpiControllerBridge } from '../spi/spiBus';
 import { distanceToEchoCycles } from '../ultrasonic';
+import { bootromB1 } from './rp2040Bootrom';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner, McuStepResult, PinPulseTracker } from './types';
 
-const PICO_CPU_HZ = 12_000_000;
+const PICO_HANDWRITTEN_HZ = 12_000_000;
+const PICO_REAL_HZ = 125_000_000;
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -49,6 +51,9 @@ export class Rp2040PicoRunner implements McuRunner {
 
   private payload: string;
   private format: 'bin' | 'hex' | 'uf2';
+  private hasStage2 = false;
+  private halted = false;
+  private simClock!: Simulator['clock'];
   private rp2040!: RP2040;
   private i2cBridge: I2cControllerBridge | null = null;
   private spiBridge: SpiControllerBridge | null = null;
@@ -116,7 +121,15 @@ export class Rp2040PicoRunner implements McuRunner {
   }
 
   reset(): void {
-    this.rp2040 = new RP2040();
+    const sim = new Simulator();
+    this.simClock = sim.clock;
+    this.rp2040 = sim.rp2040;
+    this.rp2040.logger = new ConsoleLogger(LogLevel.Error, false);
+    this.halted = false;
+    this.rp2040.onBreak = () => {
+      this.halted = true;
+    };
+
     let flashBytes: Uint8Array;
     if (this.format === 'hex') {
       const words = parseIntelHex(this.payload, 256 * 1024);
@@ -127,19 +140,22 @@ export class Rp2040PicoRunner implements McuRunner {
       flashBytes = decodeBase64(this.payload);
     }
 
-    const bootrom = new Uint32Array(16);
-    bootrom[0] = 0x20042000;
     const dv = new DataView(flashBytes.buffer, flashBytes.byteOffset, flashBytes.byteLength);
-    const hasBoot2 = flashBytes.length >= 264 && (dv.getUint32(0x100, true) & 0x20000000) === 0x20000000;
-    if (hasBoot2) {
-      bootrom[0] = dv.getUint32(0x100, true);
-      bootrom[1] = dv.getUint32(0x104, true);
-    } else {
-      bootrom[1] = 0x10000001;
-    }
+    const hasVectorAt100 = flashBytes.length >= 264 && (dv.getUint32(0x100, true) & 0x20000000) === 0x20000000;
+    this.hasStage2 = this.format === 'uf2' || hasVectorAt100;
 
-    this.rp2040.loadBootrom(bootrom);
-    this.rp2040.flash.set(flashBytes, 0);
+    if (this.hasStage2) {
+      // Real pico-sdk / arduino-pico builds need Bootrom B1 (ROM lookups, stage2 boot2 at 0x10000000).
+      this.rp2040.loadBootrom(bootromB1);
+      this.rp2040.flash.set(flashBytes, 0);
+      this.rp2040.core.PC = 0x10000000;
+    } else {
+      const bootrom = new Uint32Array(16);
+      bootrom[0] = 0x20042000;
+      bootrom[1] = 0x10000001;
+      this.rp2040.loadBootrom(bootrom);
+      this.rp2040.flash.set(flashBytes, 0);
+    }
 
     this.serialLine = '';
     this.serialLines = [];
@@ -224,19 +240,32 @@ export class Rp2040PicoRunner implements McuRunner {
       this.setPinInput(ir.outPin, ir.detectedBlack, ir.detectedBlack ? 3.3 : 0);
     }
 
-    const totalCycles = Math.max(1, Math.round((durationUs * PICO_CPU_HZ) / 1_000_000));
-    const startCycles = this.rp2040.core.cycles;
-    const endCycles = startCycles + totalCycles;
-    let prevCycles = startCycles;
+    const cpuHz = this.hasStage2 ? PICO_REAL_HZ : PICO_HANDWRITTEN_HZ;
+    const cycleNanos = 1e9 / cpuHz;
+    const targetNanos = this.simClock.nanos + Math.max(1, durationUs) * 1000;
+    let maxGuard = 2_000_000;
 
     this.tracker.beginFrame();
 
-    while (this.rp2040.core.cycles < endCycles) {
-      this.rp2040.step();
-      const deltaCycles = Math.max(1, this.rp2040.core.cycles - prevCycles);
-      prevCycles = this.rp2040.core.cycles;
-      const deltaUs = (deltaCycles * 1_000_000) / PICO_CPU_HZ;
-      const nowUs = (this.rp2040.core.cycles * 1_000_000) / PICO_CPU_HZ;
+    while (this.simClock.nanos < targetNanos && !this.halted && maxGuard-- > 0) {
+      let stepNanos: number;
+      if (this.rp2040.core.waiting) {
+        const remaining = targetNanos - this.simClock.nanos;
+        const nextAlarm = this.simClock.nanosToNextAlarm;
+        const hasActiveEcho = hcsr04Sensors.length > 0 && Array.from(this.echoWindows.values()).some((w) => w.end > 0);
+        stepNanos = nextAlarm > 0 ? Math.min(nextAlarm, remaining) : remaining;
+        if (hasActiveEcho) stepNanos = Math.min(stepNanos, 50_000);
+        stepNanos = Math.max(1, stepNanos);
+        this.simClock.tick(stepNanos);
+      } else {
+        const cycles = Math.max(1, this.rp2040.core.executeInstruction());
+        stepNanos = cycles * cycleNanos;
+        this.simClock.tick(stepNanos);
+      }
+
+      const deltaUs = stepNanos / 1000;
+      const nowUs = this.simClock.nanos / 1000;
+      const approxCycles = Math.round((this.simClock.nanos * cpuHz) / 1e9);
       this.tracker.advanceWindow(deltaUs);
 
       for (let gp = 0; gp <= 28; gp++) {
@@ -252,18 +281,18 @@ export class Rp2040PicoRunner implements McuRunner {
         const win = this.echoWindows.get(sensor.sensorId) ?? { start: 0, end: 0, lastTrig: false };
         const trigHigh = this.readPinState(trigIdx).high;
         if (win.lastTrig && !trigHigh) {
-          const echoCycles = distanceToEchoCycles(sensor.distanceM, PICO_CPU_HZ);
-          win.start = this.rp2040.core.cycles + 120;
+          const echoCycles = distanceToEchoCycles(sensor.distanceM, cpuHz);
+          win.start = approxCycles + Math.round((10 * cpuHz) / 1_000_000);
           win.end = win.start + echoCycles;
           this.setPinInput(sensor.echoPin, false);
         }
         win.lastTrig = trigHigh;
         if (win.end > 0) {
-          if (this.rp2040.core.cycles >= win.end) {
+          if (approxCycles >= win.end) {
             this.setPinInput(sensor.echoPin, false);
             win.start = 0;
             win.end = 0;
-          } else if (this.rp2040.core.cycles >= win.start) {
+          } else if (approxCycles >= win.start) {
             this.setPinInput(sensor.echoPin, true);
           }
         }
