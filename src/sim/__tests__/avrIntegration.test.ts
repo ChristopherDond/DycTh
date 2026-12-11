@@ -33,7 +33,7 @@ function runPresetSimulation(
   portC.setPin(1, irRight);
   const usart = new AVRUSART(cpu, usart0Config, 16_000_000);
   const lines: string[] = [];
-  usart.onLineTransmit = (line) => lines.push(line);
+  usart.onLineTransmit = (line) => lines.push(line.replace(/\r$/, ''));
 
   let lastTrig = false;
   let echoStart = 0;

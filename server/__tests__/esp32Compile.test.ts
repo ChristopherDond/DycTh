@@ -60,7 +60,7 @@ describe('ESP32-WASM compilation (server/core + compile-service)', () => {
     const buildEsp32 = vi.fn(async (_src, opts) => {
       expect(opts.emsdk).toBe('local');
       expect(opts.keep).toBe(false);
-      expect(opts.jobs).toBe(1);
+      expect(opts.jobs).toBe(2);
       expect(opts.env?.EM_CACHE).toBeTruthy();
       return wasmPayload;
     });
