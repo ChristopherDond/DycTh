@@ -1,41 +1,78 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG } from '../../catalog/components';
+import { getConnectedBreadboardPinIndices } from '../breadboardWireHelper';
 import { getBreadboardTopTexture } from './pcbTextures';
 
 interface BreadboardMeshProps {
   compId: string;
   draggingActive?: boolean;
+  activeWirePinId?: string;
   onPinClick: (cid: string, pid: string) => void;
+  onPinPointerDown?: (cid: string, pid: string, clientX: number, clientY: number) => void;
+  onPinPointerUp?: (cid: string, pid: string) => void;
   onHoverPin: (text: string | null) => void;
+  onHoverHole?: (pinId: string | null) => void;
 }
 
-const DRAG_THRESHOLD_PX = 4;
-
-export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin }: BreadboardMeshProps) {
+export function BreadboardMesh({
+  compId,
+  draggingActive,
+  activeWirePinId,
+  onPinClick,
+  onPinPointerDown,
+  onPinPointerUp,
+  onHoverPin,
+  onHoverHole,
+}: BreadboardMeshProps) {
   const pins = COMPONENT_CATALOG.breadboard.pins;
-  const instRef = useRef<THREE.InstancedMesh>(null);
-  const holeDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const visualInstRef = useRef<THREE.InstancedMesh>(null);
+  const hitInstRef = useRef<THREE.InstancedMesh>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const topTex = getBreadboardTopTexture();
 
   useEffect(() => {
-    const mesh = instRef.current;
-    if (!mesh) return;
+    const visualMesh = visualInstRef.current;
+    const hitMesh = hitInstRef.current;
     const dummy = new THREE.Object3D();
     pins.forEach((p, idx) => {
-      dummy.position.set(p.localPos[0], p.localPos[1] - 0.0004, p.localPos[2]);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(idx, dummy.matrix);
+      if (visualMesh) {
+        dummy.position.set(p.localPos[0], p.localPos[1] - 0.0004, p.localPos[2]);
+        dummy.updateMatrix();
+        visualMesh.setMatrixAt(idx, dummy.matrix);
+      }
+      if (hitMesh) {
+        dummy.position.set(p.localPos[0], p.localPos[1] + 0.0002, p.localPos[2]);
+        dummy.updateMatrix();
+        hitMesh.setMatrixAt(idx, dummy.matrix);
+      }
     });
-    mesh.instanceMatrix.needsUpdate = true;
+    if (visualMesh) visualMesh.instanceMatrix.needsUpdate = true;
+    if (hitMesh) hitMesh.instanceMatrix.needsUpdate = true;
   }, [pins]);
+
+  const connectedIndices = useMemo(() => {
+    if (draggingActive || hoveredIdx === null || !pins[hoveredIdx]) return [];
+    return getConnectedBreadboardPinIndices(pins[hoveredIdx].id);
+  }, [draggingActive, hoveredIdx, pins]);
+
+  const activeStartPin = useMemo(
+    () => (activeWirePinId ? pins.find((p) => p.id === activeWirePinId) ?? null : null),
+    [activeWirePinId, pins],
+  );
 
   return (
     <group>
       {/* ABS Plastic Breadboard Body */}
-      <RoundedBox args={[0.16, 0.0052, 0.064]} radius={0.0012} smoothness={3} position={[0, 0.003, 0]} castShadow receiveShadow>
+      <RoundedBox
+        args={[0.16, 0.0052, 0.064]}
+        radius={0.0012}
+        smoothness={3}
+        position={[0, 0.003, 0]}
+        castShadow
+        receiveShadow
+      >
         <meshStandardMaterial color="#f1f5f9" roughness={0.42} />
       </RoundedBox>
       {/* Top Silkscreen (1-30, a-j, +/-) */}
@@ -49,21 +86,35 @@ export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin 
         <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
       </mesh>
 
-      {/* 420 Instanced Holes in 1 Draw Call */}
+      {/* 420 Instanced Visual Holes (non-raycasted so hitInstRef handles all events) */}
       <instancedMesh
-        ref={instRef}
+        ref={visualInstRef}
+        args={[undefined, undefined, pins.length]}
+        raycast={() => null}
+      >
+        <boxGeometry args={[0.0022, 0.0014, 0.0022]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.7} />
+      </instancedMesh>
+
+      {/* 420 Instanced Invisible Wider Hit Targets for reliable clicks & drag-to-wire drops */}
+      <instancedMesh
+        ref={hitInstRef}
         args={[undefined, undefined, pins.length]}
         onPointerDown={(e) => {
-          if (e.button === 0) {
-            holeDownPosRef.current = { x: e.clientX, y: e.clientY };
-          }
+          if (e.button !== 0 || draggingActive) return;
+          if (e.instanceId === undefined || !pins[e.instanceId]) return;
+          e.stopPropagation();
+          onPinPointerDown?.(compId, pins[e.instanceId].id, e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (e.button !== 0 || draggingActive) return;
+          if (e.instanceId === undefined || !pins[e.instanceId]) return;
+          e.stopPropagation();
+          onPinPointerUp?.(compId, pins[e.instanceId].id);
         }}
         onClick={(e) => {
           e.stopPropagation();
-          const down = holeDownPosRef.current;
-          holeDownPosRef.current = null;
-          const distPx = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : e.delta;
-          if (draggingActive || distPx > DRAG_THRESHOLD_PX || e.delta > DRAG_THRESHOLD_PX) return;
+          if (draggingActive) return;
           if (e.instanceId !== undefined && pins[e.instanceId]) {
             onPinClick(compId, pins[e.instanceId].id);
           }
@@ -72,23 +123,51 @@ export function BreadboardMesh({ compId, draggingActive, onPinClick, onHoverPin 
           if (draggingActive) return;
           e.stopPropagation();
           if (e.instanceId !== undefined && pins[e.instanceId]) {
+            const pin = pins[e.instanceId];
             setHoveredIdx(e.instanceId);
-            onHoverPin(`Protoboard: ${pins[e.instanceId].label}`);
+            onHoverPin(`Protoboard: ${pin.label}`);
+            onHoverHole?.(pin.id);
           }
         }}
         onPointerOut={() => {
           if (draggingActive) return;
           setHoveredIdx(null);
           onHoverPin(null);
+          onHoverHole?.(null);
         }}
       >
-        <boxGeometry args={[0.0022, 0.0014, 0.0022]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.7} />
+        <boxGeometry args={[0.0038, 0.0024, 0.0029]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </instancedMesh>
 
+      {/* Connected strip/rail highlights (never intercept raycasts) */}
+      {connectedIndices.map((idx) => {
+        const p = pins[idx];
+        return (
+          <mesh
+            key={p.id}
+            position={[p.localPos[0], p.localPos[1] + 0.0003, p.localPos[2]]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+          >
+            <ringGeometry args={[0.0012, 0.0019, 12]} />
+            <meshBasicMaterial color="#0ea5e9" transparent opacity={0.65} />
+          </mesh>
+        );
+      })}
+
+      {/* Active wire origin hole highlight */}
+      {activeStartPin && (
+        <mesh position={activeStartPin.localPos} raycast={() => null}>
+          <sphereGeometry args={[0.002, 12, 12]} />
+          <meshBasicMaterial color="#22c55e" />
+        </mesh>
+      )}
+
+      {/* Hovered hole marker (never intercept raycasts so clicks pass to hitInstRef) */}
       {!draggingActive && hoveredIdx !== null && pins[hoveredIdx] && (
-        <mesh position={pins[hoveredIdx].localPos}>
-          <sphereGeometry args={[0.0022, 12, 12]} />
+        <mesh position={pins[hoveredIdx].localPos} raycast={() => null}>
+          <sphereGeometry args={[0.0019, 12, 12]} />
           <meshBasicMaterial color="#38bdf8" />
         </mesh>
       )}

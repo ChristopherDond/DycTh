@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { COMPONENT_CATALOG, PlacedComponent } from '../catalog/components';
+import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/components';
 import type { SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { GltfPart } from './parts/GltfPart';
@@ -48,14 +48,18 @@ interface PartMesh3DProps {
   selected: boolean;
   highlighted?: boolean;
   highlightedPinId?: string;
+  activeWirePinId?: string;
   wiringActive: boolean;
   draggingActive?: boolean;
   onSelect: (id: string) => void;
   onStartDrag: (id: string, clientX: number, clientY: number) => void;
   onPinClick: (componentId: string, pinId: string) => void;
+  onPinPointerDown?: (componentId: string, pinId: string, clientX: number, clientY: number) => void;
+  onPinPointerUp?: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
+  onHoverPinWorld?: (pos: [number, number, number] | null) => void;
 }
 
 export function PartMesh3D({
@@ -64,14 +68,18 @@ export function PartMesh3D({
   selected,
   highlighted = false,
   highlightedPinId,
+  activeWirePinId,
   wiringActive,
   draggingActive,
   onSelect,
   onStartDrag,
   onPinClick,
+  onPinPointerDown,
+  onPinPointerUp,
   onButtonPress,
   onKeypadPress,
   onHoverPin,
+  onHoverPinWorld,
 }: PartMesh3DProps) {
   const def = COMPONENT_CATALOG[component.type];
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
@@ -117,8 +125,14 @@ export function PartMesh3D({
           <BreadboardMesh
             compId={component.id}
             draggingActive={draggingActive}
+            activeWirePinId={activeWirePinId}
             onPinClick={onPinClick}
+            onPinPointerDown={onPinPointerDown}
+            onPinPointerUp={onPinPointerUp}
             onHoverPin={onHoverPin}
+            onHoverHole={(pinId) =>
+              onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null)
+            }
           />
         );
       case 'led':
@@ -218,9 +232,9 @@ export function PartMesh3D({
 
       {hasFault && <SmokePuff />}
 
-      {/* Selection ring */}
+      {/* Selection ring (non-raycasted so it never blocks nearby holes/pins) */}
       {outlineColor && (
-        <mesh position={[0, 0.0015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[0, 0.0015, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
           <ringGeometry
             args={[
               Math.max(def.size[0], def.size[2]) * 0.52,
@@ -237,8 +251,10 @@ export function PartMesh3D({
         def.pins.map((pin) => {
           const isHov = hoveredPin === pin.id;
           const isPinHighlighted = highlightedPinId === pin.id;
-          const color =
-            pin.role === 'power_5v' || pin.role === 'power_3v3' || pin.role === 'power_vbat'
+          const isWireOrigin = activeWirePinId === pin.id;
+          const color = isWireOrigin
+            ? '#22c55e'
+            : pin.role === 'power_5v' || pin.role === 'power_3v3' || pin.role === 'power_vbat'
               ? '#ef4444'
               : pin.role === 'gnd'
                 ? '#334155'
@@ -247,34 +263,60 @@ export function PartMesh3D({
                   : isHov
                     ? '#38bdf8'
                     : '#fbbf24';
+          const visualRadius = isWireOrigin
+            ? 0.0026
+            : isPinHighlighted || isCoarsePointer
+              ? 0.0028
+              : isHov
+                ? 0.0024
+                : 0.0017;
+          const hitRadius = isPinHighlighted || wiringActive || isCoarsePointer ? 0.0034 : 0.0026;
           return (
-            <mesh
-              key={pin.id}
-              position={pin.localPos}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (draggingActive || e.delta > 4) return;
-                onPinClick(component.id, pin.id);
-              }}
-              onPointerOver={(e) => {
-                e.stopPropagation();
-                setHoveredPin(pin.id);
-                onHoverPin(`${component.label}: ${pin.label}`);
-              }}
-              onPointerOut={() => {
-                setHoveredPin(null);
-                onHoverPin(null);
-              }}
-            >
-              <sphereGeometry args={[isPinHighlighted || isCoarsePointer ? 0.0028 : isHov ? 0.0024 : 0.0017, 10, 10]} />
-              <meshStandardMaterial
-                color={color}
-                metalness={0.65}
-                roughness={0.25}
-                emissive={isPinHighlighted ? '#f59e0b' : isHov ? '#38bdf8' : '#000000'}
-                emissiveIntensity={isPinHighlighted ? 1.4 : 0.8}
-              />
-            </mesh>
+            <group key={pin.id} position={pin.localPos}>
+              {/* Invisible generous hit target; stops pointerDown from dragging the part body */}
+              <mesh
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || draggingActive) return;
+                  e.stopPropagation();
+                  onPinPointerDown?.(component.id, pin.id, e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (e.button !== 0 || draggingActive) return;
+                  e.stopPropagation();
+                  onPinPointerUp?.(component.id, pin.id);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (draggingActive) return;
+                  onPinClick(component.id, pin.id);
+                }}
+                onPointerOver={(e) => {
+                  if (draggingActive) return;
+                  e.stopPropagation();
+                  setHoveredPin(pin.id);
+                  onHoverPin(`${component.label}: ${pin.label}`);
+                  onHoverPinWorld?.(getPinWorldPos(component, pin.id));
+                }}
+                onPointerOut={() => {
+                  setHoveredPin(null);
+                  onHoverPin(null);
+                  onHoverPinWorld?.(null);
+                }}
+              >
+                <sphereGeometry args={[hitRadius, 8, 8]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+              </mesh>
+              <mesh raycast={() => null}>
+                <sphereGeometry args={[visualRadius, 10, 10]} />
+                <meshStandardMaterial
+                  color={color}
+                  metalness={0.65}
+                  roughness={0.25}
+                  emissive={isWireOrigin ? '#22c55e' : isPinHighlighted ? '#f59e0b' : isHov ? '#38bdf8' : '#000000'}
+                  emissiveIntensity={isWireOrigin || isPinHighlighted ? 1.4 : 0.8}
+                />
+              </mesh>
+            </group>
           );
         })}
 

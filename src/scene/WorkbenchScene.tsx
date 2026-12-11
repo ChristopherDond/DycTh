@@ -4,6 +4,13 @@ import * as THREE from 'three';
 import { COMPONENT_CATALOG, type ComponentType, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
+import {
+  beginPinPress,
+  endPinPress,
+  movePinPress,
+  PIN_DRAG_THRESHOLD_PX,
+  type PinPressState,
+} from './breadboardWireHelper';
 import { PartMesh3D } from './PartMesh3D';
 import { WireMesh3D } from './WireMesh3D';
 import { computeComponentAABBs } from './wireRouting';
@@ -37,7 +44,6 @@ interface WorkbenchSceneProps {
 }
 
 const SNAP = 0.005;
-const DRAG_THRESHOLD_PX = 4;
 const snapVal = (v: number) => Math.round(v / SNAP) * SNAP;
 
 export function WorkbenchScene({
@@ -65,8 +71,11 @@ export function WorkbenchScene({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [pointerPressed, setPointerPressed] = useState(false);
   const pendingDragRef = useRef<{ id: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const wireDragRef = useRef<PinPressState | null>(null);
+  const [isWirePressing, setIsWirePressing] = useState(false);
   const suppressClickRef = useRef(false);
   const [cursorWorld, setCursorWorld] = useState<[number, number, number] | null>(null);
+  const [hoveredPinWorld, setHoveredPinWorld] = useState<[number, number, number] | null>(null);
   const [targetBlockPos, setTargetBlockPos] = useState<[number, number, number]>([0.06, 0.015, -0.22]);
   const [draggingTarget, setDraggingTarget] = useState(false);
   const [snapHoleMarkers, setSnapHoleMarkers] = useState<Array<[number, number, number]>>([]);
@@ -83,19 +92,20 @@ export function WorkbenchScene({
   const tmpEnd = useMemo(() => new THREE.Vector3(), []);
 
   // Compute preview wire geometry while connecting pins
+  const previewEndWorld = hoveredPinWorld ?? cursorWorld;
   const previewGeom = useMemo(() => {
-    if (!pendingWireStart || !cursorWorld) return null;
+    if (!pendingWireStart || !previewEndWorld) return null;
     const comp = components.find((c) => c.id === pendingWireStart.componentId);
     if (!comp) return null;
     tmpStart.set(...getPinWorldPos(comp, pendingWireStart.pinId));
-    tmpEnd.set(...cursorWorld);
+    tmpEnd.set(...previewEndWorld);
     const dist = tmpStart.distanceTo(tmpEnd);
     const arch = Math.max(0.015, dist * 0.4);
     const mid = tmpStart.clone().lerp(tmpEnd, 0.5);
     mid.y += arch;
     const curve = new THREE.CatmullRomCurve3([tmpStart.clone(), mid, tmpEnd.clone()]);
     return new THREE.TubeGeometry(curve, 16, 0.001, 6, false);
-  }, [pendingWireStart, cursorWorld, components, tmpStart, tmpEnd]);
+  }, [pendingWireStart, previewEndWorld, components, tmpStart, tmpEnd]);
 
   useEffect(() => {
     return () => {
@@ -158,6 +168,13 @@ export function WorkbenchScene({
     }
   };
 
+  const scheduleClickUnsuppress = useCallback(() => {
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+  }, []);
+
   const stopDrag = useCallback(() => {
     const pending = pendingDragRef.current;
     pendingDragRef.current = null;
@@ -170,22 +187,19 @@ export function WorkbenchScene({
       onDraggingChange(false);
       if (pending) {
         if (pending.moved) {
-          suppressClickRef.current = true;
-          window.setTimeout(() => {
-            suppressClickRef.current = false;
-          }, 0);
+          scheduleClickUnsuppress();
         }
         onDragEnd?.(pending.moved);
       }
     }
-  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onDraggingChange, onDragEnd]);
+  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onDraggingChange, onDragEnd, scheduleClickUnsuppress]);
 
   useEffect(() => {
     if (!pointerPressed && !isDragging) return;
     const onWinMove = (ev: PointerEvent) => {
       const pending = pendingDragRef.current;
       if (!pending || pending.moved) return;
-      if (Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY) > DRAG_THRESHOLD_PX) {
+      if (Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY) > PIN_DRAG_THRESHOLD_PX) {
         pending.moved = true;
         suppressClickRef.current = true;
         onDragStart?.();
@@ -200,6 +214,76 @@ export function WorkbenchScene({
     };
   }, [pointerPressed, isDragging, onDragStart, stopDrag]);
 
+  useEffect(() => {
+    if (!isWirePressing) return;
+    const onWinWireMove = (ev: PointerEvent) => {
+      const press = wireDragRef.current;
+      if (!press) return;
+      const { nextState, startWireFrom } = movePinPress(
+        press,
+        ev.clientX,
+        ev.clientY,
+        Boolean(pendingWireStart),
+      );
+      wireDragRef.current = nextState;
+      if (startWireFrom) {
+        const comp = components.find((c) => c.id === startWireFrom.componentId);
+        if (comp) {
+          setCursorWorld(getPinWorldPos(comp, startWireFrom.pinId));
+        }
+        onPinClick(startWireFrom.componentId, startWireFrom.pinId);
+      }
+    };
+    const onWinWireUp = () => {
+      const press = wireDragRef.current;
+      if (!press) {
+        setIsWirePressing(false);
+        return;
+      }
+      wireDragRef.current = null;
+      setIsWirePressing(false);
+      onDraggingChange(false);
+      const res = endPinPress(press, null, Boolean(pendingWireStart));
+      if (res.suppressNextClick) {
+        scheduleClickUnsuppress();
+      }
+    };
+    window.addEventListener('pointermove', onWinWireMove);
+    window.addEventListener('pointerup', onWinWireUp);
+    return () => {
+      window.removeEventListener('pointermove', onWinWireMove);
+      window.removeEventListener('pointerup', onWinWireUp);
+    };
+  }, [isWirePressing, pendingWireStart, components, onPinClick, onDraggingChange, scheduleClickUnsuppress]);
+
+  const handlePinPointerDown = useCallback(
+    (componentId: string, pinId: string, clientX: number, clientY: number) => {
+      if (draggingId || draggingTarget) return;
+      wireDragRef.current = beginPinPress({ componentId, pinId }, clientX, clientY);
+      setIsWirePressing(true);
+      onDraggingChange(true);
+    },
+    [draggingId, draggingTarget, onDraggingChange],
+  );
+
+  const handlePinPointerUp = useCallback(
+    (componentId: string, pinId: string) => {
+      const press = wireDragRef.current;
+      if (!press) return;
+      wireDragRef.current = null;
+      setIsWirePressing(false);
+      onDraggingChange(false);
+      const res = endPinPress(press, { componentId, pinId }, Boolean(pendingWireStart));
+      if (res.suppressNextClick) {
+        scheduleClickUnsuppress();
+      }
+      if (res.action !== 'none' && res.target) {
+        onPinClick(res.target.componentId, res.target.pinId);
+      }
+    },
+    [pendingWireStart, onPinClick, onDraggingChange, scheduleClickUnsuppress],
+  );
+
   const handleSafePinClick = useCallback(
     (componentId: string, pinId: string) => {
       if (suppressClickRef.current || draggingId) return;
@@ -209,7 +293,13 @@ export function WorkbenchScene({
   );
 
   return (
-    <group>
+    <group
+      onPointerMove={(e) => {
+        if ((pendingWireStart || isWirePressing) && !hoveredPinWorld) {
+          setCursorWorld([e.point.x, Math.max(0.01, e.point.y), e.point.z]);
+        }
+      }}
+    >
       {/* Anti-static dark green/slate workbench mat */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
@@ -218,7 +308,7 @@ export function WorkbenchScene({
         onPointerMove={handlePlanePointerMove}
         onPointerUp={stopDrag}
         onClick={(e) => {
-          if (suppressClickRef.current || e.delta > DRAG_THRESHOLD_PX) return;
+          if (suppressClickRef.current || e.delta > PIN_DRAG_THRESHOLD_PX) return;
           e.stopPropagation();
           onSelectComponent(null);
           onSelectWire(null);
@@ -254,28 +344,32 @@ export function WorkbenchScene({
             selected={selectedComponentId === comp.id}
             highlighted={isHighlighted}
             highlightedPinId={matchesTargetType ? highlightedTarget?.pinId : undefined}
+            activeWirePinId={pendingWireStart?.componentId === comp.id ? pendingWireStart.pinId : undefined}
             wiringActive={Boolean(pendingWireStart)}
-          draggingActive={isDragging}
-          onSelect={(id) => {
-            onSelectWire(null);
-            onSelectComponent(id);
-          }}
-          onStartDrag={(id, clientX, clientY) => {
-            pendingDragRef.current = { id, startX: clientX, startY: clientY, moved: false };
-            setPointerPressed(true);
-            onDraggingChange(true);
-          }}
-          onPinClick={handleSafePinClick}
-          onButtonPress={onButtonPress}
-          onKeypadPress={onKeypadPress}
-          onHoverPin={onHoverPin}
-        />
+            draggingActive={isDragging}
+            onSelect={(id) => {
+              onSelectWire(null);
+              onSelectComponent(id);
+            }}
+            onStartDrag={(id, clientX, clientY) => {
+              pendingDragRef.current = { id, startX: clientX, startY: clientY, moved: false };
+              setPointerPressed(true);
+              onDraggingChange(true);
+            }}
+            onPinClick={handleSafePinClick}
+            onPinPointerDown={handlePinPointerDown}
+            onPinPointerUp={handlePinPointerUp}
+            onButtonPress={onButtonPress}
+            onKeypadPress={onKeypadPress}
+            onHoverPin={onHoverPin}
+            onHoverPinWorld={setHoveredPinWorld}
+          />
         );
       })}
 
       {/* Target breadboard hole highlights while snapping */}
       {snapHoleMarkers.map((pos, idx) => (
-        <mesh key={idx} position={[pos[0], pos[1] + 0.001, pos[2]]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh key={idx} position={[pos[0], pos[1] + 0.001, pos[2]]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
           <ringGeometry args={[0.0014, 0.0024, 16]} />
           <meshBasicMaterial color="#22c55e" />
         </mesh>
@@ -289,6 +383,7 @@ export function WorkbenchScene({
           components={components}
           obstacles={obstacleAABBs}
           selected={selectedWireId === w.id}
+          interactive={!pendingWireStart && !isWirePressing}
           onSelect={(wid) => {
             onSelectComponent(null);
             onSelectWire(wid);
@@ -296,9 +391,9 @@ export function WorkbenchScene({
         />
       ))}
 
-      {/* Live Preview Wire */}
+      {/* Live Preview Wire (never intercept raycasts when targeting pins) */}
       {previewGeom && (
-        <mesh geometry={previewGeom}>
+        <mesh geometry={previewGeom} raycast={() => null}>
           <meshBasicMaterial color={wireColor} transparent opacity={0.75} />
         </mesh>
       )}

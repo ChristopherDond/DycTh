@@ -20,7 +20,7 @@ export function SmokePuff() {
   return (
     <group ref={gRef}>
       {[0, 1, 2].map((i) => (
-        <mesh key={i} position={[0, 0.02 + i * 0.012, 0]}>
+        <mesh key={i} position={[0, 0.02 + i * 0.012, 0]} raycast={() => null}>
           <sphereGeometry args={[0.006, 8, 8]} />
           <meshStandardMaterial color="#94a3b8" transparent opacity={0.45} />
         </mesh>
