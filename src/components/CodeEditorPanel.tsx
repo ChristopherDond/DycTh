@@ -1,9 +1,89 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { compileSketchRemote, fetchCapabilities, type CompileCapabilities } from '../sim/compileClient';
+import {
+  type CapabilitiesStatus,
+  type CompileCapabilities,
+  compileSketchRemote,
+  getInitialCapabilitiesSnapshot,
+  loadCapabilitiesOnce,
+} from '../sim/compileClient';
 import { computeSourceHash, sha256Hex } from '../sim/hash';
 import type { McuBoardType } from '../sim/mcu/types';
 import type { BinarySource } from '../sim/presets';
 import { Button, IconButton, cn } from '../ui';
+
+export interface EditorCompileState {
+  isRpi: boolean;
+  isEsp32: boolean;
+  capabilitiesState: CapabilitiesStatus;
+  compileUnavailable: boolean;
+  boardUnavailable: boolean;
+  allowExtraFiles: boolean;
+  unavailableMessage: string | null;
+  unavailableReason: string | null;
+}
+
+export function deriveEditorCompileState(
+  board: McuBoardType,
+  capabilitiesState: CapabilitiesStatus,
+  capabilities: CompileCapabilities | null,
+  capabilitiesReason: string | null,
+): EditorCompileState {
+  const isRpi = board === 'rpi_sbc';
+  const isEsp32 = board === 'esp32_devkit' || board === 'esp32_s3';
+  if (isRpi) {
+    return {
+      isRpi: true,
+      isEsp32: false,
+      capabilitiesState,
+      compileUnavailable: false,
+      boardUnavailable: false,
+      allowExtraFiles: true,
+      unavailableMessage: null,
+      unavailableReason: null,
+    };
+  }
+
+  if (capabilitiesState === 'loading') {
+    return {
+      isRpi: false,
+      isEsp32,
+      capabilitiesState,
+      compileUnavailable: true,
+      boardUnavailable: false,
+      allowExtraFiles: !isEsp32,
+      unavailableMessage: 'Verificando disponibilidade do compilador...',
+      unavailableReason: null,
+    };
+  }
+
+  if (capabilitiesState === 'unreachable') {
+    return {
+      isRpi: false,
+      isEsp32,
+      capabilitiesState,
+      compileUnavailable: true,
+      boardUnavailable: false,
+      allowExtraFiles: !isEsp32,
+      unavailableMessage: 'Compilador não configurado ou indisponível neste ambiente',
+      unavailableReason: capabilitiesReason,
+    };
+  }
+
+  const boardCap = capabilities?.boards[board];
+  const boardUnavailable = boardCap?.available === false;
+  return {
+    isRpi: false,
+    isEsp32,
+    capabilitiesState,
+    compileUnavailable: boardUnavailable,
+    boardUnavailable,
+    allowExtraFiles: !isEsp32 && (boardCap?.supportsExtraFiles ?? true),
+    unavailableMessage: boardUnavailable
+      ? (boardCap?.reason ?? 'Compilação indisponível para esta placa neste servidor.')
+      : null,
+    unavailableReason: null,
+  };
+}
 
 interface CodeEditorPanelProps {
   board?: McuBoardType;
@@ -55,21 +135,63 @@ export function CodeEditorPanel({
   const [newFileName, setNewFileName] = useState('');
   const [compiling, setCompiling] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [capabilities, setCapabilities] = useState<CompileCapabilities | null>(null);
+  const [capsSnapshot, setCapsSnapshot] = useState(getInitialCapabilitiesSnapshot);
   const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  const capabilitiesState = capsSnapshot.status;
+  const capabilities = capsSnapshot.capabilities;
+  const capabilitiesReason = capsSnapshot.reason;
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchCapabilities(controller.signal).then((caps) => {
-      if (!controller.signal.aborted && caps) setCapabilities(caps);
-    });
-    return () => controller.abort();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  const isEsp32 = board === 'esp32_devkit' || board === 'esp32_s3';
-  const boardCap = board !== 'rpi_sbc' ? capabilities?.boards[board] : undefined;
-  const compileUnavailable = board !== 'rpi_sbc' && (boardCap ? !boardCap.available : false);
-  const allowExtraFiles = !isEsp32 && (boardCap?.supportsExtraFiles ?? true);
+  useEffect(() => {
+    if (board === 'rpi_sbc' || capabilitiesState !== 'loading') return;
+    let active = true;
+    loadCapabilitiesOnce().then((result) => {
+      if (!active || !mountedRef.current) return;
+      if (result.status === 'ready') {
+        setCapsSnapshot({ status: 'ready', capabilities: result.capabilities, reason: null });
+      } else {
+        setCapsSnapshot({ status: 'unreachable', capabilities: null, reason: result.reason });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [board, capabilitiesState]);
+
+  const {
+    isRpi,
+    compileUnavailable,
+    boardUnavailable,
+    allowExtraFiles,
+    unavailableMessage,
+    unavailableReason,
+  } = deriveEditorCompileState(board, capabilitiesState, capabilities, capabilitiesReason);
+
+  const handleRetryCapabilities = useCallback(() => {
+    setCapsSnapshot({ status: 'loading', capabilities: null, reason: null });
+    loadCapabilitiesOnce({ force: true }).then((result) => {
+      if (!mountedRef.current) return;
+      if (result.status === 'ready') {
+        setCapsSnapshot({ status: 'ready', capabilities: result.capabilities, reason: null });
+      } else {
+        setCapsSnapshot({ status: 'unreachable', capabilities: null, reason: result.reason });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isRpi && (capabilitiesState === 'unreachable' || boardUnavailable) && autoCompileOnRun && onAutoCompileOnRunChange) {
+      onAutoCompileOnRunChange(false);
+    }
+  }, [autoCompileOnRun, boardUnavailable, capabilitiesState, isRpi, onAutoCompileOnRunChange]);
 
   useEffect(() => {
     if (activeFile !== mainFileName && !(activeFile in files)) {
@@ -138,8 +260,11 @@ export function CodeEditorPanel({
       setStatus({ ok: true, text: 'Script Python (+ módulos) carregado na Raspberry Pi SBC' });
       return true;
     }
-    if (compileUnavailable) {
-      setStatus({ ok: false, text: boardCap?.reason ?? 'Compilação indisponível para esta placa neste servidor.' });
+    if (capabilitiesState !== 'ready' || compileUnavailable) {
+      setStatus({
+        ok: false,
+        text: unavailableReason ?? unavailableMessage ?? 'Compilação indisponível neste servidor.',
+      });
       return false;
     }
     abortRef.current?.abort();
@@ -172,7 +297,7 @@ export function CodeEditorPanel({
       if (abortRef.current === controller) abortRef.current = null;
       setCompiling(false);
     }
-  }, [board, boardCap?.reason, code, compileUnavailable, files, onCompiledBinary]);
+  }, [board, capabilitiesState, code, compileUnavailable, files, onCompiledBinary, unavailableMessage, unavailableReason]);
 
   useEffect(() => {
     if (compileNowRef) compileNowRef.current = handleCompile;
@@ -201,12 +326,16 @@ export function CodeEditorPanel({
             size="xs"
             variant={compiling || compileUnavailable ? 'default' : isDirty ? 'warning' : 'primary'}
             onClick={handleCompile}
-            disabled={compiling || compileUnavailable}
-            title={compileUnavailable ? boardCap?.reason : undefined}
+            disabled={!isRpi && (compiling || compileUnavailable)}
+            title={
+              !isRpi && compileUnavailable
+                ? (unavailableReason ? `${unavailableMessage}: ${unavailableReason}` : (unavailableMessage ?? undefined))
+                : undefined
+            }
             className={cn(
               'text-[11px] font-semibold',
               compiling && 'cursor-wait',
-              (compiling || compileUnavailable) && 'bg-border-strong text-text-muted border-transparent',
+              !isRpi && (compiling || compileUnavailable) && 'bg-border-strong text-text-muted border-transparent',
             )}
           >
             {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
@@ -214,12 +343,43 @@ export function CodeEditorPanel({
         </div>
       </div>
 
-      {compileUnavailable && (
+      {!isRpi && capabilitiesState === 'loading' && (
         <div
           role="status"
           className="px-2 py-1 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary"
         >
-          {boardCap?.reason ?? 'Compilação indisponível neste servidor; use um preset.'}
+          Verificando disponibilidade do compilador...
+        </div>
+      )}
+
+      {!isRpi && capabilitiesState === 'unreachable' && (
+        <div
+          role="status"
+          className="px-2 py-1.5 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary flex flex-col gap-1"
+        >
+          <div className="font-medium text-text-primary">
+            Compilador não configurado ou indisponível neste ambiente
+          </div>
+          {capabilitiesReason && (
+            <div className="text-[10.5px] text-text-muted">{capabilitiesReason}</div>
+          )}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[10.5px] text-text-muted">
+              Presets e carregamento manual continuam disponíveis.
+            </span>
+            <Button size="xs" onClick={handleRetryCapabilities}>
+              Tentar novamente
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {!isRpi && capabilitiesState === 'ready' && boardUnavailable && unavailableMessage && (
+        <div
+          role="status"
+          className="px-2 py-1 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary"
+        >
+          {unavailableMessage}
         </div>
       )}
 
@@ -338,10 +498,15 @@ export function CodeEditorPanel({
         className="w-full box-border p-2 rounded-md bg-surface-deep border border-border-subtle text-slate-200 font-mono text-[11px] leading-[1.4] resize-y"
       />
       {board !== 'rpi_sbc' && onAutoCompileOnRunChange && (
-        <label className="flex items-center gap-1.5 text-[11px] text-text-muted cursor-pointer">
+        <label
+          className={cn(
+            'flex items-center gap-1.5 text-[11px] text-text-muted',
+            compileUnavailable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+          )}
+        >
           <input
             type="checkbox"
-            checked={autoCompileOnRun}
+            checked={compileUnavailable ? false : autoCompileOnRun}
             disabled={compileUnavailable}
             onChange={(e) => onAutoCompileOnRunChange(e.target.checked)}
           />

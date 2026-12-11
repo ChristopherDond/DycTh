@@ -104,28 +104,53 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
     await expect(page.getByRole('dialog', { name: 'Abrir projeto compartilhado?' })).toBeHidden();
   });
 
-  test('(f) compilação indisponível no servidor exibe mensagem acionável', async ({ page }) => {
+  test('(f) compilação não configurada/indisponível em produção degrada sem erro de rede e mantém presets/upload', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    let capabilitiesRequests = 0;
+    let compileRequests = 0;
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
     await page.route('**/api/capabilities', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          boards: {
-            arduino_uno: {
-              available: false,
-              supportsExtraFiles: true,
-              reason: 'arduino-cli indisponível no servidor mockado; use um preset.',
-            },
-          },
-        }),
-      });
+      capabilitiesRequests += 1;
+      await route.fulfill({ status: 404, body: 'Not Found' });
+    });
+    await page.route('**/api/compile', async (route) => {
+      compileRequests += 1;
+      await route.fulfill({ status: 404, body: 'Not Found' });
     });
 
     await page.goto('/');
     await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
-    await expect(page.getByText('arduino-cli indisponível no servidor mockado; use um preset.')).toBeVisible({
+
+    await expect(page.getByText('Compilador não configurado ou indisponível neste ambiente')).toBeVisible({
       timeout: 10_000,
     });
+    await expect(page.getByRole('button', { name: 'Compilar & Carregar' })).toBeDisabled();
+    await expect(page.getByLabel('Compilar automaticamente ao rodar')).toBeDisabled();
+
+    // Botão "Tentar novamente" e upload manual continuam disponíveis
+    const retryBtn = page.getByRole('button', { name: 'Tentar novamente' });
+    await expect(retryBtn).toBeVisible();
+    await retryBtn.click();
+    await expect(page.getByText('Compilador não configurado ou indisponível neste ambiente')).toBeVisible();
+    await expect(page.getByText('Carregar .hex')).toBeVisible();
+
+    // Execução de preset continua funcionando normalmente sem disparar /api/compile
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.getByRole('tab', { name: 'Serial' }).click();
+    await expect(page.getByRole('log')).toContainText(/ON|OFF/, { timeout: 30_000 });
+
+    expect(capabilitiesRequests).toBe(0);
+    expect(compileRequests).toBe(0);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 
   test('auditoria de acessibilidade WCAG 2.1 AA (tela inicial, bancada e diálogo de atalhos)', async ({ page }) => {
