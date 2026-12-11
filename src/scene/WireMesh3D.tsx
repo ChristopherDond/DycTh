@@ -9,10 +9,18 @@ interface WireMesh3DProps {
   components: PlacedComponent[];
   obstacles: ObstacleAABB[];
   selected: boolean;
+  interactive?: boolean;
   onSelect: (wireId: string) => void;
 }
 
-export function WireMesh3D({ wire, components, obstacles, selected, onSelect }: WireMesh3DProps) {
+export function WireMesh3D({
+  wire,
+  components,
+  obstacles,
+  selected,
+  interactive = true,
+  onSelect,
+}: WireMesh3DProps) {
   const [hovered, setHovered] = useState(false);
 
   const routeInfo = useMemo(() => {
@@ -70,6 +78,7 @@ export function WireMesh3D({ wire, components, obstacles, selected, onSelect }: 
     <group>
       <mesh
         geometry={routeInfo.geometry}
+        raycast={interactive ? undefined : () => null}
         onClick={(e) => {
           e.stopPropagation();
           onSelect(wire.id);
@@ -87,12 +96,12 @@ export function WireMesh3D({ wire, components, obstacles, selected, onSelect }: 
           roughness={0.35}
         />
       </mesh>
-      {/* Dupont connector boots */}
-      <mesh position={routeInfo.p1}>
+      {/* Dupont connector boots must not block shared pins or nearby breadboard holes */}
+      <mesh position={routeInfo.p1} raycast={() => null}>
         <boxGeometry args={[0.0028, 0.006, 0.0028]} />
         <meshStandardMaterial color="#0f172a" />
       </mesh>
-      <mesh position={routeInfo.p2}>
+      <mesh position={routeInfo.p2} raycast={() => null}>
         <boxGeometry args={[0.0028, 0.006, 0.0028]} />
         <meshStandardMaterial color="#0f172a" />
       </mesh>

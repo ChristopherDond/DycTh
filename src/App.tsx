@@ -951,7 +951,7 @@ export function App() {
 
             {pendingWireStart && (
               <div className="bg-accent-solid/90 text-white px-2.5 py-1.5 rounded-md text-xs pointer-events-auto flex items-center gap-2">
-                <span>Ligando fio de {pendingWireStart.pinId}... Clique no pino destino.</span>
+                <span>Ligando fio de {pendingWireStart.pinId}... Clique ou solte no pino destino.</span>
                 <Button size="xs" onClick={() => setPendingWireStart(null)}>
                   Esc
                 </Button>
