@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG } from '../../catalog/components';
@@ -9,7 +9,6 @@ interface BreadboardMeshProps {
   compId: string;
   draggingActive?: boolean;
   activeWirePinId?: string;
-  onPinClick: (cid: string, pid: string) => void;
   onPinPointerDown?: (cid: string, pid: string, clientX: number, clientY: number) => void;
   onPinPointerUp?: (cid: string, pid: string) => void;
   onHoverPin: (text: string | null) => void;
@@ -20,7 +19,6 @@ export function BreadboardMesh({
   compId,
   draggingActive,
   activeWirePinId,
-  onPinClick,
   onPinPointerDown,
   onPinPointerUp,
   onHoverPin,
@@ -32,7 +30,7 @@ export function BreadboardMesh({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const topTex = getBreadboardTopTexture();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const visualMesh = visualInstRef.current;
     const hitMesh = hitInstRef.current;
     const dummy = new THREE.Object3D();
@@ -43,13 +41,19 @@ export function BreadboardMesh({
         visualMesh.setMatrixAt(idx, dummy.matrix);
       }
       if (hitMesh) {
-        dummy.position.set(p.localPos[0], p.localPos[1] + 0.0002, p.localPos[2]);
+        dummy.position.set(p.localPos[0], p.localPos[1] + 0.0004, p.localPos[2]);
         dummy.updateMatrix();
         hitMesh.setMatrixAt(idx, dummy.matrix);
       }
     });
-    if (visualMesh) visualMesh.instanceMatrix.needsUpdate = true;
-    if (hitMesh) hitMesh.instanceMatrix.needsUpdate = true;
+    if (visualMesh) {
+      visualMesh.instanceMatrix.needsUpdate = true;
+      visualMesh.computeBoundingSphere();
+    }
+    if (hitMesh) {
+      hitMesh.instanceMatrix.needsUpdate = true;
+      hitMesh.computeBoundingSphere();
+    }
   }, [pins]);
 
   const connectedIndices = useMemo(() => {
@@ -96,10 +100,11 @@ export function BreadboardMesh({
         <meshStandardMaterial color="#0f172a" roughness={0.7} />
       </instancedMesh>
 
-      {/* 420 Instanced Invisible Wider Hit Targets for reliable clicks & drag-to-wire drops */}
+      {/* 420 Instanced Invisible Wider Hit Targets (pointerDown/pointerUp only — no onClick double-fire) */}
       <instancedMesh
         ref={hitInstRef}
         args={[undefined, undefined, pins.length]}
+        userData={{ isPinTarget: true }}
         onPointerDown={(e) => {
           if (e.button !== 0 || draggingActive) return;
           if (e.instanceId === undefined || !pins[e.instanceId]) return;
@@ -114,10 +119,6 @@ export function BreadboardMesh({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          if (draggingActive) return;
-          if (e.instanceId !== undefined && pins[e.instanceId]) {
-            onPinClick(compId, pins[e.instanceId].id);
-          }
         }}
         onPointerMove={(e) => {
           if (draggingActive) return;
@@ -136,7 +137,7 @@ export function BreadboardMesh({
           onHoverHole?.(null);
         }}
       >
-        <boxGeometry args={[0.0038, 0.0024, 0.0029]} />
+        <boxGeometry args={[0.004, 0.003, 0.0029]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </instancedMesh>
 

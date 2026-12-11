@@ -53,7 +53,6 @@ interface PartMesh3DProps {
   draggingActive?: boolean;
   onSelect: (id: string) => void;
   onStartDrag: (id: string, clientX: number, clientY: number) => void;
-  onPinClick: (componentId: string, pinId: string) => void;
   onPinPointerDown?: (componentId: string, pinId: string, clientX: number, clientY: number) => void;
   onPinPointerUp?: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
@@ -73,7 +72,6 @@ export function PartMesh3D({
   draggingActive,
   onSelect,
   onStartDrag,
-  onPinClick,
   onPinPointerDown,
   onPinPointerUp,
   onButtonPress,
@@ -95,6 +93,7 @@ export function PartMesh3D({
   const mcuDrive = telemetry.mcuOutputs[component.id];
 
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (e.intersections.some((hit) => Boolean(hit.object.userData?.isPinTarget))) return;
     e.stopPropagation();
     onSelect(component.id);
     if (!wiringActive && e.button === 0) {
@@ -126,7 +125,6 @@ export function PartMesh3D({
             compId={component.id}
             draggingActive={draggingActive}
             activeWirePinId={activeWirePinId}
-            onPinClick={onPinClick}
             onPinPointerDown={onPinPointerDown}
             onPinPointerUp={onPinPointerUp}
             onHoverPin={onHoverPin}
@@ -220,6 +218,7 @@ export function PartMesh3D({
       rotation={[0, component.rotationY, 0]}
       onPointerDown={handleBodyPointerDown}
       onClick={(e) => {
+        if (e.intersections.some((hit) => Boolean(hit.object.userData?.isPinTarget))) return;
         e.stopPropagation();
       }}
     >
@@ -270,11 +269,12 @@ export function PartMesh3D({
               : isHov
                 ? 0.0024
                 : 0.0017;
-          const hitRadius = isPinHighlighted || wiringActive || isCoarsePointer ? 0.0034 : 0.0026;
+          const hitRadius = isPinHighlighted || wiringActive || isCoarsePointer ? 0.0036 : 0.003;
           return (
             <group key={pin.id} position={pin.localPos}>
-              {/* Invisible generous hit target; stops pointerDown from dragging the part body */}
+              {/* Invisible generous hit target; pointerDown/pointerUp only (no onClick double-fire) */}
               <mesh
+                userData={{ isPinTarget: true }}
                 onPointerDown={(e) => {
                   if (e.button !== 0 || draggingActive) return;
                   e.stopPropagation();
@@ -287,8 +287,6 @@ export function PartMesh3D({
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (draggingActive) return;
-                  onPinClick(component.id, pin.id);
                 }}
                 onPointerOver={(e) => {
                   if (draggingActive) return;
@@ -320,8 +318,14 @@ export function PartMesh3D({
           );
         })}
 
-      {selected && (
-        <Html position={[0, def.size[1] + 0.022, 0]} center distanceFactor={0.6} zIndexRange={[10, 0]}>
+      {selected && !wiringActive && (
+        <Html
+          position={[0, def.size[1] + 0.022, 0]}
+          center
+          distanceFactor={0.6}
+          zIndexRange={[10, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
           <div
             style={{
               background: 'rgba(15, 23, 42, 0.92)',
