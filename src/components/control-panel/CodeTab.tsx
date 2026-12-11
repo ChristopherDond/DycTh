@@ -17,6 +17,7 @@ interface CodeTabProps {
   binarySource?: BinarySource;
   autoCompileOnRun: boolean;
   onAutoCompileOnRunChange: (enabled: boolean) => void;
+  onCompileAvailabilityChange?: (available: boolean) => void;
   compileNowRef: MutableRefObject<(() => Promise<boolean>) | null>;
   onUpdateComponent: (id: string, patch: Partial<PlacedComponent>) => void;
   onLiveUpdate: (id: string, patch: Partial<PlacedComponent>) => void;
@@ -114,6 +115,7 @@ export function CodeTab({
   binarySource,
   autoCompileOnRun,
   onAutoCompileOnRunChange,
+  onCompileAvailabilityChange,
   compileNowRef,
   onUpdateComponent,
   onLiveUpdate,
@@ -232,6 +234,7 @@ export function CodeTab({
         binarySource={isRpi ? undefined : binarySource}
         autoCompileOnRun={isRpi ? undefined : autoCompileOnRun}
         onAutoCompileOnRunChange={isRpi ? undefined : onAutoCompileOnRunChange}
+        onCompileAvailabilityChange={isRpi ? undefined : onCompileAvailabilityChange}
         compileNowRef={isRpi ? undefined : compileNowRef}
         onChange={(code) => onLiveUpdate(activeMcu.id, { props: { ...activeMcu.props, code } })}
         onFilesChange={(files) => onLiveUpdate(activeMcu.id, { props: { ...activeMcu.props, files } })}
