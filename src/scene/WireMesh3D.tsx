@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import { computeRouteLengthMm, computeWireRoute, type ObstacleAABB } from './wireRouting';
+import { resolveMeshRaycast } from './breadboardWireHelper';
 
 interface WireMesh3DProps {
   wire: WireConnection;
@@ -74,16 +76,21 @@ export function WireMesh3D({
 
   if (!routeInfo) return null;
 
+  const hasPinTargetAlongRay = (e: ThreeEvent<MouseEvent | PointerEvent>) =>
+    e.intersections.some((hit) => Boolean(hit.object.userData?.isPinTarget));
+
   return (
     <group>
       <mesh
         geometry={routeInfo.geometry}
-        raycast={interactive ? undefined : () => null}
+        raycast={resolveMeshRaycast(interactive)}
         onClick={(e) => {
+          if (hasPinTargetAlongRay(e)) return;
           e.stopPropagation();
           onSelect(wire.id);
         }}
         onPointerOver={(e) => {
+          if (hasPinTargetAlongRay(e)) return;
           e.stopPropagation();
           setHovered(true);
         }}

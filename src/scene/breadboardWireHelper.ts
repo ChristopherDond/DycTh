@@ -1,7 +1,10 @@
+import * as THREE from 'three';
 import { COMPONENT_CATALOG } from '../catalog/components';
 import { getBreadboardBusKey } from '../sim/solver/graph';
 
 export const PIN_DRAG_THRESHOLD_PX = 4;
+export const WIRE_PREVIEW_PLANE_Y = 0.01;
+export const WIRE_PREVIEW_MAX_ARCH = 0.036;
 
 export interface PinTarget {
   componentId: string;
@@ -24,7 +27,49 @@ export interface PinMoveResult {
 export interface PinReleaseResult {
   action: 'none' | 'click' | 'connect' | 'cancel';
   target?: PinTarget;
-  suppressNextClick: boolean;
+}
+
+const wireHorizontalPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WIRE_PREVIEW_PLANE_Y);
+const tmpNdc = new THREE.Vector2();
+const tmpRaycaster = new THREE.Raycaster();
+const tmpHit = new THREE.Vector3();
+
+/**
+ * Projects screen pointer coordinates onto the horizontal workbench wiring plane (`y = 0.01 m`)
+ * so the live preview wire stays low over the table instead of climbing background/helper rays.
+ */
+export function projectPointerToWirePlane(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+  camera: THREE.Camera,
+): [number, number, number] | null {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  tmpNdc.set(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -(((clientY - rect.top) / rect.height) * 2 - 1),
+  );
+  tmpRaycaster.setFromCamera(tmpNdc, camera);
+  const hit = tmpRaycaster.ray.intersectPlane(wireHorizontalPlane, tmpHit);
+  if (!hit) return null;
+  const clampedX = Math.max(-0.34, Math.min(0.34, hit.x));
+  const clampedZ = Math.max(-0.26, Math.min(0.26, hit.z));
+  return [clampedX, WIRE_PREVIEW_PLANE_Y, clampedZ];
+}
+
+const noopRaycast: THREE.Object3D['raycast'] = () => {};
+
+/**
+ * Returns a valid Three.js `Mesh.raycast` function without ever returning `undefined`
+ * (returning `undefined` in R3F overwrites the instance `mesh.raycast` property and crashes `Raycaster`).
+ */
+export function resolveMeshRaycast(interactive: boolean): THREE.Object3D['raycast'] {
+  return interactive ? THREE.Mesh.prototype.raycast : noopRaycast;
+}
+
+/** Computes a low, natural jumper arch height in meters (capped so long drags never fly upward). */
+export function computePreviewWireArch(distanceMeters: number): number {
+  return Math.min(WIRE_PREVIEW_MAX_ARCH, Math.max(0.01, distanceMeters * 0.25));
 }
 
 const breadboardConnectedIdsCache = new Map<string, string[]>();
@@ -131,31 +176,31 @@ export function endPinPress(
   hasPendingWire: boolean,
 ): PinReleaseResult {
   if (!state) {
-    return { action: 'none', suppressNextClick: false };
+    if (hasPendingWire && releaseTarget) {
+      return { action: 'connect', target: releaseTarget };
+    }
+    return { action: 'none' };
   }
   if (!state.moved) {
     return {
       action: 'click',
       target: releaseTarget ?? state.origin,
-      suppressNextClick: true,
     };
   }
   if (!releaseTarget) {
-    return { action: 'none', suppressNextClick: true };
+    return { action: 'none' };
   }
   if (state.startedWireDuringDrag && isSamePinTarget(state.origin, releaseTarget)) {
     return {
       action: 'cancel',
       target: releaseTarget,
-      suppressNextClick: true,
     };
   }
   if (state.startedWireDuringDrag || hasPendingWire) {
     return {
       action: 'connect',
       target: releaseTarget,
-      suppressNextClick: true,
     };
   }
-  return { action: 'none', suppressNextClick: true };
+  return { action: 'none' };
 }
