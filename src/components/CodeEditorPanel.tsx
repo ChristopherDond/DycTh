@@ -93,6 +93,7 @@ interface CodeEditorPanelProps {
   binarySource?: BinarySource;
   autoCompileOnRun?: boolean;
   onAutoCompileOnRunChange?: (enabled: boolean) => void;
+  onCompileAvailabilityChange?: (available: boolean) => void;
   compileNowRef?: MutableRefObject<(() => Promise<boolean>) | null>;
   onChange: (code: string) => void;
   onFilesChange?: (files: Record<string, string>) => void;
@@ -123,6 +124,7 @@ export function CodeEditorPanel({
   binarySource,
   autoCompileOnRun = false,
   onAutoCompileOnRunChange,
+  onCompileAvailabilityChange,
   compileNowRef,
   onChange,
   onFilesChange,
@@ -188,10 +190,8 @@ export function CodeEditorPanel({
   }, []);
 
   useEffect(() => {
-    if (!isRpi && (capabilitiesState === 'unreachable' || boardUnavailable) && autoCompileOnRun && onAutoCompileOnRunChange) {
-      onAutoCompileOnRunChange(false);
-    }
-  }, [autoCompileOnRun, boardUnavailable, capabilitiesState, isRpi, onAutoCompileOnRunChange]);
+    onCompileAvailabilityChange?.(!isRpi && capabilitiesState === 'ready' && !compileUnavailable);
+  }, [capabilitiesState, compileUnavailable, isRpi, onCompileAvailabilityChange]);
 
   useEffect(() => {
     if (activeFile !== mainFileName && !(activeFile in files)) {
@@ -300,11 +300,12 @@ export function CodeEditorPanel({
   }, [board, capabilitiesState, code, compileUnavailable, files, onCompiledBinary, unavailableMessage, unavailableReason]);
 
   useEffect(() => {
-    if (compileNowRef) compileNowRef.current = handleCompile;
+    if (!compileNowRef) return;
+    compileNowRef.current = !isRpi && capabilitiesState === 'ready' && !compileUnavailable ? handleCompile : null;
     return () => {
-      if (compileNowRef) compileNowRef.current = null;
+      compileNowRef.current = null;
     };
-  }, [compileNowRef, handleCompile]);
+  }, [capabilitiesState, compileNowRef, compileUnavailable, handleCompile, isRpi]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
