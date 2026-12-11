@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
 
+FROM emscripten/emsdk:7.0.1 AS emsdk
+
 FROM node:20-bookworm-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.server.json ./
@@ -11,20 +13,30 @@ FROM node:20-bookworm-slim AS runtime
 ARG TARGETARCH
 WORKDIR /app
 
-# Install curl/ca-certificates, then arduino-cli for linux/amd64 or linux/arm64.
+# Install curl/ca-certificates/python3 (required by em++/wasm-opt) and arduino-cli for linux/amd64 or linux/arm64.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl tar gzip \
+  && apt-get install -y --no-install-recommends ca-certificates curl tar gzip python3 \
   && rm -rf /var/lib/apt/lists/* \
   && CLI_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo "ARM64" || echo "64bit") \
   && curl -fsSL "https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Linux_${CLI_ARCH}.tar.gz" \
      | tar -xz -C /usr/local/bin arduino-cli \
   && chmod +x /usr/local/bin/arduino-cli
 
+# Copy pinned Emscripten 7.0.1 + Binaryen toolchain for local @hdevlop/esp32-wasm builds (no Docker-in-Docker).
+COPY --from=emsdk /emsdk/upstream /emsdk/upstream
+COPY --from=emsdk /emsdk/.emscripten /emsdk/.emscripten
+COPY --from=emsdk /emsdk/node /emsdk/node
+
 RUN useradd -m -u 10001 -s /usr/sbin/nologin dycth
 
 ENV ARDUINO_DIRECTORIES_DATA=/home/dycth/.arduino15 \
     ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/arduino-downloads \
     ARDUINO_DIRECTORIES_USER=/home/dycth/Arduino \
+    EM_CONFIG=/emsdk/.emscripten \
+    EM_CACHE=/tmp/emscripten-cache \
+    ESP32_WASM_EMSDK=local \
+    ESP32_WASM_CACHE_DIR=/tmp/dycth-esp32-wasm-cache \
+    PATH="/emsdk/upstream/emscripten:/emsdk/upstream/bin:${PATH}" \
     NODE_ENV=production \
     PORT=8787 \
     HOST=0.0.0.0 \

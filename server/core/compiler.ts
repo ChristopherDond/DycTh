@@ -112,9 +112,110 @@ export async function runArduinoCli(
   }
 }
 
+export type Esp32BuildFn = (
+  source: string,
+  opts: {
+    fileName?: string;
+    cacheDir?: string;
+    keep?: boolean;
+    emsdk?: 'docker' | 'local';
+    env?: Record<string, string | undefined>;
+    timeoutMs?: number;
+    jobs?: number;
+  },
+) => Promise<Uint8Array>;
+
+async function defaultBuildEsp32Wasm(
+  source: string,
+  opts: Parameters<Esp32BuildFn>[1],
+): Promise<Uint8Array> {
+  const mod = (await import('@hdevlop/esp32-wasm/build')) as unknown as {
+    buildSketchAsync: (src: string, o: Parameters<Esp32BuildFn>[1]) => Promise<Uint8Array>;
+  };
+  return mod.buildSketchAsync(source, opts);
+}
+
+export async function runEsp32Wasm(
+  code: string,
+  opts: {
+    timeoutMs?: number;
+    esp32CacheDir?: string;
+    emCacheDir?: string;
+    buildEsp32?: Esp32BuildFn;
+  } = {},
+): Promise<{ binary: string; format: CompileFormat; stdout: string }> {
+  const timeoutMs = opts.timeoutMs ?? 45_000;
+  const esp32CacheDir =
+    opts.esp32CacheDir ?? process.env.ESP32_WASM_CACHE_DIR ?? join(tmpdir(), 'dycth-esp32-wasm-cache');
+  const emCacheDir = opts.emCacheDir ?? process.env.EM_CACHE ?? join(tmpdir(), 'dycth-emscripten-cache');
+  const buildEsp32 = opts.buildEsp32 ?? defaultBuildEsp32Wasm;
+
+  await mkdir(esp32CacheDir, { recursive: true });
+  await mkdir(emCacheDir, { recursive: true });
+
+  try {
+    const wasmBytes = await buildEsp32(code, {
+      fileName: 'sketch.ino',
+      cacheDir: esp32CacheDir,
+      keep: false,
+      emsdk: 'local',
+      env: { ...process.env, EM_CACHE: emCacheDir },
+      timeoutMs,
+      jobs: 1,
+    });
+    return {
+      binary: Buffer.from(wasmBytes).toString('base64'),
+      format: 'wasm',
+      stdout: '',
+    };
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException & { timedOut?: boolean; log?: string };
+    if (e.timedOut) {
+      throw new CompileTimeoutError(timeoutMs);
+    }
+    if (e.code === 'ENOENT') {
+      throw new CompileFailedError(
+        BOARD_SPECS.esp32_devkit.unsupportedReason ??
+          'Toolchain Emscripten (em++/wasm-opt/python3) indisponível neste servidor.',
+        503,
+      );
+    }
+    const rawMsg = e.log || e.message || 'Falha na compilação ESP32-WASM.';
+    throw new CompileFailedError(sanitizeStderr(rawMsg, esp32CacheDir) || 'Falha na compilação ESP32-WASM.', 422);
+  }
+}
+
 const CLI_BOARDS: CompileBoard[] = ['arduino_uno', 'arduino_nano', 'arduino_mega', 'rpi_pico', 'rpi_pico_w'];
 
-/** Probes arduino-cli and installed cores without ever throwing; unavailable boards are reported cleanly. */
+async function probeEsp32Toolchain(exec: ExecCommandFn): Promise<{ available: boolean; coreVersion?: string }> {
+  try {
+    const [emRes, wasmOptRes, pyRes] = await Promise.all([
+      exec('em++', ['--version'], { timeout: 5_000 }),
+      exec('wasm-opt', ['--version'], { timeout: 5_000 }),
+      exec('python3', ['--version'], { timeout: 5_000 }),
+    ]);
+    const emOut = `${emRes.stdout}\n${emRes.stderr}`;
+    const wasmOptOut = `${wasmOptRes.stdout}\n${wasmOptRes.stderr}`;
+    const pyOut = `${pyRes.stdout}\n${pyRes.stderr}`;
+
+    const isEm = /emscripten|emcc/i.test(emOut);
+    const isWasmOpt = /wasm-opt/i.test(wasmOptOut);
+    const isPy = /python\s+3\./i.test(pyOut);
+    if (!isEm || !isWasmOpt || !isPy) {
+      return { available: false };
+    }
+
+    const verMatch = /(\d+\.\d+\.\d+)/.exec(emOut);
+    return {
+      available: true,
+      coreVersion: `esp32-wasm+emcc-${verMatch ? verMatch[1] : 'local'}`,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
+/** Probes arduino-cli, installed cores, and Emscripten/Binaryen toolchain without ever throwing. */
 export async function probeCapabilities(exec: ExecCommandFn = defaultExecCommand): Promise<CapabilitiesResponse> {
   const boards: Record<CompileBoard, BoardCapability> = {
     arduino_uno: { available: false, fqbn: BOARD_SPECS.arduino_uno.fqbn, supportsExtraFiles: true },
@@ -124,7 +225,7 @@ export async function probeCapabilities(exec: ExecCommandFn = defaultExecCommand
     rpi_pico_w: { available: false, fqbn: BOARD_SPECS.rpi_pico_w.fqbn, supportsExtraFiles: true },
     esp32_devkit: {
       available: false,
-      fqbn: null,
+      fqbn: BOARD_SPECS.esp32_devkit.fqbn,
       supportsExtraFiles: false,
       reason: BOARD_SPECS.esp32_devkit.unsupportedReason,
     },
@@ -135,6 +236,16 @@ export async function probeCapabilities(exec: ExecCommandFn = defaultExecCommand
       reason: BOARD_SPECS.esp32_s3.unsupportedReason,
     },
   };
+
+  const esp32Probe = await probeEsp32Toolchain(exec);
+  if (esp32Probe.available) {
+    boards.esp32_devkit = {
+      available: true,
+      fqbn: BOARD_SPECS.esp32_devkit.fqbn,
+      coreVersion: esp32Probe.coreVersion,
+      supportsExtraFiles: false,
+    };
+  }
 
   let arduinoCliVersion: string | null = null;
   try {
@@ -181,9 +292,12 @@ export async function probeCapabilities(exec: ExecCommandFn = defaultExecCommand
 export interface CompileSketchOptions {
   cache?: CompileCache;
   cacheDir?: string;
+  esp32CacheDir?: string;
+  emCacheDir?: string;
   coreVersion?: string;
   timeoutMs?: number;
   exec?: ExecCommandFn;
+  buildEsp32?: Esp32BuildFn;
   workRootDir?: string;
   compilers?: Partial<Record<CompileBoard, BoardCompilerFn>>;
 }
@@ -207,7 +321,7 @@ export async function compileSketchWithCache(
   if (!spec.fqbn && !customCompiler) {
     throw new ValidationError(spec.unsupportedReason ?? `Placa "${req.board}" indisponível para compilação.`, 400);
   }
-  if (!spec.fqbn && Object.keys(cleanFiles).length > 0) {
+  if ((req.board === 'esp32_devkit' || req.board === 'esp32_s3') && Object.keys(cleanFiles).length > 0 && !customCompiler) {
     throw new ValidationError('Arquivos extras não são suportados para placas ESP32.', 400);
   }
 
@@ -236,11 +350,18 @@ export async function compileSketchWithCache(
 
   const built = customCompiler
     ? await customCompiler(req.code, Object.keys(cleanFiles).length > 0 ? cleanFiles : undefined)
-    : await runArduinoCli(spec.fqbn!, req.code, cleanFiles, {
-        timeoutMs: opts.timeoutMs,
-        exec: opts.exec,
-        workRootDir: opts.workRootDir,
-      });
+    : req.board === 'esp32_devkit'
+      ? await runEsp32Wasm(req.code, {
+          timeoutMs: opts.timeoutMs,
+          esp32CacheDir: opts.esp32CacheDir,
+          emCacheDir: opts.emCacheDir,
+          buildEsp32: opts.buildEsp32,
+        })
+      : await runArduinoCli(spec.fqbn!, req.code, cleanFiles, {
+          timeoutMs: opts.timeoutMs,
+          exec: opts.exec,
+          workRootDir: opts.workRootDir,
+        });
 
   if (cache) {
     await cache.set(hash, { binary: built.binary, format: built.format, stdout: built.stdout });

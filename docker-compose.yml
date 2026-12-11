@@ -19,17 +19,19 @@ services:
       HOST: "0.0.0.0"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-https://seu-app.vercel.app}"
       COMPILE_CONCURRENCY: "${COMPILE_CONCURRENCY:-1}"
-      COMPILE_TIMEOUT_MS: "${COMPILE_TIMEOUT_MS:-30000}"
+      COMPILE_TIMEOUT_MS: "${COMPILE_TIMEOUT_MS:-45000}"
       RATE_LIMIT_WINDOW_MS: "${RATE_LIMIT_WINDOW_MS:-60000}"
       RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-20}"
       COMPILE_CACHE_DIR: "/tmp/dycth-compile-cache"
+      ESP32_WASM_CACHE_DIR: "/tmp/dycth-esp32-wasm-cache"
+      EM_CACHE: "/tmp/emscripten-cache"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=512m
+      - /tmp:rw,noexec,nosuid,size=768m
     deploy:
       resources:
         limits:
           cpus: "2.0"
-          memory: 1536M
+          memory: 2048M
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

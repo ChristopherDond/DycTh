@@ -9,6 +9,7 @@ import {
   CompileTimeoutError,
   probeCapabilities,
   type CompileSketchOptions,
+  type Esp32BuildFn,
 } from '../core/compiler.js';
 import { COMPILE_LIMITS, ValidationError } from '../core/sanitize.js';
 import type { CapabilitiesResponse, ExecCommandFn } from '../core/types.js';
@@ -31,6 +32,7 @@ export interface CompileServerOptions {
   cacheMaxAgeMs?: number;
   cors?: CorsConfig;
   exec?: ExecCommandFn;
+  buildEsp32?: Esp32BuildFn;
   compilers?: CompileSketchOptions['compilers'];
   probeFn?: () => Promise<CapabilitiesResponse>;
   logger?: (entry: Record<string, unknown>) => void;
@@ -186,6 +188,7 @@ export function createCompileServer(opts: CompileServerOptions = {}): Server {
           coreVersion: boardCap?.coreVersion ?? 'default',
           timeoutMs,
           exec: opts.exec,
+          buildEsp32: opts.buildEsp32,
           compilers: opts.compilers,
         }),
       );
