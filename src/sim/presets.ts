@@ -664,7 +664,8 @@ void loop() {
     'Anda para frente, lê o ultrassônico em D9/D10 e gira ao detectar obstáculo < 0.40m.',
     `// Pinos: IN1=2, IN2=4, ENA=5 | IN3=7, IN4=8, ENB=6 | TRIG=9, ECHO=10
 void setup() {
-  for (int p : {2, 4, 5, 6, 7, 8, 9, 13}) pinMode(p, OUTPUT);
+  const int pins[] = {2, 4, 5, 6, 7, 8, 9, 13};
+  for (int p : pins) pinMode(p, OUTPUT);
   pinMode(10, INPUT);
   Serial.begin(9600);
 }
@@ -674,8 +675,8 @@ void loop() {
   digitalWrite(5, HIGH); digitalWrite(6, HIGH);
   if (distCm > 0 && distCm < 40) {
     digitalWrite(13, HIGH);
-    digitalWrite(2, HIGH); digitalWrite(4, LOW);
-    digitalWrite(7, LOW);  digitalWrite(8, HIGH);
+    digitalWrite(2, LOW);  digitalWrite(4, HIGH);
+    digitalWrite(7, HIGH); digitalWrite(8, LOW);
     Serial.println("OBS");
   } else {
     digitalWrite(13, LOW);
@@ -693,7 +694,8 @@ void loop() {
     'Segue a faixa preta usando sensores IR em A0 (esq) e A1 (dir).',
     `// Pinos IR: A0 (Esq), A1 (Dir) | HIGH = linha preta detectada
 void setup() {
-  for (int p : {2, 4, 5, 6, 7, 8}) pinMode(p, OUTPUT);
+  const int pins[] = {2, 4, 5, 6, 7, 8, 13};
+  for (int p : pins) pinMode(p, OUTPUT);
   pinMode(A0, INPUT); pinMode(A1, INPUT);
   Serial.begin(9600);
 }
@@ -702,14 +704,17 @@ void loop() {
   bool irR = digitalRead(A1);
   digitalWrite(5, HIGH); digitalWrite(6, HIGH);
   if (irL && !irR) {
+    digitalWrite(13, HIGH);
     digitalWrite(2, LOW);  digitalWrite(4, HIGH);
     digitalWrite(7, HIGH); digitalWrite(8, LOW);
     Serial.println("LFT");
   } else if (!irL && irR) {
+    digitalWrite(13, HIGH);
     digitalWrite(2, HIGH); digitalWrite(4, LOW);
     digitalWrite(7, LOW);  digitalWrite(8, HIGH);
     Serial.println("RGT");
   } else {
+    digitalWrite(13, LOW);
     digitalWrite(2, HIGH); digitalWrite(4, LOW);
     digitalWrite(7, HIGH); digitalWrite(8, LOW);
     Serial.println("FWD");
@@ -723,7 +728,8 @@ void loop() {
     'Motor Test (Frente & Giro)',
     'Alterna entre andar para frente (FWD) e girar no eixo (TRN) sem usar sensores.',
     `void setup() {
-  for (int p : {2, 4, 5, 6, 7, 8, 13}) pinMode(p, OUTPUT);
+  const int pins[] = {2, 4, 5, 6, 7, 8, 13};
+  for (int p : pins) pinMode(p, OUTPUT);
   Serial.begin(9600);
 }
 void loop() {
@@ -746,17 +752,23 @@ void loop() {
     'Uno OLED SSD1306 (I2C A4/A5)',
     'Inicializa display OLED 0x3C via barramento TWI/I2C e desenha padrão gráfico ao vivo.',
     `#include <Wire.h>
-void oledCmd(uint8_t c) { Wire.beginTransmission(0x3C); Wire.write(0x00); Wire.write(c); Wire.endTransmission(); }
 void setup() {
   pinMode(13, OUTPUT);
   Wire.begin(); // SDA=A4, SCL=A5
-  oledCmd(0xAF); // Display ON
+  const uint8_t initCmds[] = {0x00, 0x20, 0x00, 0x21, 0, 127, 0x22, 0, 7, 0xAF};
+  Wire.beginTransmission(0x3C);
+  for (uint8_t c : initCmds) Wire.write(c);
+  Wire.endTransmission();
 }
 void loop() {
-  Wire.beginTransmission(0x3C);
-  Wire.write(0x40);
-  for (uint8_t i = 0; i < 16; i++) Wire.write(0xAA);
-  Wire.endTransmission();
+  uint8_t pattern = 0xAA;
+  for (uint8_t blk = 0; blk < 64; blk++) {
+    Wire.beginTransmission(0x3C);
+    Wire.write(0x40);
+    for (uint8_t i = 0; i < 16; i++) Wire.write(pattern);
+    Wire.endTransmission();
+    pattern ^= 0xFF;
+  }
   digitalWrite(13, !digitalRead(13));
   delay(200);
 }`,

@@ -192,7 +192,7 @@ describe('simWorker runtime', () => {
     });
 
     const serials: string[] = [];
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 20; i++) {
       runtime.handleMessage({
         type: 'tick',
         durationUs: 20_000,

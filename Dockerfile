@@ -32,6 +32,7 @@ RUN useradd -m -u 10001 -s /usr/sbin/nologin dycth
 ENV ARDUINO_DIRECTORIES_DATA=/home/dycth/.arduino15 \
     ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/arduino-downloads \
     ARDUINO_DIRECTORIES_USER=/home/dycth/Arduino \
+    XDG_CACHE_HOME=/tmp/xdg-cache \
     EM_CONFIG=/emsdk/.emscripten \
     EM_CACHE=/tmp/emscripten-cache \
     ESP32_WASM_EMSDK=local \
@@ -57,7 +58,10 @@ USER root
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist-server ./dist-server
-RUN chown -R dycth:dycth /app
+# Pre-warm Emscripten system libs and @hdevlop/esp32-wasm core objects so first user compile runs in <1s.
+RUN mkdir -p /opt/emscripten-cache /opt/esp32-wasm-cache \
+  && EM_CACHE=/opt/emscripten-cache node -e "import('@hdevlop/esp32-wasm/build').then(m => m.buildSketchAsync('void setup(){} void loop(){}', { emsdk: 'local', keep: false, cacheDir: '/opt/esp32-wasm-cache', jobs: 2, timeoutMs: 180000 }))" \
+  && chown -R dycth:dycth /app /opt/emscripten-cache /opt/esp32-wasm-cache
 
 USER dycth
 EXPOSE 8787
@@ -65,4 +69,4 @@ EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "dist-server/compile-service/server.js"]
+CMD ["sh", "-c", "mkdir -p /tmp/xdg-cache /tmp/emscripten-cache /tmp/dycth-esp32-wasm-cache && cp -rn /opt/emscripten-cache/. /tmp/emscripten-cache/ 2>/dev/null || true && cp -rn /opt/esp32-wasm-cache/. /tmp/dycth-esp32-wasm-cache/ 2>/dev/null || true && exec node dist-server/compile-service/server.js"]

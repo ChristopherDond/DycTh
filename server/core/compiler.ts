@@ -34,7 +34,11 @@ export class CompileFailedError extends Error {
 
 export const defaultExecCommand: ExecCommandFn = (cmd, args, opts) =>
   new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: opts.timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const env = {
+      ...process.env,
+      XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(tmpdir(), 'dycth-xdg-cache'),
+    };
+    execFile(cmd, args, { timeout: opts.timeout, maxBuffer: 4 * 1024 * 1024, env }, (err, stdout, stderr) => {
       if (err) {
         const nodeErr = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string };
         reject(
@@ -62,10 +66,12 @@ export async function runArduinoCli(
   const workDir = await mkdtemp(join(opts.workRootDir ?? tmpdir(), 'dycth-cli-'));
   const sketchDir = join(workDir, 'sketch');
   const outDir = join(workDir, 'out');
+  const buildDir = join(workDir, 'build');
 
   try {
     await mkdir(sketchDir, { recursive: true });
     await mkdir(outDir, { recursive: true });
+    await mkdir(buildDir, { recursive: true });
     await writeFile(join(sketchDir, 'sketch.ino'), code, 'utf8');
     for (const [fname, fcontent] of Object.entries(files)) {
       await writeFile(join(sketchDir, fname), fcontent, 'utf8');
@@ -73,9 +79,13 @@ export async function runArduinoCli(
 
     let stdout: string;
     try {
-      const res = await exec('arduino-cli', ['compile', '--fqbn', fqbn, '--output-dir', outDir, sketchDir], {
-        timeout: timeoutMs,
-      });
+      const res = await exec(
+        'arduino-cli',
+        ['compile', '--fqbn', fqbn, '--build-path', buildDir, '--output-dir', outDir, sketchDir],
+        {
+          timeout: timeoutMs,
+        },
+      );
       stdout = res.stdout;
     } catch (err) {
       const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string; stderr?: string };
@@ -161,7 +171,7 @@ export async function runEsp32Wasm(
       emsdk: 'local',
       env: { ...process.env, EM_CACHE: emCacheDir },
       timeoutMs,
-      jobs: 1,
+      jobs: 2,
     });
     return {
       binary: Buffer.from(wasmBytes).toString('base64'),

@@ -355,7 +355,8 @@ export class AvrUnoRunner implements McuRunner {
         this.uartTxCallback?.(spec.txPin, b);
       };
       usart.onLineTransmit = (line: string) => {
-        this.serialBuffer.push(spec.label ? `[${spec.label}] ${line}` : line);
+        const clean = line.replace(/\r$/, '');
+        this.serialBuffer.push(spec.label ? `[${spec.label}] ${clean}` : clean);
       };
     }
 
