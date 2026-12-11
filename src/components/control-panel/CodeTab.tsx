@@ -228,6 +228,8 @@ export function CodeTab({
 
       <CodeEditorPanel
         board={presetCfg?.board ?? 'arduino_uno'}
+        mcuId={activeMcu.id}
+        binaryPayload={activeMcu.props?.hexOrBin}
         code={activeMcu.props?.code ?? ''}
         files={activeMcu.props?.files}
         isDirty={isRpi ? undefined : isCodeDirty}
