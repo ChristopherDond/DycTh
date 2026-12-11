@@ -25,17 +25,19 @@ export const BOARD_SPECS: Record<CompileBoard, BoardSpec> = {
   rpi_pico_w: { board: 'rpi_pico_w', fqbn: 'rp2040:rp2040:rpipicow', coreId: 'rp2040:rp2040', defaultFormat: 'uf2' },
   esp32_devkit: {
     board: 'esp32_devkit',
-    fqbn: null,
-    coreId: null,
+    fqbn: 'esp32:wasm:esp32_devkit',
+    coreId: 'esp32-wasm',
     defaultFormat: 'wasm',
-    unsupportedReason: 'Compilação ESP32 indisponível neste servidor; use um preset ou carregue um .wasm.',
+    unsupportedReason:
+      'ESP32: toolchain Emscripten (em++/wasm-opt/python3) indisponível neste servidor; execute presets ou carregue um .wasm compilado fora do app.',
   },
   esp32_s3: {
     board: 'esp32_s3',
     fqbn: null,
     coreId: null,
     defaultFormat: 'wasm',
-    unsupportedReason: 'Compilação ESP32-S3 indisponível neste servidor; use um preset ou carregue um .wasm.',
+    unsupportedReason:
+      'ESP32-S3: compilação remota indisponível (@hdevlop/esp32-wasm modela apenas ESP32 clássico); execute presets ou carregue um .wasm.',
   },
 };
 

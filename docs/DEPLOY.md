@@ -53,7 +53,16 @@ curl -s http://127.0.0.1:8787/healthz
 curl -s http://127.0.0.1:8787/capabilities
 ```
 
-Se algum core (ex.: `rp2040:rp2040`) não tiver pacote para `aarch64`, o serviço sobe normalmente e reporta `available: false` em `/capabilities`; o front desabilita aquela placa com explicação.
+Se algum core (ex.: `rp2040:rp2040`) ou o toolchain Emscripten (`em++`/`wasm-opt`) não estiver disponível no host, o serviço sobe normalmente e reporta `available: false` em `/capabilities`; o front desabilita aquela placa com explicação.
+
+### Suporte ao ESP32 (`esp32_devkit` vs `esp32_s3`)
+
+- **`esp32_devkit`:** a imagem Docker inclui `emscripten/emsdk:7.0.1` (`linux/arm64` e `linux/amd64`) + `python3` para que `@hdevlop/esp32-wasm/build` compile sketches `.ino` para `.wasm` em modo `emsdk: 'local'` (sem Docker-in-Docker), com cache de objetos em `/tmp/dycth-esp32-wasm-cache`. A primeira compilação após subir o container pode levar ~15–30 s para aquecer os objetos do core; mantenha `COMPILE_TIMEOUT_MS=45000` (ou `60000`) e `COMPILE_CONCURRENCY=1`. **Observação:** o build real do container com `emscripten/emsdk:7.0.1` em ARM64 deve ser validado diretamente na VM alvo.
+- **`esp32_s3` e compilação externa manual:** `@hdevlop/esp32-wasm` compila apenas para ESP32 clássico (`GPIO 0–39`), por isso `esp32_s3` continua bloqueado para compilação remota. Para gerar um `.wasm` localmente fora do app (ex.: usando Docker no seu computador):
+  ```bash
+  node node_modules/@hdevlop/esp32-wasm/tools/build.mjs sketch.ino -o sketch.wasm
+  ```
+  Em seguida, na aba **Código** do DycTh 3D, use **Carregar .wasm (@hdevlop/esp32-wasm)** ou execute os presets prontos.
 
 ## 3. Reverse proxy com TLS (Caddy)
 
@@ -87,4 +96,4 @@ docker compose up -d --build
 docker compose logs -f --tail=100
 ```
 
-Os logs são JSON estruturados (sem código-fonte dos usuários). O container roda como usuário não-root (`dycth`), filesystem raiz `read_only` e `/tmp` em `tmpfs` (512 MB), com eviction automática no cache SHA-256.
+Os logs são JSON estruturados (sem código-fonte dos usuários). O container roda como usuário não-root (`dycth`), filesystem raiz `read_only` e `/tmp` em `tmpfs` (768 MB para caches SHA-256, `EM_CACHE` e objetos ESP32-WASM), com eviction automática no cache SHA-256.

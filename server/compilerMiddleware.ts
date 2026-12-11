@@ -62,7 +62,21 @@ export function arduinoCompilerPlugin(): Plugin {
         }
 
         try {
-          const result = await compileSketchWithCache(parsed, { cache });
+          const caps = await getCaps();
+          const boardName =
+            parsed && typeof parsed === 'object' && 'board' in parsed
+              ? String((parsed as { board?: unknown }).board ?? 'arduino_uno')
+              : 'arduino_uno';
+          const boardCap = caps.boards[boardName as keyof typeof caps.boards];
+          if (boardCap && !boardCap.available) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: boardCap.reason ?? `Compilação indisponível para "${boardName}".` }));
+            return;
+          }
+          const result = await compileSketchWithCache(parsed, {
+            cache,
+            coreVersion: boardCap?.coreVersion ?? 'default',
+          });
           res.statusCode = 200;
           res.end(JSON.stringify(result));
         } catch (err) {
