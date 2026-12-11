@@ -2,6 +2,8 @@ import type { McuBoardType } from './mcu/types';
 
 export type CompiledBoardType = Exclude<McuBoardType, 'rpi_sbc'>;
 
+export type CapabilitiesStatus = 'loading' | 'ready' | 'unreachable';
+
 export interface BoardCapability {
   available: boolean;
   fqbn: string | null;
@@ -13,6 +15,18 @@ export interface BoardCapability {
 export interface CompileCapabilities {
   arduinoCliVersion: string | null;
   boards: Partial<Record<CompiledBoardType, BoardCapability>>;
+}
+
+export type CapabilitiesProbeResult =
+  | { status: 'ready'; capabilities: CompileCapabilities }
+  | { status: 'unreachable'; reason: string };
+
+export interface ProbeCapabilitiesOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  compileUrl?: string;
+  isProd?: boolean;
+  configuredUrl?: string;
 }
 
 export interface CompileClientResult {
@@ -29,9 +43,22 @@ export interface CompileClientError {
   message: string;
 }
 
-export function getCompileApiUrl(): string {
-  const configured = import.meta.env.VITE_COMPILE_API_URL as string | undefined;
-  return configured && configured.trim().length > 0 ? configured.trim() : '/api/compile';
+export const DEFAULT_CAPABILITIES_TIMEOUT_MS = 4000;
+export const UNCONFIGURED_PROD_REASON = 'VITE_COMPILE_API_URL não configurada para o build de produção.';
+
+export function isCompilerUnconfiguredInProd(
+  isProd = Boolean(import.meta.env.PROD),
+  configuredUrl = import.meta.env.VITE_COMPILE_API_URL as string | undefined,
+): boolean {
+  return isProd && !(typeof configuredUrl === 'string' && configuredUrl.trim().length > 0);
+}
+
+export function getCompileApiUrl(configuredUrl?: string): string {
+  const raw =
+    configuredUrl !== undefined
+      ? configuredUrl
+      : (import.meta.env.VITE_COMPILE_API_URL as string | undefined);
+  return raw && raw.trim().length > 0 ? raw.trim() : '/api/compile';
 }
 
 export function getCapabilitiesUrl(compileUrl = getCompileApiUrl()): string {
@@ -41,17 +68,142 @@ export function getCapabilitiesUrl(compileUrl = getCompileApiUrl()): string {
   return `${compileUrl.replace(/\/+$/, '')}/capabilities`;
 }
 
+export async function probeCompileCapabilities(
+  options: ProbeCapabilitiesOptions = {},
+): Promise<CapabilitiesProbeResult> {
+  if (isCompilerUnconfiguredInProd(options.isProd, options.configuredUrl)) {
+    return { status: 'unreachable', reason: UNCONFIGURED_PROD_REASON };
+  }
+
+  if (options.signal?.aborted) {
+    return { status: 'unreachable', reason: 'Consulta de capacidades cancelada.' };
+  }
+
+  const compileUrl = options.compileUrl ?? getCompileApiUrl(options.configuredUrl);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_CAPABILITIES_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const res = await fetch(getCapabilitiesUrl(compileUrl), {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return {
+        status: 'unreachable',
+        reason: `Serviço de compilação respondeu com HTTP ${res.status}.`,
+      };
+    }
+
+    let data: Partial<CompileCapabilities> | null = null;
+    try {
+      data = (await res.json()) as Partial<CompileCapabilities> | null;
+    } catch {
+      return {
+        status: 'unreachable',
+        reason: 'Resposta inválida ao consultar o serviço de compilação.',
+      };
+    }
+
+    if (!data || typeof data !== 'object' || !data.boards || typeof data.boards !== 'object') {
+      return {
+        status: 'unreachable',
+        reason: 'Resposta inválida ao consultar o serviço de compilação.',
+      };
+    }
+
+    return {
+      status: 'ready',
+      capabilities: {
+        arduinoCliVersion: data.arduinoCliVersion ?? null,
+        boards: data.boards,
+      },
+    };
+  } catch {
+    if (timedOut) {
+      return {
+        status: 'unreachable',
+        reason: `Tempo limite (${Math.max(1, Math.round(timeoutMs / 1000))} s) ao consultar o serviço de compilação.`,
+      };
+    }
+    if (options.signal?.aborted) {
+      return { status: 'unreachable', reason: 'Consulta de capacidades cancelada.' };
+    }
+    return {
+      status: 'unreachable',
+      reason: 'Não foi possível conectar ao serviço de compilação.',
+    };
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+let cachedProbe: CapabilitiesProbeResult | null = null;
+let inFlightProbe: Promise<CapabilitiesProbeResult> | null = null;
+
+export function resetCapabilitiesCache(): void {
+  cachedProbe = null;
+  inFlightProbe = null;
+}
+
+export function getInitialCapabilitiesSnapshot(
+  isProd = Boolean(import.meta.env.PROD),
+  configuredUrl = import.meta.env.VITE_COMPILE_API_URL as string | undefined,
+): { status: CapabilitiesStatus; capabilities: CompileCapabilities | null; reason: string | null } {
+  if (isCompilerUnconfiguredInProd(isProd, configuredUrl)) {
+    return { status: 'unreachable', capabilities: null, reason: UNCONFIGURED_PROD_REASON };
+  }
+  if (cachedProbe?.status === 'ready') {
+    return { status: 'ready', capabilities: cachedProbe.capabilities, reason: null };
+  }
+  if (cachedProbe?.status === 'unreachable') {
+    return { status: 'unreachable', capabilities: null, reason: cachedProbe.reason };
+  }
+  return { status: 'loading', capabilities: null, reason: null };
+}
+
+/**
+ * Probes /capabilities at most once per session unless force=true (e.g. "Tentar novamente").
+ * Shared across StrictMode remounts and tab switches to avoid repeated console/network errors.
+ */
+export async function loadCapabilitiesOnce(
+  options: { force?: boolean; timeoutMs?: number } = {},
+): Promise<CapabilitiesProbeResult> {
+  if (options.force) {
+    cachedProbe = null;
+    inFlightProbe = null;
+  } else if (cachedProbe) {
+    return cachedProbe;
+  }
+
+  if (!inFlightProbe) {
+    const probe = probeCompileCapabilities({ timeoutMs: options.timeoutMs }).then((result) => {
+      cachedProbe = result;
+      if (inFlightProbe === probe) inFlightProbe = null;
+      return result;
+    });
+    inFlightProbe = probe;
+  }
+
+  return inFlightProbe;
+}
+
 export async function fetchCapabilities(
   signal?: AbortSignal,
   compileUrl = getCompileApiUrl(),
 ): Promise<CompileCapabilities | null> {
-  try {
-    const res = await fetch(getCapabilitiesUrl(compileUrl), { method: 'GET', signal });
-    if (!res.ok) return null;
-    return (await res.json()) as CompileCapabilities;
-  } catch {
-    return null;
-  }
+  const result = await probeCompileCapabilities({ signal, compileUrl });
+  return result.status === 'ready' ? result.capabilities : null;
 }
 
 export function mapHttpCompileError(status: number, serverError?: string): string {
