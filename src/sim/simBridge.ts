@@ -2,8 +2,23 @@ import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '..
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
 import type { Lcd1602State } from './i2c/lcd1602';
-import { buildMqttPublishPacket } from './iot/mqttPacket';
 import type { IotEvent } from './iot/mqttBridge';
+import {
+  applyMqttPrefix,
+  MqttWsClient,
+  type MqttWsStatus,
+  normalizeMqttPrefix,
+  RecentMqttEchoGuard,
+  stripMqttPrefix,
+  type WebSocketFactory,
+} from './iot/mqttWsClient';
+import { SerialLineBuffer } from './link/serialLineBuffer';
+import type {
+  PhysicalLink,
+  PhysicalLinkKind,
+  PhysicalLinkMode,
+  PhysicalLinkStatus,
+} from './link/types';
 import type {
   ImuMotionSample,
   SimTickSnapshot,
@@ -48,8 +63,16 @@ export interface SimTelemetry {
   iotLogs: IotEvent[];
   mqttWsUrl: string;
   mqttWsConnected: boolean;
+  mqttWsStatus: MqttWsStatus;
+  mqttWsError: string | null;
+  mqttPrefix: string;
   distanceM: number | null;
   serialLogs: string[];
+  physicalLinkKind: PhysicalLinkKind | null;
+  physicalLinkStatus: PhysicalLinkStatus;
+  physicalLinkError: string | null;
+  physicalLinkMode: PhysicalLinkMode;
+  physicalLinkTargetMcuId: string | null;
   error: string | null;
 }
 
@@ -63,12 +86,14 @@ export interface WorkerLike {
 export interface SimBridgeOptions {
   watchdogTimeoutMs?: number;
   workerFactory?: () => WorkerLike;
+  webSocketFactory?: WebSocketFactory;
   now?: () => number;
 }
 
 type SimPropPatch = Partial<NonNullable<PlacedComponent['props']>>;
 
 const MAX_BRIDGE_BINARY_CACHE = 32;
+const textEnc = new TextEncoder();
 const DEFAULT_WATCHDOG_MS = 2800;
 const REALTIME_WINDOW_MS = 2000;
 const REALTIME_WARN_MIN_ELAPSED_MS = 600;
@@ -169,6 +194,7 @@ export class SimBridge {
   private watchdogTimeoutMs: number;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private workerFactory: () => WorkerLike;
+  private webSocketFactory?: WebSocketFactory;
   private now: () => number;
 
   private pendingRealSec = 0;
@@ -191,9 +217,24 @@ export class SimBridge {
   public iotLogs: IotEvent[] = [];
   public mqttWsUrl = '';
   public mqttWsConnected = false;
+  public mqttWsStatus: MqttWsStatus = 'disconnected';
+  public mqttWsError: string | null = null;
+  public mqttPrefix = '';
+  public physicalLinkKind: PhysicalLinkKind | null = null;
+  public physicalLinkStatus: PhysicalLinkStatus = 'disconnected';
+  public physicalLinkError: string | null = null;
+  public physicalLinkMode: PhysicalLinkMode = 'mirror';
+  public physicalLinkTargetMcuId: string | null = null;
   public error: string | null = null;
 
-  private mqttWs: WebSocket | null = null;
+  private mqttClient: MqttWsClient | null = null;
+  private mqttEchoGuard: RecentMqttEchoGuard;
+  private activeSimMqttSubs = new Set<string>();
+  private bridgedExternalSubs = new Set<string>();
+  private physicalLink: PhysicalLink | null = null;
+  private physicalLinkUnsubData: (() => void) | null = null;
+  private physicalLinkUnsubStatus: (() => void) | null = null;
+  private physicalLineBuffer: SerialLineBuffer;
   private onUiUpdate?: (telemetry: SimTelemetry) => void;
   private lastUiNotify = -Infinity;
 
@@ -206,7 +247,14 @@ export class SimBridge {
         new Worker(new URL('./simWorker.ts', import.meta.url), {
           type: 'module',
         }));
+    this.webSocketFactory = options.webSocketFactory;
     this.now = options.now ?? (() => performance.now());
+    this.mqttEchoGuard = new RecentMqttEchoGuard({ now: this.now });
+    this.physicalLineBuffer = new SerialLineBuffer((line) => {
+      const tag = this.physicalLinkKind === 'ble' ? 'BLE' : 'USB';
+      this.appendSerialLog(`[${tag}] ${line}`);
+      this.notifyUi(true);
+    });
     this.ensureWorker();
   }
 
@@ -441,21 +489,41 @@ export class SimBridge {
         if (lines.length > 0) {
           this.serialLogs = [...this.serialLogs, ...lines].slice(-120);
         }
+        if (
+          msg.snapshot.uartTxBytes &&
+          this.physicalLink?.status === 'connected' &&
+          this.physicalLinkMode === 'mirror'
+        ) {
+          const targetId =
+            this.physicalLinkTargetMcuId && msg.snapshot.uartTxBytes[this.physicalLinkTargetMcuId]
+              ? this.physicalLinkTargetMcuId
+              : Object.keys(msg.snapshot.uartTxBytes)[0];
+          const bytes = targetId ? msg.snapshot.uartTxBytes[targetId] : undefined;
+          if (bytes && bytes.length > 0) {
+            void this.physicalLink.write(new Uint8Array(bytes)).catch(() => {
+              // Status listener updates physicalLinkError without crashing the simulation tick
+            });
+          }
+        }
         const iot = msg.snapshot.iotEvents ?? [];
         if (iot.length > 0) {
           this.iotLogs = [...this.iotLogs, ...iot].slice(-80);
-          if (this.mqttWs?.readyState === WebSocket.OPEN) {
+          if (this.mqttClient && this.mqttClient.status === 'connected') {
             for (const ev of iot) {
               if (ev.protocol === 'mqtt' && ev.direction === 'tx') {
-                this.mqttWs.send(buildMqttPublishPacket(ev.topicOrUrl, ev.payload));
+                const extTopic = applyMqttPrefix(this.mqttPrefix, ev.topicOrUrl);
+                this.mqttEchoGuard.recordOutbound(extTopic, ev.payload);
+                this.mqttClient.publish(extTopic, ev.payload);
               }
             }
           }
         }
+        this.syncExternalMqttSubscriptions(msg.snapshot.mqttSubscriptions ?? []);
         this.notifyUi(lines.length > 0 || iot.length > 0);
       } else if (msg.type === 'ready') {
         this.latestSnapshot = msg.snapshot;
         this.error = null;
+        this.syncExternalMqttSubscriptions(msg.snapshot.mqttSubscriptions ?? []);
         this.notifyUi(true);
       } else if (msg.type === 'error') {
         this.error = msg.message;
@@ -570,66 +638,209 @@ export class SimBridge {
     this.notifyUi(true);
   }
 
-  publishMqtt(topic: string, payload: string) {
-    this.ensureWorker().postMessage({ type: 'mqttPublish', topic, payload } satisfies SimWorkerInMessage);
-    if (this.mqttWs?.readyState === WebSocket.OPEN) {
-      this.mqttWs.send(buildMqttPublishPacket(topic, payload));
+  private appendSerialLog(line: string) {
+    this.serialLogs = [...this.serialLogs, line].slice(-120);
+  }
+
+  setPhysicalLinkMode(mode: PhysicalLinkMode) {
+    this.physicalLinkMode = mode;
+    this.notifyUi(true);
+  }
+
+  setPhysicalLinkTargetMcu(mcuId: string | null) {
+    this.physicalLinkTargetMcuId = mcuId;
+    this.notifyUi(true);
+  }
+
+  sendSerialInput(text: string, targetMcuId?: string | null) {
+    if (!text) return;
+    const bytes = textEnc.encode(text);
+    const mcuId = targetMcuId ?? this.physicalLinkTargetMcuId ?? undefined;
+    this.ensureWorker().postMessage({
+      type: 'serialRx',
+      mcuId,
+      bytes: Array.from(bytes),
+    } satisfies SimWorkerInMessage);
+    const display = text.replace(/\r?\n$/, '');
+    if (display.length > 0) {
+      this.appendSerialLog(`> ${display}`);
+    }
+    if (this.physicalLink?.status === 'connected' && this.physicalLinkMode === 'mirror') {
+      void this.physicalLink.write(bytes).catch(() => {
+        // Disconnect/error handled safely by link status listener
+      });
+    }
+    this.notifyUi(true);
+  }
+
+  async connectPhysicalLink(
+    link: PhysicalLink,
+    options: { mode?: PhysicalLinkMode; targetMcuId?: string | null } = {},
+  ): Promise<boolean> {
+    await this.disconnectPhysicalLink(false);
+    if (options.mode) this.physicalLinkMode = options.mode;
+    if (options.targetMcuId !== undefined) this.physicalLinkTargetMcuId = options.targetMcuId;
+
+    this.physicalLink = link;
+    this.physicalLinkKind = link.kind;
+    this.physicalLinkStatus = 'connecting';
+    this.physicalLinkError = null;
+    this.physicalLineBuffer.clear();
+
+    this.physicalLinkUnsubStatus =
+      link.onStatusChange?.((status, error) => {
+        this.physicalLinkStatus = status;
+        this.physicalLinkError = error;
+        if (status === 'disconnected' || status === 'error') {
+          this.physicalLineBuffer.flush();
+        }
+        this.notifyUi(true);
+      }) ?? null;
+
+    this.physicalLinkUnsubData = link.onData((bytes) => {
+      this.physicalLineBuffer.push(bytes);
+      if (this.physicalLinkMode === 'mirror' && bytes.length > 0) {
+        this.ensureWorker().postMessage({
+          type: 'serialRx',
+          mcuId: this.physicalLinkTargetMcuId ?? undefined,
+          bytes: Array.from(bytes),
+        } satisfies SimWorkerInMessage);
+      }
+    });
+
+    this.notifyUi(true);
+    try {
+      await link.connect();
+      this.physicalLinkStatus = link.status;
+      this.physicalLinkError = link.lastError;
+      this.notifyUi(true);
+      return link.status === 'connected';
+    } catch (err) {
+      this.physicalLinkStatus = link.status === 'disconnected' ? 'disconnected' : 'error';
+      this.physicalLinkError = err instanceof Error ? err.message : String(err);
+      if (this.physicalLinkStatus === 'disconnected') {
+        this.physicalLinkKind = null;
+      }
+      this.notifyUi(true);
+      return false;
     }
   }
 
-  connectMqttWs(url: string) {
-    this.mqttWs?.close();
-    this.mqttWs = null;
-    this.mqttWsUrl = url;
+  async disconnectPhysicalLink(notify = true): Promise<void> {
+    if (notify) this.physicalLineBuffer.flush();
+    else this.physicalLineBuffer.clear();
+    this.physicalLinkUnsubData?.();
+    this.physicalLinkUnsubData = null;
+    this.physicalLinkUnsubStatus?.();
+    this.physicalLinkUnsubStatus = null;
+    const prev = this.physicalLink;
+    this.physicalLink = null;
+    if (prev) {
+      try {
+        await prev.close();
+      } catch {
+        // Ignore close errors during teardown
+      }
+    }
+    this.physicalLinkKind = null;
+    this.physicalLinkStatus = 'disconnected';
+    this.physicalLinkError = null;
+    if (notify) this.notifyUi(true);
+  }
+
+  private syncExternalMqttSubscriptions(nextFilters: string[]): void {
+    this.activeSimMqttSubs = new Set(nextFilters);
+    if (!this.mqttClient) {
+      this.bridgedExternalSubs.clear();
+      return;
+    }
+    const desiredExternal = new Set(
+      nextFilters.map((f) => applyMqttPrefix(this.mqttPrefix, f)),
+    );
+    for (const prev of Array.from(this.bridgedExternalSubs)) {
+      if (!desiredExternal.has(prev)) {
+        this.mqttClient.unsubscribe(prev);
+        this.bridgedExternalSubs.delete(prev);
+      }
+    }
+    for (const next of desiredExternal) {
+      if (!this.bridgedExternalSubs.has(next)) {
+        this.mqttClient.subscribe(next);
+        this.bridgedExternalSubs.add(next);
+      }
+    }
+  }
+
+  publishMqtt(topic: string, payload: string) {
+    this.ensureWorker().postMessage({ type: 'mqttPublish', topic, payload } satisfies SimWorkerInMessage);
+    if (this.mqttClient && this.mqttClient.status === 'connected') {
+      const extTopic = applyMqttPrefix(this.mqttPrefix, topic);
+      this.mqttEchoGuard.recordOutbound(extTopic, payload);
+      this.mqttClient.publish(extTopic, payload);
+    }
+  }
+
+  disconnectMqttWs() {
+    this.mqttClient?.disconnect();
+    this.mqttClient = null;
+    this.mqttEchoGuard.clear();
+    this.bridgedExternalSubs.clear();
     this.mqttWsConnected = false;
-    if (!url) {
+    this.mqttWsStatus = 'disconnected';
+    this.mqttWsError = null;
+    this.notifyUi(true);
+  }
+
+  connectMqttWs(
+    url: string,
+    options: { username?: string; password?: string; prefix?: string } = {},
+  ) {
+    this.mqttClient?.disconnect();
+    this.mqttClient = null;
+    this.mqttEchoGuard.clear();
+    this.bridgedExternalSubs.clear();
+
+    const trimmedUrl = url.trim();
+    this.mqttWsUrl = trimmedUrl;
+    if (options.prefix !== undefined) {
+      this.mqttPrefix = normalizeMqttPrefix(options.prefix);
+    }
+    this.mqttWsConnected = false;
+    this.mqttWsStatus = 'disconnected';
+    this.mqttWsError = null;
+
+    if (!trimmedUrl) {
       this.notifyUi(true);
       return;
     }
-    try {
-      const ws = new WebSocket(url, 'mqtt');
-      ws.binaryType = 'arraybuffer';
-      ws.onopen = () => {
-        this.mqttWsConnected = true;
-        // MQTT CONNECT packet over WebSocket
-        ws.send(new Uint8Array([0x10, 12, 0, 4, 77, 81, 84, 84, 4, 2, 0, 60, 0, 0]));
+
+    const client = new MqttWsClient({
+      url: trimmedUrl,
+      username: options.username,
+      password: options.password,
+      webSocketFactory: this.webSocketFactory,
+      onStatusChange: (status, err) => {
+        this.mqttWsStatus = status;
+        this.mqttWsConnected = status === 'connected';
+        this.mqttWsError = err;
         this.notifyUi(true);
-      };
-      ws.onclose = () => {
-        this.mqttWsConnected = false;
-        this.notifyUi(true);
-      };
-      ws.onerror = () => {
-        this.mqttWsConnected = false;
-        this.iotLogs = [
-          ...this.iotLogs.slice(-30),
-          {
-            id: `ws-err-${Date.now()}`,
-            protocol: 'mqtt',
-            direction: 'rx',
-            topicOrUrl: url,
-            payload: 'Erro na conexão WebSocket MQTT',
-            timestamp: Date.now(),
-          },
-        ];
-        this.notifyUi(true);
-      };
-      this.mqttWs = ws;
-    } catch (err) {
-      this.mqttWsConnected = false;
-      this.iotLogs = [
-        ...this.iotLogs.slice(-30),
-        {
-          id: `ws-err-${Date.now()}`,
-          protocol: 'mqtt',
-          direction: 'rx',
-          topicOrUrl: url,
-          payload: err instanceof Error ? err.message : 'URL WebSocket inválida',
-          timestamp: Date.now(),
-        },
-      ];
-      this.notifyUi(true);
-    }
+      },
+      onMessage: (extTopic, payload) => {
+        const localTopic = stripMqttPrefix(this.mqttPrefix, extTopic);
+        if (localTopic === null) return;
+        if (this.mqttEchoGuard.consumeIfEcho(extTopic, payload)) return;
+        this.ensureWorker().postMessage({
+          type: 'mqttPublish',
+          topic: localTopic,
+          payload,
+        } satisfies SimWorkerInMessage);
+      },
+    });
+
+    this.mqttClient = client;
+    this.syncExternalMqttSubscriptions(Array.from(this.activeSimMqttSubs));
+    client.connect();
+    this.notifyUi(true);
   }
 
   stepFrame(
@@ -723,15 +934,24 @@ export class SimBridge {
       iotLogs: this.iotLogs,
       mqttWsUrl: this.mqttWsUrl,
       mqttWsConnected: this.mqttWsConnected,
+      mqttWsStatus: this.mqttWsStatus,
+      mqttWsError: this.mqttWsError,
+      mqttPrefix: this.mqttPrefix,
       distanceM: this.latestDistanceM,
       serialLogs: this.serialLogs,
+      physicalLinkKind: this.physicalLinkKind,
+      physicalLinkStatus: this.physicalLinkStatus,
+      physicalLinkError: this.physicalLinkError,
+      physicalLinkMode: this.physicalLinkMode,
+      physicalLinkTargetMcuId: this.physicalLinkTargetMcuId,
       error: this.error,
     });
   }
 
   dispose() {
-    this.mqttWs?.close();
-    this.mqttWs = null;
+    void this.disconnectPhysicalLink(false);
+    this.mqttClient?.disconnect();
+    this.mqttClient = null;
     this.terminateWorker();
   }
 }

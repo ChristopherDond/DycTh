@@ -39,8 +39,16 @@ export const INITIAL_TELEMETRY: SimTelemetry = {
   iotLogs: [],
   mqttWsUrl: '',
   mqttWsConnected: false,
+  mqttWsStatus: 'disconnected',
+  mqttWsError: null,
+  mqttPrefix: '',
   distanceM: null,
   serialLogs: [],
+  physicalLinkKind: null,
+  physicalLinkStatus: 'disconnected',
+  physicalLinkError: null,
+  physicalLinkMode: 'mirror',
+  physicalLinkTargetMcuId: null,
   error: null,
 };
 

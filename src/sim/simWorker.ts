@@ -52,6 +52,7 @@ export type SimWorkerInMessage =
       wheelEncoders?: WheelEncoderSample;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
+  | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
   | { type: 'reset' };
 
 export interface SimTickSnapshot {
@@ -80,8 +81,10 @@ export interface SimTickSnapshot {
   armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
   iotEvents: IotEvent[];
+  mqttSubscriptions?: string[];
   serialLines: string[];
   diagnostics: string[];
+  uartTxBytes?: Record<string, number[]>;
 }
 
 export type SimWorkerOutMessage =
@@ -99,6 +102,38 @@ const MCU_TYPES = new Set([
   'esp32_s3',
   'rpi_sbc',
 ]);
+
+function defaultRxPinForBoard(boardType: string): string {
+  switch (boardType) {
+    case 'rpi_pico':
+    case 'rpi_pico_w':
+      return 'GP1';
+    case 'esp32_devkit':
+      return 'G3';
+    case 'esp32_s3':
+      return 'G44';
+    case 'rpi_sbc':
+      return 'GPIO15';
+    default:
+      return 'D0';
+  }
+}
+
+function defaultTxPinForBoard(boardType: string): string {
+  switch (boardType) {
+    case 'rpi_pico':
+    case 'rpi_pico_w':
+      return 'GP0';
+    case 'esp32_devkit':
+      return 'G17';
+    case 'esp32_s3':
+      return 'G43';
+    case 'rpi_sbc':
+      return 'GPIO14';
+    default:
+      return 'D1';
+  }
+}
 
 const MAX_WORKER_BINARIES = 32;
 
@@ -134,6 +169,7 @@ export function createSimWorkerRuntime(
   let lcdFrames: Record<string, Lcd1602State> = {};
   let neopixelColors: Record<string, string[]> = {};
   let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
+  let pendingUartTxBytes: Record<string, number[]> = {};
   let lastSolved: SolvedCircuit | null = null;
 
   function resolveBinaryPayload(comp: PlacedComponent): string | undefined {
@@ -204,6 +240,10 @@ export function createSimWorkerRuntime(
               if (link.fromMcuId === comp.id && link.fromTxPin === txPin) {
                 runners.get(link.toMcuId)?.receiveUartByte?.(link.toRxPin, byte);
               }
+            }
+            if (txPin === defaultTxPinForBoard(comp.type)) {
+              const arr = pendingUartTxBytes[comp.id] ?? (pendingUartTxBytes[comp.id] = []);
+              if (arr.length < 4096) arr.push(byte & 0xff);
             }
           });
           runners.set(comp.id, r);
@@ -364,6 +404,11 @@ export function createSimWorkerRuntime(
       stepperAngles[id] = st.angleDeg;
     }
 
+    const uartTxBytes = pendingUartTxBytes;
+    pendingUartTxBytes = {};
+
+    const mqttSubscriptions = mqttBroker.getAllSubscriptions();
+
     return {
       faults: solved.faults,
       halted: solved.halted,
@@ -390,8 +435,10 @@ export function createSimWorkerRuntime(
       armAngles: solved.armAngles,
       neopixelColors: { ...neopixelColors },
       iotEvents: mqttBroker.drainEvents(),
+      ...(mqttSubscriptions.length > 0 ? { mqttSubscriptions } : {}),
       serialLines,
       diagnostics,
+      ...(Object.keys(uartTxBytes).length > 0 ? { uartTxBytes } : {}),
     };
   }
 
@@ -412,6 +459,7 @@ export function createSimWorkerRuntime(
         wires = msg.wires;
         syncRunners(Boolean(msg.resetMcus));
         if (msg.resetMcus) {
+          pendingUartTxBytes = {};
           clearPeripherals();
         }
         lastSolved = null;
@@ -426,8 +474,22 @@ export function createSimWorkerRuntime(
       } else if (msg.type === 'mqttPublish') {
         mqttBroker.publishFromHost(msg.topic, msg.payload);
         postMessage({ type: 'tickResult', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'serialRx') {
+        const targets = msg.mcuId
+          ? (() => {
+              const r = runners.get(msg.mcuId);
+              return r ? [r] : [];
+            })()
+          : Array.from(runners.values());
+        for (const runner of targets) {
+          const rxPin = msg.rxPin ?? defaultRxPinForBoard(runner.boardType);
+          for (let i = 0; i < msg.bytes.length; i++) {
+            runner.receiveUartByte?.(rxPin, msg.bytes[i] & 0xff);
+          }
+        }
       } else if (msg.type === 'reset') {
         mcuOutputs = {};
+        pendingUartTxBytes = {};
         clearPeripherals();
         for (const r of runners.values()) r.reset();
         lastSolved = null;

@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
 import type { ArenaConfig } from '../../scene/arenaConfig';
 import { computeSourceHash, isMcuCodeDirty } from '../../sim/hash';
+import type { PhysicalLinkMode } from '../../sim/link/types';
 import { ESP32_PRESETS } from '../../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../../sim/presets';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { Button, type TabItem, Tabs } from '../../ui';
+import type { MqttConnectOptions } from '../IotTelemetryPanel';
 import { CodeTab } from './CodeTab';
 import { InspectorTab } from './InspectorTab';
 import { LabTab } from './LabTab';
@@ -33,12 +35,18 @@ export interface ControlPanelProps {
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
   onPublishMqtt: (topic: string, payload: string) => void;
-  onConnectMqttWs: (url: string) => void;
+  onConnectMqttWs: (url: string, options?: MqttConnectOptions) => void;
+  onDisconnectMqttWs: () => void;
   onToggleMute: () => void;
   onToggleRun: () => void;
   onReset: () => void;
   onTimeScale: (scale: number) => void;
   onClearSerial: () => void;
+  onConnectPhysicalSerial: (baudRate: number, mode: PhysicalLinkMode, targetMcuId: string | null) => void;
+  onConnectPhysicalBle: (mode: PhysicalLinkMode, targetMcuId: string | null) => void;
+  onDisconnectPhysicalLink: () => void;
+  onPhysicalLinkModeChange: (mode: PhysicalLinkMode) => void;
+  onSendSerialInput: (text: string, targetMcuId: string | null) => void;
   onSelectComponent: (id: string | null) => void;
   onSelectWire: (id: string | null) => void;
   onUpdateComponent: (id: string, patch: Partial<PlacedComponent>) => void;
@@ -69,11 +77,17 @@ export function ControlPanel({
   onRequestProbeCapture,
   onPublishMqtt,
   onConnectMqttWs,
+  onDisconnectMqttWs,
   onToggleMute,
   onToggleRun,
   onReset,
   onTimeScale,
   onClearSerial,
+  onConnectPhysicalSerial,
+  onConnectPhysicalBle,
+  onDisconnectPhysicalLink,
+  onPhysicalLinkModeChange,
+  onSendSerialInput,
   onSelectComponent,
   onSelectWire,
   onUpdateComponent,
@@ -339,6 +353,7 @@ export function ControlPanel({
             onRequestProbeCapture={onRequestProbeCapture}
             onPublishMqtt={onPublishMqtt}
             onConnectMqttWs={onConnectMqttWs}
+            onDisconnectMqttWs={onDisconnectMqttWs}
             onArenaConfigChange={onArenaConfigChange}
             onToggleWorkbenchPhysics={onToggleWorkbenchPhysics}
           />
@@ -360,7 +375,26 @@ export function ControlPanel({
         )}
 
         {activeTab === 'serial' && (
-          <SerialTab serialLogs={telemetry.serialLogs} onClearSerial={onClearSerial} />
+          <SerialTab
+            serialLogs={telemetry.serialLogs}
+            activeMcu={activeMcu}
+            physicalLinkStatus={telemetry.physicalLinkStatus}
+            physicalLinkKind={telemetry.physicalLinkKind}
+            physicalLinkError={telemetry.physicalLinkError}
+            physicalLinkMode={telemetry.physicalLinkMode}
+            running={telemetry.running}
+            realTimeFactor={telemetry.realTimeFactor}
+            onClearSerial={onClearSerial}
+            onConnectSerial={(baudRate, mode) =>
+              onConnectPhysicalSerial(baudRate, mode, activeMcu?.id ?? null)
+            }
+            onConnectBle={(mode) =>
+              onConnectPhysicalBle(mode, activeMcu?.id ?? null)
+            }
+            onDisconnectPhysical={onDisconnectPhysicalLink}
+            onPhysicalModeChange={onPhysicalLinkModeChange}
+            onSendSerial={(text) => onSendSerialInput(text, activeMcu?.id ?? null)}
+          />
         )}
       </div>
     </aside>
