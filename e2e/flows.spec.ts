@@ -162,6 +162,18 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
     const benchScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(benchScan.violations).toEqual([]);
 
+    await page.getByRole('tab', { name: 'Serial' }).click();
+    await expect(page.getByLabel('Enviar para a serial')).toBeVisible();
+    await page.getByLabel('Enviar para a serial').fill('PING_E2E');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(page.getByRole('log')).toContainText('> PING_E2E');
+    const serialScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(serialScan.violations).toEqual([]);
+
+    await page.getByRole('tab', { name: 'Lab & IoT' }).click();
+    const labScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(labScan.violations).toEqual([]);
+
     await page.getByRole('button', { name: 'Atalhos de teclado' }).click();
     await expect(page.getByRole('dialog', { name: 'Atalhos de Teclado' })).toBeVisible();
     const dialogScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
