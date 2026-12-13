@@ -51,6 +51,20 @@ import { Button, cn, Dialog, Toast } from './ui';
 const SceneCanvas = lazy(() =>
   import('./scene/SceneCanvas').then((m) => ({ default: m.SceneCanvas })),
 );
+const ModelInspectorPage = lazy(() =>
+  import('./components/ModelInspectorPage').then((m) => ({ default: m.ModelInspectorPage })),
+);
+
+function readInspectParam(): { open: boolean; type?: ComponentType } {
+  if (typeof window === 'undefined') return { open: false };
+  const param = new URLSearchParams(window.location.search).get('inspect');
+  if (param === null) return { open: false };
+  const candidate = param as ComponentType;
+  return {
+    open: true,
+    type: Object.prototype.hasOwnProperty.call(COMPONENT_CATALOG, candidate) ? candidate : undefined,
+  };
+}
 
 export function App() {
   const {
@@ -86,6 +100,7 @@ export function App() {
   } = useSimulationController(components, wires);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [inspectorState, setInspectorState] = useState(() => readInspectParam());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('dycth_theme_v1') === 'light'
@@ -578,6 +593,30 @@ export function App() {
   );
   const hasRobot = components.some((c) => c.type === 'robot_chassis');
 
+  if (inspectorState.open) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-screen w-screen items-center justify-center bg-surface-canvas text-text-muted text-sm">
+            Carregando inspetor 3D...
+          </div>
+        }
+      >
+        <ModelInspectorPage
+          initialType={inspectorState.type}
+          onExit={() => {
+            setInspectorState({ open: false });
+            if (typeof window !== 'undefined' && window.location.search.includes('inspect')) {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('inspect');
+              window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="flex flex-col w-screen h-screen overflow-hidden bg-surface-base text-text-primary">
       {/* Top Studio Bar */}
@@ -743,6 +782,13 @@ export function App() {
               {label}
             </Button>
           ))}
+          <Button
+            onClick={() => setInspectorState({ open: true })}
+            aria-label="Abrir modo de inspeção 3D de modelos e pinos"
+            title="Inspeção 3D de modelos e pinos (?inspect=1)"
+          >
+            Inspeção 3D
+          </Button>
           <Button
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             aria-label="Alternar tema claro ou escuro"

@@ -179,4 +179,41 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
     const dialogScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(dialogScan.violations).toEqual([]);
   });
+
+  test('(g) modo de inspeção 3D (?inspect=1) audita os 35 componentes do catálogo sem erros nem violações axe', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/?inspect=1');
+    await expect(page.getByRole('heading', { name: 'Inspeção 3D de Modelos & Pinos' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+
+    const inspectScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(inspectScan.violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Auditar Todos (35)' }).click();
+    await expect(page.getByText('Auditados: 35/35')).toBeVisible({ timeout: 30_000 });
+    const exportBtn = page.getByRole('button', { name: 'Exportar JSON (35)' });
+    await expect(exportBtn).toBeEnabled();
+
+    const [download] = await Promise.all([page.waitForEvent('download'), exportBtn.click()]);
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    const reportJson = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+      summary: { auditedCount: number; totalCatalog: number; outOfToleranceCount: number };
+      reports: Array<{ type: string; maxOverallDeviationMm: number; deviations: Array<{ label: string; deltaMm: number }> }>;
+    };
+    expect(reportJson.summary.auditedCount).toBe(35);
+    expect(reportJson.summary.totalCatalog).toBe(35);
+    expect(reportJson.reports).toHaveLength(35);
+
+    await page.getByRole('button', { name: 'Voltar à Bancada' }).click();
+    await expect(page.getByText('DycTh 3D')).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
 });
