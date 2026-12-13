@@ -3,6 +3,7 @@ import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/components';
 import type { SimTelemetry } from '../sim/simBridge';
+import { BreadboardMesh } from './parts/BreadboardMesh';
 import { GltfPart } from './parts/GltfPart';
 import { SmokePuff } from './parts/PassiveMeshes';
 import { ProceduralPartBody } from './parts/ProceduralPartBody';
@@ -103,6 +104,22 @@ export function PartMesh3D({
           />
         }
       />
+
+      {/* Keep 420 clickable breadboard holes active even when breadboard.glb replaces the visual body */}
+      {component.type === 'breadboard' && Boolean(def.modelUrl) && (
+        <BreadboardMesh
+          compId={component.id}
+          holesOnly
+          draggingActive={draggingActive}
+          activeWirePinId={activeWirePinId}
+          onPinPointerDown={onPinPointerDown}
+          onPinPointerUp={onPinPointerUp}
+          onHoverPin={onHoverPin}
+          onHoverHole={(pinId) =>
+            onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null)
+          }
+        />
+      )}
 
       {heatRatio > 0.04 && (
         <mesh position={[0, def.size[1] * 0.5 + 0.002, 0]} raycast={() => null}>

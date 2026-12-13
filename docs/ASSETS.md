@@ -32,19 +32,19 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 
 ## 3. Inventário de Modelos (35 Componentes)
 
-> Status inicial (**E0**): nenhum `.glb` externo publicado ainda; todos os componentes utilizam a malha PBR procedural como fallback ativo. Ao adicionar modelos gerados via **sculta** na Etapa E, preencher origem, licença, data, triângulos, tamanho e resultado da inspeção.
+> Status (**E1**): os `9` modelos do Lote 1 (`arduino_uno`..`breadboard`) foram gerados localmente via **sculta-3d** (`0.4.6`) e validados em `?inspect=1`. Todos os demais `26` componentes permanecem com fallback procedural ativo até a subetapa E2.
 
 | Tipo (`ComponentType`) | Arquivo esperado | Origem | Licença | Data | Triângulos | Tamanho (KB) | Status | Desvio máx. |
 |---|---|---|---|---|---:|---:|---|---:|
-| `arduino_uno` | `/models/arduino_uno.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `arduino_nano` | `/models/arduino_nano.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `arduino_mega` | `/models/arduino_mega.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `rpi_pico` | `/models/rpi_pico.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `rpi_pico_w` | `/models/rpi_pico_w.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `esp32_devkit` | `/models/esp32_devkit.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `esp32_s3` | `/models/esp32_s3.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `rpi_sbc` | `/models/rpi_sbc.glb` | — | — | — | — | — | Procedural (pendente) | — |
-| `breadboard` | `/models/breadboard.glb` | — | — | — | — | — | Procedural (pendente) | — |
+| `arduino_uno` | `/models/arduino_uno.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.864 | 99,1 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `arduino_nano` | `/models/arduino_nano.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.632 | 111,7 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `arduino_mega` | `/models/arduino_mega.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 3.338 | 170,6 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `rpi_pico` | `/models/rpi_pico.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.480 | 105,2 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `rpi_pico_w` | `/models/rpi_pico_w.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.716 | 117,7 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `esp32_devkit` | `/models/esp32_devkit.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.348 | 92,1 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `esp32_s3` | `/models/esp32_s3.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.668 | 92,4 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `rpi_sbc` | `/models/rpi_sbc.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.798 | 96,3 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
+| `breadboard` | `/models/breadboard.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 5.148 | 273,6 | GLB ativo (`Altura Y: 3,80 mm` intencional; furos a `6 mm`) | 0,20 mm (pinos) |
 | `led` | `/models/led.glb` | — | — | — | — | — | Procedural (pendente) | — |
 | `resistor` | `/models/resistor.glb` | — | — | — | — | — | Procedural (pendente) | — |
 | `button` | `/models/button.glb` | — | — | — | — | — | Procedural (pendente) | — |

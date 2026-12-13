@@ -9,6 +9,7 @@ interface BreadboardMeshProps {
   compId: string;
   draggingActive?: boolean;
   activeWirePinId?: string;
+  holesOnly?: boolean;
   onPinPointerDown?: (cid: string, pid: string, clientX: number, clientY: number) => void;
   onPinPointerUp?: (cid: string, pid: string) => void;
   onHoverPin: (text: string | null) => void;
@@ -19,6 +20,7 @@ export function BreadboardMesh({
   compId,
   draggingActive,
   activeWirePinId,
+  holesOnly = false,
   onPinPointerDown,
   onPinPointerUp,
   onHoverPin,
@@ -68,37 +70,41 @@ export function BreadboardMesh({
 
   return (
     <group>
-      {/* ABS Plastic Breadboard Body */}
-      <RoundedBox
-        args={[0.16, 0.0052, 0.064]}
-        radius={0.0012}
-        smoothness={3}
-        position={[0, 0.003, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial color="#f1f5f9" roughness={0.42} />
-      </RoundedBox>
-      {/* Top Silkscreen (1-30, a-j, +/-) */}
-      <mesh position={[0, 0.0057, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[0.157, 0.061]} />
-        <meshStandardMaterial map={topTex} roughness={0.45} />
-      </mesh>
-      {/* Center DIP Channel */}
-      <mesh position={[0, 0.0055, 0]}>
-        <boxGeometry args={[0.152, 0.0008, 0.0032]} />
-        <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
-      </mesh>
+      {!holesOnly && (
+        <>
+          {/* ABS Plastic Breadboard Body */}
+          <RoundedBox
+            args={[0.16, 0.0052, 0.064]}
+            radius={0.0012}
+            smoothness={3}
+            position={[0, 0.003, 0]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color="#f1f5f9" roughness={0.42} />
+          </RoundedBox>
+          {/* Top Silkscreen (1-30, a-j, +/-) */}
+          <mesh position={[0, 0.0057, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[0.157, 0.061]} />
+            <meshStandardMaterial map={topTex} roughness={0.45} />
+          </mesh>
+          {/* Center DIP Channel */}
+          <mesh position={[0, 0.0055, 0]}>
+            <boxGeometry args={[0.152, 0.0008, 0.0032]} />
+            <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
+          </mesh>
 
-      {/* 420 Instanced Visual Holes (non-raycasted so hitInstRef handles all events) */}
-      <instancedMesh
-        ref={visualInstRef}
-        args={[undefined, undefined, pins.length]}
-        raycast={() => null}
-      >
-        <boxGeometry args={[0.0022, 0.0014, 0.0022]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.7} />
-      </instancedMesh>
+          {/* 420 Instanced Visual Holes (non-raycasted so hitInstRef handles all events) */}
+          <instancedMesh
+            ref={visualInstRef}
+            args={[undefined, undefined, pins.length]}
+            raycast={() => null}
+          >
+            <boxGeometry args={[0.0022, 0.0014, 0.0022]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.7} />
+          </instancedMesh>
+        </>
+      )}
 
       {/* 420 Instanced Invisible Wider Hit Targets (pointerDown/pointerUp only — no onClick double-fire) */}
       <instancedMesh
