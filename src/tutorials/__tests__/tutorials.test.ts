@@ -52,6 +52,8 @@ function makeTelemetry(overrides: Partial<SimTelemetry> = {}): SimTelemetry {
     physicalLinkError: null,
     physicalLinkMode: 'mirror',
     physicalLinkTargetMcuId: null,
+    thermalStates: {},
+    ambientTempC: 25,
     error: null,
     ...overrides,
   };
@@ -147,5 +149,41 @@ describe('Tutorials engine & 5 built-in tutorials', () => {
       wires,
       telemetry: makeTelemetry({ running: true }),
     }));
+  });
+
+  it('completes Tutorial 6: Resistor esquentando (termodinâmica)', () => {
+    const baseComps: PlacedComponent[] = [
+      { id: 'bat1', type: 'battery_5v', label: 'Bat', position: [0, 0, 0], rotationY: 0 },
+      { id: 'r1', type: 'resistor', label: 'R1', position: [0.1, 0, 0], rotationY: 0, props: { resistanceOhm: 47 } },
+    ];
+    const cooledComps: PlacedComponent[] = [
+      baseComps[0],
+      { ...baseComps[1], props: { resistanceOhm: 47, heatsink: true } },
+    ];
+    runTutorial('resistor-heating', (stepId) => {
+      if (stepId === 'therm-overheat') {
+        return {
+          components: baseComps,
+          wires: [],
+          telemetry: makeTelemetry({
+            running: true,
+            faults: [
+              {
+                id: 'overheat-r1',
+                severity: 'error',
+                kind: 'overheating',
+                componentId: 'r1',
+                message: 'Superaquecimento em R1',
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        components: stepId === 'therm-cool' ? cooledComps : baseComps,
+        wires: [],
+        telemetry: makeTelemetry({ running: true, faults: [] }),
+      };
+    });
   });
 });

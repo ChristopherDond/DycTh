@@ -16,6 +16,13 @@ const stepCheckSchema: z.ZodType<StepCheck> = z.lazy(() =>
     }) as z.ZodType<StepCheck>,
     z.object({ kind: z.literal('ledLit'), minBrightness: z.number().optional() }),
     z.object({ kind: z.literal('noFaults') }),
+    z.object({ kind: z.literal('hasFault'), faultKind: z.string() }) as z.ZodType<StepCheck>,
+    z.object({
+      kind: z.literal('hasProp'),
+      type: z.string(),
+      prop: z.enum(['heatsink', 'fan']),
+      value: z.boolean().optional(),
+    }) as z.ZodType<StepCheck>,
     z.object({ kind: z.literal('serialContains'), substring: z.string() }),
     z.object({ kind: z.literal('servoMoved') }),
     z.object({ kind: z.literal('running') }),

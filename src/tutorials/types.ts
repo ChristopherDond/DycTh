@@ -1,11 +1,14 @@
 import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
 import type { SimTelemetry } from '../sim/simBridge';
+import type { CircuitFault } from '../sim/solver/types';
 
 export type StepCheck =
   | { kind: 'hasComponent'; type: ComponentType; count?: number }
   | { kind: 'hasWire'; fromType: ComponentType; fromPin: string; toType: ComponentType; toPin: string }
   | { kind: 'ledLit'; minBrightness?: number }
   | { kind: 'noFaults' }
+  | { kind: 'hasFault'; faultKind: CircuitFault['kind'] }
+  | { kind: 'hasProp'; type: ComponentType; prop: 'heatsink' | 'fan'; value?: boolean }
   | { kind: 'serialContains'; substring: string }
   | { kind: 'servoMoved' }
   | { kind: 'running' }

@@ -56,6 +56,7 @@ export interface ControlPanelProps {
   onUpdateWire?: (id: string, patch: Partial<WireConnection>) => void;
   onDeleteWire: (id: string) => void;
   onShowIn3D?: (targets: string[]) => void;
+  onAmbientTempChange?: (tempC: number) => void;
 }
 
 export function ControlPanel({
@@ -97,6 +98,7 @@ export function ControlPanel({
   onUpdateWire,
   onDeleteWire,
   onShowIn3D,
+  onAmbientTempChange,
 }: ControlPanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>('code');
   const liveUpdate = onLiveUpdateComponent ?? onUpdateComponent;
@@ -371,6 +373,7 @@ export function ControlPanel({
             onDeleteComponent={onDeleteComponent}
             onDeleteWire={onDeleteWire}
             onShowIn3D={onShowIn3D}
+            onAmbientTempChange={onAmbientTempChange}
           />
         )}
 
