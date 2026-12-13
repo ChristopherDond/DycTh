@@ -485,6 +485,9 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
       await expect(page.getByRole('button', { name: '+ New project' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Examples' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Tutorials' })).toBeVisible();
+      await expect(page.getByRole('contentinfo')).toContainText('Built by Christopher Dondici');
+      await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/ChristopherDond');
+      await expect(page.getByRole('link', { name: 'LinkedIn' })).toHaveAttribute('href', 'https://www.linkedin.com/in/christopherdondici/');
 
       const homeEnScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(homeEnScan.violations).toEqual([]);

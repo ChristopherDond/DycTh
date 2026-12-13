@@ -675,6 +675,31 @@ export function StartScreen({
         </div>
       </main>
 
+      {/* Discreet Author Credits Footer */}
+      <footer className="shrink-0 bg-surface-deep border-t border-border-subtle px-4 sm:px-6 py-1.5 text-[11px] text-text-muted flex items-center justify-end gap-2.5 flex-wrap">
+        <span>
+          {tr('Feito por', 'Built by')}{' '}
+          <strong className="font-medium text-text-secondary">Christopher Dondici</strong>
+        </span>
+        <span aria-hidden="true" className="text-border-strong">·</span>
+        <a
+          href="https://github.com/ChristopherDond"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-text-secondary hover:text-accent underline underline-offset-2"
+        >
+          GitHub
+        </a>
+        <a
+          href="https://www.linkedin.com/in/christopherdondici/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-text-secondary hover:text-accent underline underline-offset-2"
+        >
+          LinkedIn
+        </a>
+      </footer>
+
       {/* Rename Project Dialog */}
       <Dialog
         open={Boolean(renameTarget)}
