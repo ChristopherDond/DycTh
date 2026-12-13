@@ -1047,6 +1047,7 @@ export function App() {
               setHighlightedIds(targets);
               if (targets[0]) setSelectedComponentId(targets[0]);
             }}
+            onAmbientTempChange={(tempC) => bridge.setAmbientTempC(tempC)}
           />
         </div>
       </div>

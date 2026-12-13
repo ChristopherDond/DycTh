@@ -241,4 +241,50 @@ export const TUTORIALS: readonly TutorialDefinition[] = [
       },
     ],
   },
+  {
+    id: 'resistor-heating',
+    title: '6. Resistor Esquentando (Termodinâmica)',
+    description: 'Observe o aquecimento térmico de um resistor subdimensionado e resfrie-o ativando um dissipador.',
+    difficulty: 'iniciante',
+    steps: [
+      {
+        id: 'therm-add',
+        title: 'Adicionar Bateria 5V e Resistor',
+        instruction: 'Adicione uma Bateria 5V e um Resistor na bancada.',
+        hint: 'A Bateria 5V fica em "Protoboard & Energia" e o Resistor em "Saídas & Displays" ou "Entradas".',
+        target: { componentType: 'resistor' },
+        check: {
+          kind: 'all',
+          checks: [
+            { kind: 'hasComponent', type: 'battery_5v' },
+            { kind: 'hasComponent', type: 'resistor' },
+          ],
+        },
+      },
+      {
+        id: 'therm-overheat',
+        title: 'Aquecer Resistor Acima de 125 °C',
+        instruction:
+          'Ligue VCC e GND da Bateria nos pinos P1 e P2 do Resistor, selecione 47 Ω (ou 22 Ω) no card do Resistor e clique em Play até disparar o alerta de superaquecimento.',
+        hint: 'Em 47 Ω com 5V a potência é ~0,53 W (acima de 0,25 W), levando o resistor a ~142 °C.',
+        target: { componentType: 'resistor' },
+        check: {
+          kind: 'all',
+          checks: [{ kind: 'running' }, { kind: 'hasFault', faultKind: 'overheating' }],
+        },
+      },
+      {
+        id: 'therm-cool',
+        title: 'Resfriar com Dissipador',
+        instruction:
+          'Selecione o Resistor, marque a opção "Dissipador" no painel e aguarde a temperatura cair abaixo de 125 °C sem falhas.',
+        hint: 'O dissipador reduz R_th para 45%, baixando a temperatura de equilíbrio de ~142 °C para ~78 °C.',
+        target: { componentType: 'resistor' },
+        check: {
+          kind: 'all',
+          checks: [{ kind: 'hasProp', type: 'resistor', prop: 'heatsink', value: true }, { kind: 'noFaults' }],
+        },
+      },
+    ],
+  },
 ];

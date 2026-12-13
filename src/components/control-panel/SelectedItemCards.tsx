@@ -1,5 +1,6 @@
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
 import type { SimTelemetry } from '../../sim/simBridge';
+import { getThermalParams } from '../../sim/thermal';
 import { Button, cn, Panel } from '../../ui';
 
 const WIRE_COLORS = [
@@ -122,7 +123,7 @@ export function SelectedComponentCard({
             }
             className={selectClass}
           >
-            {[100, 220, 470, 1000, 10000].map((ohm) => (
+            {[22, 47, 100, 220, 470, 1000, 10000].map((ohm) => (
               <option key={ohm} value={ohm}>
                 {ohm >= 1000 ? `${ohm / 1000} kΩ` : `${ohm} Ω`}
               </option>
@@ -537,6 +538,57 @@ export function SelectedComponentCard({
       {COMPONENT_CATALOG[comp.type].isMcu && (
         <div className="text-[10.5px] text-text-muted">
           Placa selecionada para edição na aba Código.
+        </div>
+      )}
+
+      {getThermalParams(comp.type) && (
+        <div className="border-t border-border-subtle pt-1.5 flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-text-muted">Temperatura:</span>
+            <strong
+              className={
+                telemetry.thermalStates?.[comp.id]?.overheating
+                  ? 'text-red-400'
+                  : (telemetry.thermalStates?.[comp.id]?.tempC ?? telemetry.ambientTempC) >
+                      (telemetry.thermalStates?.[comp.id]?.tMaxC ?? 100) * 0.7
+                    ? 'text-amber-400'
+                    : 'text-green-400'
+              }
+            >
+              {(telemetry.thermalStates?.[comp.id]?.tempC ?? telemetry.ambientTempC ?? 25).toFixed(1)} °C
+              <span className="text-text-muted font-normal">
+                {' '}
+                / {telemetry.thermalStates?.[comp.id]?.tMaxC ?? getThermalParams(comp.type)!.tMaxC}°C ·{' '}
+                {(telemetry.thermalStates?.[comp.id]?.powerW ?? 0).toFixed(2)} W
+              </span>
+            </strong>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-text-secondary">
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(comp.props?.heatsink)}
+                onChange={(e) =>
+                  onLiveUpdate(comp.id, {
+                    props: { ...comp.props, heatsink: e.target.checked },
+                  })
+                }
+              />
+              <span>Dissipador</span>
+            </label>
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(comp.props?.fan)}
+                onChange={(e) =>
+                  onLiveUpdate(comp.id, {
+                    props: { ...comp.props, fan: e.target.checked },
+                  })
+                }
+              />
+              <span>Ventilador</span>
+            </label>
+          </div>
         </div>
       )}
     </Panel>
