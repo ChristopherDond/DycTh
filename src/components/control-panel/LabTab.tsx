@@ -3,6 +3,7 @@ import type { PlacedComponent, WireConnection } from '../../catalog/components';
 import type { ArenaConfig } from '../../scene/arenaConfig';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { ArenaEditorPanel } from '../ArenaEditorPanel';
+import type { MqttConnectOptions } from '../IotTelemetryPanel';
 
 const LabInstrumentsPanel = lazy(() =>
   import('../LabInstrumentsPanel').then((m) => ({ default: m.LabInstrumentsPanel })),
@@ -24,7 +25,8 @@ interface LabTabProps {
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
   onPublishMqtt: (topic: string, payload: string) => void;
-  onConnectMqttWs: (url: string) => void;
+  onConnectMqttWs: (url: string, options?: MqttConnectOptions) => void;
+  onDisconnectMqttWs: () => void;
   onArenaConfigChange: (next: ArenaConfig) => void;
   onToggleWorkbenchPhysics: (enabled: boolean) => void;
 }
@@ -43,6 +45,7 @@ export function LabTab({
   onRequestProbeCapture,
   onPublishMqtt,
   onConnectMqttWs,
+  onDisconnectMqttWs,
   onArenaConfigChange,
   onToggleWorkbenchPhysics,
 }: LabTabProps) {
@@ -72,7 +75,11 @@ export function LabTab({
           iotLogs={telemetry.iotLogs}
           wsUrl={telemetry.mqttWsUrl}
           wsConnected={telemetry.mqttWsConnected}
+          wsStatus={telemetry.mqttWsStatus}
+          wsError={telemetry.mqttWsError}
+          mqttPrefix={telemetry.mqttPrefix}
           onConnectWs={onConnectMqttWs}
+          onDisconnectWs={onDisconnectMqttWs}
           onPublishMqtt={onPublishMqtt}
         />
       ) : (

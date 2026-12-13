@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { measureCircuitNodes } from '../sim/circuitSolver';
 import type { SimTelemetry } from '../sim/simBridge';
+import { getThermalParams } from '../sim/thermal';
 import { Button, Panel, cn } from '../ui';
 
 interface LabInstrumentsPanelProps {
@@ -161,6 +162,43 @@ export function LabInstrumentsPanel({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  // Thermal monitor chart (zero cost when closed)
+  const [thermalOpen, setThermalOpen] = useState(false);
+  const [thermalPaused, setThermalPaused] = useState(false);
+  const [thermalHistory, setThermalHistory] = useState<Array<Record<string, number>>>([]);
+  const thermalStatesRef = useRef(telemetry.thermalStates);
+  thermalStatesRef.current = telemetry.thermalStates;
+
+  const thermalTargets = useMemo(
+    () => components.filter((c) => getThermalParams(c.type) !== null).slice(0, 6),
+    [components],
+  );
+
+  useEffect(() => {
+    if (!thermalOpen || thermalPaused || thermalTargets.length === 0) return;
+    const sampleNow = () => {
+      const snap: Record<string, number> = {};
+      const stMap = thermalStatesRef.current;
+      for (const c of thermalTargets) {
+        snap[c.id] = stMap?.[c.id]?.tempC ?? telemetry.ambientTempC ?? 25;
+      }
+      setThermalHistory((prev) => [...prev.slice(-(LOGIC_BUFFER_MAX - 1)), snap]);
+    };
+    sampleNow();
+    const timer = window.setInterval(sampleNow, 200);
+    return () => window.clearInterval(timer);
+  }, [thermalOpen, thermalPaused, thermalTargets, telemetry.ambientTempC]);
+
+  const thermalMaxScale = useMemo(() => {
+    let peak = 100;
+    for (const sample of thermalHistory) {
+      for (const v of Object.values(sample)) {
+        if (v > peak) peak = v;
+      }
+    }
+    return Math.ceil(peak / 25) * 25;
+  }, [thermalHistory]);
 
   return (
     <Panel className="p-2.5 text-[11.5px]">
@@ -372,6 +410,95 @@ export function LabInstrumentsPanel({
                   );
                 })}
               </svg>
+            </div>
+          </details>
+
+          {/* Thermal Monitor Chart (°C) */}
+          <details
+            className="border-t border-border-subtle pt-2"
+            onToggle={(e) => setThermalOpen(e.currentTarget.open)}
+          >
+            <summary className="cursor-pointer font-semibold text-text-muted">
+              Monitor Térmico (°C)
+            </summary>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {thermalTargets.length === 0 ? (
+                <div className="text-[11px] text-text-muted">Nenhum componente dissipador na bancada.</div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10.5px] text-text-muted">
+                      Escala: 0–{thermalMaxScale} °C · T_amb {(telemetry.ambientTempC ?? 25).toFixed(0)} °C
+                    </span>
+                    <div className="flex gap-1">
+                      <Button
+                        size="xs"
+                        variant={thermalPaused ? 'warning' : 'default'}
+                        onClick={() => setThermalPaused((p) => !p)}
+                        className="text-[10px]"
+                      >
+                        {thermalPaused ? 'Retomar' : 'Pausar'}
+                      </Button>
+                      <Button
+                        size="xs"
+                        onClick={() => setThermalHistory([])}
+                        disabled={thermalHistory.length === 0}
+                        className="text-[10px]"
+                      >
+                        Limpar
+                      </Button>
+                    </div>
+                  </div>
+
+                  <svg
+                    width="100%"
+                    height="68"
+                    viewBox="0 0 284 68"
+                    role="img"
+                    aria-label="Gráfico de temperatura dos componentes"
+                    className="bg-surface-deep rounded border border-border-subtle"
+                  >
+                    {thermalTargets.map((comp, idx) => {
+                      const step = 284 / Math.max(1, LOGIC_BUFFER_MAX - 1);
+                      const pts =
+                        thermalHistory.length > 0
+                          ? thermalHistory
+                              .map((sample, i) => {
+                                const t = Math.max(0, Math.min(thermalMaxScale, sample[comp.id] ?? 25));
+                                const y = 64 - (t / thermalMaxScale) * 58;
+                                return `${(i * step).toFixed(1)},${y.toFixed(1)}`;
+                              })
+                              .join(' ')
+                          : `0,54 284,54`;
+                      return (
+                        <polyline
+                          key={comp.id}
+                          fill="none"
+                          stroke={CHANNEL_COLORS[idx % CHANNEL_COLORS.length]}
+                          strokeWidth="1.6"
+                          points={pts}
+                        />
+                      );
+                    })}
+                  </svg>
+
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] font-mono">
+                    {thermalTargets.map((comp, idx) => {
+                      const st = telemetry.thermalStates?.[comp.id];
+                      const temp = st?.tempC ?? telemetry.ambientTempC ?? 25;
+                      return (
+                        <span key={comp.id} className="inline-flex items-center gap-1 text-text-secondary">
+                          <span
+                            className="w-2 h-2 rounded-full inline-block"
+                            style={{ backgroundColor: CHANNEL_COLORS[idx % CHANNEL_COLORS.length] }}
+                          />
+                          {comp.label}: {temp.toFixed(1)}°C
+                        </span>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </details>
         </div>

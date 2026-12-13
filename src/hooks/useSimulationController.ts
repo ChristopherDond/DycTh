@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { buzzerAudio } from '../audio/buzzerAudio';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import { SimBridge, type SimTelemetry } from '../sim/simBridge';
+import { DEFAULT_AMBIENT_TEMP_C } from '../sim/thermal';
 
 export const INITIAL_TELEMETRY: SimTelemetry = {
   running: false,
@@ -39,8 +40,18 @@ export const INITIAL_TELEMETRY: SimTelemetry = {
   iotLogs: [],
   mqttWsUrl: '',
   mqttWsConnected: false,
+  mqttWsStatus: 'disconnected',
+  mqttWsError: null,
+  mqttPrefix: '',
   distanceM: null,
   serialLogs: [],
+  physicalLinkKind: null,
+  physicalLinkStatus: 'disconnected',
+  physicalLinkError: null,
+  physicalLinkMode: 'mirror',
+  physicalLinkTargetMcuId: null,
+  thermalStates: {},
+  ambientTempC: DEFAULT_AMBIENT_TEMP_C,
   error: null,
 };
 

@@ -12,7 +12,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   default: 'bg-surface-elevated border-border-strong text-text-primary hover:bg-slate-700',
-  primary: 'bg-accent-solid border-sky-500 text-white hover:bg-sky-500',
+  primary: 'bg-accent-solid border-sky-500 text-white hover:bg-sky-800',
   danger: 'bg-red-700 border-red-500 text-white hover:bg-red-600',
   success: 'bg-green-700 border-green-500 text-white hover:bg-green-600',
   warning: 'bg-amber-800 border-amber-500 text-amber-100 hover:bg-amber-700',

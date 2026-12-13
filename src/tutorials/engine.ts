@@ -33,6 +33,14 @@ export function validateTutorialCheck(check: StepCheck, ctx: TutorialValidationC
     }
     case 'noFaults':
       return ctx.telemetry.faults.length === 0;
+    case 'hasFault':
+      return ctx.telemetry.faults.some((f) => f.kind === check.faultKind);
+    case 'hasProp': {
+      const expected = check.value ?? true;
+      return ctx.components.some(
+        (c) => c.type === check.type && Boolean(c.props?.[check.prop]) === expected,
+      );
+    }
     case 'serialContains': {
       const needle = check.substring.toLowerCase();
       return ctx.telemetry.serialLogs.some((line) => line.toLowerCase().includes(needle));

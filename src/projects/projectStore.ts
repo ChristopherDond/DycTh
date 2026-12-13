@@ -19,6 +19,8 @@ export interface SimProject {
   wires: WireConnection[];
   /** Optional editable 3D Arena layout (E7) — remains optional for .dycth.json compatibility */
   arenaConfig?: ArenaConfig;
+  /** Optional workbench ambient temperature in °C (Etapa D, default 25 °C) */
+  ambientTempC?: number;
 }
 
 export const BLANK_PROJECT: SimProject = {

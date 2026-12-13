@@ -87,6 +87,14 @@ export function PartMesh3D({
   );
 
   const hasFault = telemetry.faults.some((f) => f.componentId === component.id);
+  const thermal = telemetry.thermalStates?.[component.id];
+  const heatRatio = useMemo(() => {
+    if (!thermal) return 0;
+    const warmStart = Math.max(40, (telemetry.ambientTempC ?? 25) + 10);
+    const span = Math.max(15, thermal.tMaxC - warmStart);
+    return Math.max(0, Math.min(1, (thermal.tempC - warmStart) / span));
+  }, [thermal, telemetry.ambientTempC]);
+  const heatColor = heatRatio >= 0.9 || thermal?.overheating ? '#ef4444' : heatRatio >= 0.55 ? '#f97316' : '#f59e0b';
   const ledState = telemetry.ledStates[component.id];
   const servoAngle = telemetry.servoAngles[component.id] ?? 90;
   const buzzerFreq = telemetry.buzzerFreqs[component.id] ?? 0;
@@ -228,6 +236,18 @@ export function PartMesh3D({
         modelOffset={def.modelOffset}
         fallback={renderProceduralBody()}
       />
+
+      {heatRatio > 0.04 && (
+        <mesh position={[0, def.size[1] * 0.5 + 0.002, 0]} raycast={() => null}>
+          <boxGeometry args={[def.size[0] * 1.06, Math.max(0.006, def.size[1] * 1.08), def.size[2] * 1.06]} />
+          <meshBasicMaterial
+            color={heatColor}
+            transparent
+            opacity={0.12 + heatRatio * 0.28}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
 
       {hasFault && <SmokePuff />}
 

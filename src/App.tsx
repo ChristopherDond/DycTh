@@ -13,6 +13,8 @@ import { SelectionToolbar } from './components/SelectionToolbar';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { StartScreen } from './components/StartScreen';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { WebBluetoothLink } from './sim/link/webBluetoothLink';
+import { WebSerialLink } from './sim/link/webSerialLink';
 import { useCircuitHistory } from './hooks/useCircuitHistory';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { uid, useProjectManager } from './hooks/useProjectManager';
@@ -1006,7 +1008,8 @@ export function App() {
             onProbeBChange={setProbeB}
             onRequestProbeCapture={setProbeCaptureSlot}
             onPublishMqtt={(topic, payload) => bridge.publishMqtt(topic, payload)}
-            onConnectMqttWs={(url) => bridge.connectMqttWs(url)}
+            onConnectMqttWs={(url, options) => bridge.connectMqttWs(url, options)}
+            onDisconnectMqttWs={() => bridge.disconnectMqttWs()}
             onToggleMute={() => setMuted((m) => !m)}
             onToggleRun={() => bridge.setRunning(!telemetry.running)}
             onReset={() => {
@@ -1015,6 +1018,23 @@ export function App() {
             }}
             onTimeScale={(s) => bridge.setTimeScale(s)}
             onClearSerial={() => bridge.clearSerial()}
+            onConnectPhysicalSerial={(baudRate, mode, targetMcuId) => {
+              void bridge.connectPhysicalLink(new WebSerialLink({ baudRate }), {
+                mode,
+                targetMcuId,
+              });
+            }}
+            onConnectPhysicalBle={(mode, targetMcuId) => {
+              void bridge.connectPhysicalLink(new WebBluetoothLink(), {
+                mode,
+                targetMcuId,
+              });
+            }}
+            onDisconnectPhysicalLink={() => {
+              void bridge.disconnectPhysicalLink();
+            }}
+            onPhysicalLinkModeChange={(mode) => bridge.setPhysicalLinkMode(mode)}
+            onSendSerialInput={(text, targetMcuId) => bridge.sendSerialInput(text, targetMcuId)}
             onSelectComponent={setSelectedComponentId}
             onSelectWire={setSelectedWireId}
             onUpdateComponent={handleUpdateComponent}
@@ -1027,6 +1047,7 @@ export function App() {
               setHighlightedIds(targets);
               if (targets[0]) setSelectedComponentId(targets[0]);
             }}
+            onAmbientTempChange={(tempC) => bridge.setAmbientTempC(tempC)}
           />
         </div>
       </div>

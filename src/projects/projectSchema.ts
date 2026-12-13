@@ -50,6 +50,8 @@ const propsSchema = z.object({
   temperatureC: z.number().min(-40).max(80).optional(),
   humidityPct: z.number().min(0).max(100).optional(),
   pressedKey: z.string().max(8).nullable().optional(),
+  heatsink: z.boolean().optional(),
+  fan: z.boolean().optional(),
   firmwarePresetId: z.string().max(64).optional(),
   code: z.string().max(PROJECT_LIMITS.codeChars).optional(),
   files: extraFilesSchema.optional(),
@@ -133,6 +135,7 @@ export const projectSchema = z
     components: z.array(componentSchema).max(PROJECT_LIMITS.components, `Máximo de ${PROJECT_LIMITS.components} componentes`),
     wires: z.array(wireSchema).max(PROJECT_LIMITS.wires, `Máximo de ${PROJECT_LIMITS.wires} fios`),
     arenaConfig: arenaConfigSchema.optional(),
+    ambientTempC: z.number().min(-40).max(80).optional(),
   })
   .superRefine((proj, ctx) => {
     const byId = new Map<string, ComponentType>();

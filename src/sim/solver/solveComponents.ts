@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../../catalog/components';
+import { computeComponentPowerW } from '../thermal';
 import { buildCircuitGraph, keyOf, UART_PAIRS } from './graph';
 import type { LedVisualState, McuPinDrive, SolvedCircuit } from './types';
 
@@ -641,6 +642,24 @@ export function solveCircuitInternal(
     (f) => f.kind === 'short_circuit' || f.kind === 'overvoltage' || f.kind === 'reverse_polarity',
   );
 
+  const componentPowerW = computeComponentPowerW({
+    components,
+    halted,
+    getPinNet,
+    netVoltages,
+    effectiveSource,
+    ledStates,
+    buzzerFreqs,
+    relayStates,
+    activeRegulators,
+    mcuOutputs,
+    robotBindings,
+    l298nBindings,
+    servoBindings,
+    stepperBindings,
+    armAngles,
+  });
+
   return {
     faults,
     halted,
@@ -667,5 +686,6 @@ export function solveCircuitInternal(
       maxSupplyMa,
       overloaded,
     },
+    componentPowerW,
   };
 }

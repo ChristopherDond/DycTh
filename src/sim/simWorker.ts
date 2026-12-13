@@ -13,6 +13,15 @@ import { RpiPythonRunner } from './mcu/rpiPythonRunner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
 import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from './spi/spiBus';
 import { advanceA4988Stepper, createStepperState, type StepperMotorState } from './stepper';
+import {
+  buildOverheatingFaults,
+  clampAmbientTempC,
+  type ComponentThermalState,
+  DEFAULT_AMBIENT_TEMP_C,
+  getEffectiveRth,
+  getThermalParams,
+  integrateThermalStep,
+} from './thermal';
 
 export interface ImuMotionSample {
   axG: number;
@@ -52,6 +61,8 @@ export type SimWorkerInMessage =
       wheelEncoders?: WheelEncoderSample;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
+  | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
+  | { type: 'setAmbientTemp'; ambientTempC: number }
   | { type: 'reset' };
 
 export interface SimTickSnapshot {
@@ -80,8 +91,12 @@ export interface SimTickSnapshot {
   armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
   iotEvents: IotEvent[];
+  mqttSubscriptions?: string[];
   serialLines: string[];
   diagnostics: string[];
+  uartTxBytes?: Record<string, number[]>;
+  thermalStates: Record<string, ComponentThermalState>;
+  ambientTempC: number;
 }
 
 export type SimWorkerOutMessage =
@@ -99,6 +114,38 @@ const MCU_TYPES = new Set([
   'esp32_s3',
   'rpi_sbc',
 ]);
+
+function defaultRxPinForBoard(boardType: string): string {
+  switch (boardType) {
+    case 'rpi_pico':
+    case 'rpi_pico_w':
+      return 'GP1';
+    case 'esp32_devkit':
+      return 'G3';
+    case 'esp32_s3':
+      return 'G44';
+    case 'rpi_sbc':
+      return 'GPIO15';
+    default:
+      return 'D0';
+  }
+}
+
+function defaultTxPinForBoard(boardType: string): string {
+  switch (boardType) {
+    case 'rpi_pico':
+    case 'rpi_pico_w':
+      return 'GP0';
+    case 'esp32_devkit':
+      return 'G17';
+    case 'esp32_s3':
+      return 'G43';
+    case 'rpi_sbc':
+      return 'GPIO14';
+    default:
+      return 'D1';
+  }
+}
 
 const MAX_WORKER_BINARIES = 32;
 
@@ -134,7 +181,25 @@ export function createSimWorkerRuntime(
   let lcdFrames: Record<string, Lcd1602State> = {};
   let neopixelColors: Record<string, string[]> = {};
   let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
+  let pendingUartTxBytes: Record<string, number[]> = {};
   let lastSolved: SolvedCircuit | null = null;
+  let ambientTempC = DEFAULT_AMBIENT_TEMP_C;
+  const thermalTemps = new Map<string, number>();
+
+  function syncThermalMap(resetAll = false) {
+    if (resetAll) thermalTemps.clear();
+    const validIds = new Set<string>();
+    for (const comp of components) {
+      if (!getThermalParams(comp.type)) continue;
+      validIds.add(comp.id);
+      if (!thermalTemps.has(comp.id)) {
+        thermalTemps.set(comp.id, ambientTempC);
+      }
+    }
+    for (const id of Array.from(thermalTemps.keys())) {
+      if (!validIds.has(id)) thermalTemps.delete(id);
+    }
+  }
 
   function resolveBinaryPayload(comp: PlacedComponent): string | undefined {
     if (comp.props?.hexOrBin) return comp.props.hexOrBin;
@@ -204,6 +269,10 @@ export function createSimWorkerRuntime(
               if (link.fromMcuId === comp.id && link.fromTxPin === txPin) {
                 runners.get(link.toMcuId)?.receiveUartByte?.(link.toRxPin, byte);
               }
+            }
+            if (txPin === defaultTxPinForBoard(comp.type)) {
+              const arr = pendingUartTxBytes[comp.id] ?? (pendingUartTxBytes[comp.id] = []);
+              if (arr.length < 4096) arr.push(byte & 0xff);
             }
           });
           runners.set(comp.id, r);
@@ -333,7 +402,11 @@ export function createSimWorkerRuntime(
     }
   }
 
-  function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
+  function buildSnapshot(
+    serialLines: string[],
+    diagnostics: string[],
+    dtSec = 0,
+  ): SimTickSnapshot {
     const solved = lastSolved ?? solveFn(components, wires, mcuOutputs);
     lastSolved = solved;
     const motors = solved.halted
@@ -364,8 +437,36 @@ export function createSimWorkerRuntime(
       stepperAngles[id] = st.angleDeg;
     }
 
+    const uartTxBytes = pendingUartTxBytes;
+    pendingUartTxBytes = {};
+
+    const mqttSubscriptions = mqttBroker.getAllSubscriptions();
+
+    const thermalStates: Record<string, ComponentThermalState> = {};
+    for (const comp of components) {
+      const params = getThermalParams(comp.type);
+      const rThEff = getEffectiveRth(comp.type, comp.props);
+      if (!params || rThEff === null) continue;
+      const powerW = solved.halted ? 0 : (solved.componentPowerW?.[comp.id] ?? 0);
+      const prevTemp = thermalTemps.get(comp.id) ?? ambientTempC;
+      const tempC =
+        dtSec > 0
+          ? integrateThermalStep(prevTemp, powerW, rThEff, params.cTh, ambientTempC, dtSec)
+          : prevTemp;
+      thermalTemps.set(comp.id, tempC);
+      thermalStates[comp.id] = {
+        tempC,
+        powerW,
+        rThEff,
+        tMaxC: params.tMaxC,
+        overheating: tempC > params.tMaxC,
+      };
+    }
+    const overheatFaults = buildOverheatingFaults(components, thermalStates);
+    const faults = overheatFaults.length > 0 ? [...solved.faults, ...overheatFaults] : solved.faults;
+
     return {
-      faults: solved.faults,
+      faults,
       halted: solved.halted,
       ledStates: solved.ledStates,
       servoAngles: solved.servoAngles,
@@ -390,8 +491,12 @@ export function createSimWorkerRuntime(
       armAngles: solved.armAngles,
       neopixelColors: { ...neopixelColors },
       iotEvents: mqttBroker.drainEvents(),
+      ...(mqttSubscriptions.length > 0 ? { mqttSubscriptions } : {}),
       serialLines,
       diagnostics,
+      ...(Object.keys(uartTxBytes).length > 0 ? { uartTxBytes } : {}),
+      thermalStates,
+      ambientTempC,
     };
   }
 
@@ -412,8 +517,10 @@ export function createSimWorkerRuntime(
         wires = msg.wires;
         syncRunners(Boolean(msg.resetMcus));
         if (msg.resetMcus) {
+          pendingUartTxBytes = {};
           clearPeripherals();
         }
+        syncThermalMap(Boolean(msg.resetMcus));
         lastSolved = null;
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'updateProps') {
@@ -426,9 +533,33 @@ export function createSimWorkerRuntime(
       } else if (msg.type === 'mqttPublish') {
         mqttBroker.publishFromHost(msg.topic, msg.payload);
         postMessage({ type: 'tickResult', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'serialRx') {
+        const targets = msg.mcuId
+          ? (() => {
+              const r = runners.get(msg.mcuId);
+              return r ? [r] : [];
+            })()
+          : Array.from(runners.values());
+        for (const runner of targets) {
+          const rxPin = msg.rxPin ?? defaultRxPinForBoard(runner.boardType);
+          for (let i = 0; i < msg.bytes.length; i++) {
+            runner.receiveUartByte?.(rxPin, msg.bytes[i] & 0xff);
+          }
+        }
+      } else if (msg.type === 'setAmbientTemp') {
+        const prevAmb = ambientTempC;
+        ambientTempC = clampAmbientTempC(msg.ambientTempC);
+        for (const [id, t] of thermalTemps.entries()) {
+          if (Math.abs(t - prevAmb) < 0.01) {
+            thermalTemps.set(id, ambientTempC);
+          }
+        }
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'reset') {
         mcuOutputs = {};
+        pendingUartTxBytes = {};
         clearPeripherals();
+        syncThermalMap(true);
         for (const r of runners.values()) r.reset();
         lastSolved = null;
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
@@ -522,7 +653,7 @@ export function createSimWorkerRuntime(
         postMessage({
           type: 'tickResult',
           simulatedUs: msg.durationUs,
-          snapshot: buildSnapshot(serialLines, diagnostics),
+          snapshot: buildSnapshot(serialLines, diagnostics, msg.durationUs / 1_000_000),
         });
       }
     } catch (err) {

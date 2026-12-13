@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
 import { bomToCsv, buildBomRows } from '../../projects/bom';
 import type { SimTelemetry } from '../../sim/simBridge';
+import { getThermalParams } from '../../sim/thermal';
 import { Button, cn, Panel } from '../../ui';
 
 interface InspectorTabProps {
@@ -15,6 +16,7 @@ interface InspectorTabProps {
   onDeleteComponent: (id: string) => void;
   onDeleteWire: (id: string) => void;
   onShowIn3D?: (targets: string[]) => void;
+  onAmbientTempChange?: (tempC: number) => void;
 }
 
 export function getNextPartIndex(currentIndex: number, key: string, count: number): number | null {
@@ -37,10 +39,13 @@ export function InspectorTab({
   onDeleteComponent,
   onDeleteWire,
   onShowIn3D,
+  onAmbientTempChange,
 }: InspectorTabProps) {
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
   const bomRows = buildBomRows(components);
+  const thermalComponents = components.filter((c) => getThermalParams(c.type) !== null);
+  const ambientTempC = telemetry.ambientTempC ?? 25;
 
   const handleExportBomCsv = () => {
     const csv = bomToCsv(bomRows);
@@ -81,135 +86,24 @@ export function InspectorTab({
         )}
       >
         <div className={cn('font-semibold', faultCount > 0 ? 'text-red-300' : 'text-green-400')}>
-          Diagnóstico Elétrico ({faultCount})
-          {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+          Diagnóstico Elétrico & Térmico ({faultCount})
+        </div>
         <div className="flex justify-between text-[11px] text-text-muted">
           <span>Orçamento de Energia:</span>
           <strong className={telemetry.powerBudget.overloaded ? 'text-red-400' : 'text-accent'}>
             {telemetry.powerBudget.totalLoadMa} / {telemetry.powerBudget.maxSupplyMa} mA
           </strong>
-          {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+        </div>
         {(telemetry.spiBindings.length > 0 || telemetry.uartLinks.length > 0) && (
           <div className="flex justify-between text-[11px] text-text-muted">
             <span>Barramentos Ativos:</span>
             <strong className="text-text-secondary">
               SPI: {telemetry.spiBindings.length} · UART: {telemetry.uartLinks.length}
             </strong>
-            {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
           </div>
-        </details>
-      </Panel>
-    </div>
         )}
         {faultCount === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica detectada no circuito.</div>
+          <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica ou térmica detectada no circuito.</div>
         ) : (
           telemetry.faults.map((f) => {
             const targets = f.targets?.length ? f.targets : f.componentId ? [f.componentId] : [];
@@ -234,85 +128,85 @@ export function InspectorTab({
                     >
                       Mostrar no 3D
                     </Button>
-                    {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+                  </div>
                 )}
-                {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+              </div>
             );
           })
+        )}
+      </Panel>
+
+      {/* Thermal monitoring & ambient temperature */}
+      <Panel className="gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-accent">Monitoramento Térmico</span>
+          <span className="text-[11px] font-mono text-text-secondary">
+            T_amb: {ambientTempC.toFixed(0)} °C
+          </span>
+        </div>
+        {onAmbientTempChange && (
+          <div className="flex items-center gap-2 text-[11px] text-text-muted">
+            <label htmlFor="ambient-temp-slider" className="shrink-0">
+              Ambiente:
+            </label>
+            <input
+              id="ambient-temp-slider"
+              type="range"
+              aria-label="Temperatura ambiente (°C)"
+              min={-10}
+              max={60}
+              step={1}
+              value={ambientTempC}
+              onChange={(e) => onAmbientTempChange(Number(e.target.value))}
+              className="flex-1"
+            />
+          </div>
+        )}
+        {thermalComponents.length === 0 ? (
+          <div className="text-[11px] text-text-muted">Nenhum componente dissipador na bancada.</div>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {thermalComponents.map((c) => {
+              const st = telemetry.thermalStates?.[c.id];
+              const params = getThermalParams(c.type)!;
+              const tempC = st?.tempC ?? ambientTempC;
+              const powerW = st?.powerW ?? 0;
+              const tMaxC = st?.tMaxC ?? params.tMaxC;
+              const overheating = Boolean(st?.overheating);
+              const warm = !overheating && tempC > ambientTempC + (tMaxC - ambientTempC) * 0.55;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectWire(null);
+                    onSelectComponent(c.id);
+                  }}
+                  className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded border border-border-subtle bg-surface-base hover:border-accent text-left text-[11px] cursor-pointer"
+                >
+                  <span className="truncate text-text-primary">
+                    {c.label}
+                    {(c.props?.heatsink || c.props?.fan) && (
+                      <span className="ml-1 text-[9.5px] text-sky-400">
+                        {c.props?.heatsink ? '[D]' : ''}
+                        {c.props?.fan ? '[V]' : ''}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10.5px]">
+                    <span className="text-text-muted mr-1.5">{powerW.toFixed(2)}W</span>
+                    <strong
+                      className={
+                        overheating ? 'text-red-400' : warm ? 'text-amber-400' : 'text-green-400'
+                      }
+                    >
+                      {tempC.toFixed(1)}°C
+                    </strong>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
       </Panel>
 
@@ -321,50 +215,15 @@ export function InspectorTab({
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-accent">Peças na Bancada ({components.length})</span>
           <span className="text-[10px] text-text-muted">↑↓ · R · Del</span>
-          {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+        </div>
         {components.length === 0 ? (
           <div className="text-[11.5px] text-text-muted">Bancada vazia. Adicione peças pela paleta à esquerda.</div>
         ) : (
           <div role="listbox" aria-label="Peças na Bancada" className="flex flex-col gap-1">
             {components.map((c, idx) => {
               const isSel = c.id === selectedComponentId;
+              const st = telemetry.thermalStates?.[c.id];
+              const showTemp = st && (st.overheating || st.tempC >= ambientTempC + 5);
               return (
                 <div
                   key={c.id}
@@ -383,13 +242,23 @@ export function InspectorTab({
                       onSelectComponent(c.id);
                     }}
                     onKeyDown={(e) => handleComponentKeyDown(idx, c.id, e)}
-                    className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11.5px] cursor-pointer p-0"
+                    className="flex-1 text-left bg-transparent border-0 text-text-primary text-[11.5px] cursor-pointer p-0 truncate"
                   >
                     {c.label}{' '}
                     <span className="text-text-muted text-[10px]">
                       ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
                     </span>
                   </button>
+                  {showTemp && (
+                    <span
+                      className={cn(
+                        'font-mono text-[10px] shrink-0',
+                        st.overheating ? 'text-red-400 font-semibold' : 'text-amber-400',
+                      )}
+                    >
+                      {st.tempC.toFixed(0)}°C
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onDeleteComponent(c.id)}
@@ -399,84 +268,10 @@ export function InspectorTab({
                   >
                     ×
                   </button>
-                  {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+                </div>
               );
             })}
-            {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
           </div>
-        </details>
-      </Panel>
-    </div>
         )}
       </Panel>
 
@@ -521,48 +316,12 @@ export function InspectorTab({
                 >
                   ×
                 </button>
-                {/* BOM (Lista de Materiais) */}
-      <Panel className="gap-1.5">
-        <details>
-          <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
-          </summary>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
-            ) : (
-              <>
-                <table className="w-full border-collapse text-[10.5px]">
-                  <thead>
-                    <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bomRows.map((row) => (
-                      <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
-                        <td className="py-1 text-right font-mono">{row.quantity}</td>
-                        <td className="py-1 text-right text-text-muted">{row.details}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
-                </Button>
-              </>
-            )}
-          </div>
-        </details>
-      </Panel>
-    </div>
+              </div>
             );
           })
         )}
       </Panel>
+
       {/* BOM (Lista de Materiais) */}
       <Panel className="gap-1.5">
         <details>

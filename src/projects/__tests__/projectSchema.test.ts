@@ -155,4 +155,32 @@ describe('projectSchema & migration', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.issues[0].message).toContain('versão mais nova');
   });
+
+  it('preserves optional thermal props (heatsink, fan) and ambientTempC while keeping v2 backward compatibility', () => {
+    const res = validateProject({
+      schemaVersion: 2,
+      id: 'therm-proj',
+      name: 'Projeto Térmico',
+      description: '',
+      viewMode: 'workbench',
+      ambientTempC: 35,
+      components: [
+        {
+          id: 'r1',
+          type: 'resistor',
+          label: 'R1',
+          position: [0, 0, 0],
+          rotationY: 0,
+          props: { resistanceOhm: 47, heatsink: true, fan: true },
+        },
+      ],
+      wires: [],
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.project.ambientTempC).toBe(35);
+      expect(res.project.components[0].props?.heatsink).toBe(true);
+      expect(res.project.components[0].props?.fan).toBe(true);
+    }
+  });
 });
