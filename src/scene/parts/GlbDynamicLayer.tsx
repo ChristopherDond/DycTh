@@ -135,7 +135,7 @@ export function applyGlbDynamicState(
 
     case 'servo': {
       const angleDeg = telemetry.servoAngles[component.id] ?? 90;
-      const pivot = ensurePivot(root, 'servo_horn', [0.006, 0.023, -0.0005]);
+      const pivot = ensurePivot(root, 'servo_horn', [0.006, 0.023, -0.0033]);
       if (pivot) {
         pivot.rotation.y = ((angleDeg - 90) * Math.PI) / 180;
       }

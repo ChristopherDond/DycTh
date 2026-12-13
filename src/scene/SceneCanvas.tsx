@@ -118,6 +118,13 @@ export function SceneCanvas({
   const activeArena = arenaConfig ?? DEFAULT_ARENA_CONFIG;
   const armComp = useMemo(() => components.find((c) => c.type === 'robot_arm_3dof') ?? null, [components]);
   const hasChassis = useMemo(() => components.some((c) => c.type === 'robot_chassis'), [components]);
+  const contactShadowKey = useMemo(
+    () =>
+      components
+        .map((c) => `${c.id}:${c.position[0].toFixed(3)},${c.position[2].toFixed(3)},${c.rotationY.toFixed(2)}`)
+        .join('|'),
+    [components],
+  );
 
   const [rapierState, setRapierState] = useState<{
     rapier: typeof RAPIER;
@@ -177,6 +184,7 @@ export function SceneCanvas({
       <Canvas
         key={viewMode === 'workbench' ? 'cam-wb' : 'cam-arena'}
         shadows
+        dpr={[1, 2]}
         camera={{ position: cameraPos, fov: 48, near: 0.01, far: 40 }}
       >
         <color attach="background" args={['#0b1120']} />
@@ -250,7 +258,16 @@ export function SceneCanvas({
                 )}
               </Suspense>
             )}
-            <ContactShadows position={[0, 0.0005, 0]} opacity={0.45} scale={0.75} blur={1.8} far={0.15} />
+            <ContactShadows
+              key={contactShadowKey}
+              frames={1}
+              resolution={256}
+              position={[0, 0.0005, 0]}
+              opacity={0.45}
+              scale={0.75}
+              blur={1.8}
+              far={0.15}
+            />
           </>
         ) : (
           <>

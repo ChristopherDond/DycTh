@@ -442,6 +442,7 @@ function shortPinLabel(id: string, label: string): string {
   if (id === 'ELBOW') return 'COTOV';
   if (id === 'GRIP') return 'GARRA';
   if (id === 'WIPER') return 'SIG';
+  if (/^GPIO(\d+)$/.test(id)) return `GP${id.slice(4)}`;
   const paren = /^([A-Za-z0-9_+-]+)\s*\(/.exec(label);
   return paren ? paren[1] : label;
 }
@@ -640,16 +641,24 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
         break;
 
       case 'servo':
-        drawLabel('VCC', -0.006, 0.0101, 20, '#fca5a5');
-        drawLabel('GND', 0, 0.0101, 20, '#cbd5e1');
-        drawLabel('SIG', 0.006, 0.0101, 20, '#fde047');
         extras.push(
-          makePlane('top', 0.025, 0.014, [0, 0.01786, -0.0005], undefined, (c2, _w2, _h2, tp) => {
+          makePlane('pins', 0.016, 0.0036, [0, 0.00792, 0.0096], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 20px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('VCC', ...tp(-0.0056, 0));
+            c2.fillStyle = '#cbd5e1';
+            c2.fillText('GND', ...tp(0, 0));
+            c2.fillStyle = '#fde047';
+            c2.fillText('SIG', ...tp(0.0056, 0));
+          }),
+          makePlane('top', 0.025, 0.014, [0, 0.01786, -0.0033], undefined, (c2, _w2, _h2, tp) => {
             c2.font = 'bold 20px monospace';
             c2.textAlign = 'center';
             c2.textBaseline = 'middle';
             c2.fillStyle = '#e0f2fe';
-            c2.fillText('SG90', ...tp(-0.0094, 0));
+            c2.fillText('SG90', ...tp(-0.0094, 0.0042));
           }),
         );
         break;
@@ -730,9 +739,9 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
         break;
 
       case 'regulator_7805':
-        drawLabel('IN', -0.006, 0.0048, 20, '#fca5a5');
-        drawLabel('GND', 0, 0.0048, 19, '#cbd5e1');
-        drawLabel('OUT', 0.006, 0.0048, 19, '#fde047');
+        drawLabel('IN', -0.006, 0.0038, 18, '#fca5a5');
+        drawLabel('GND', 0, 0.0038, 17, '#cbd5e1');
+        drawLabel('OUT', 0.006, 0.0038, 17, '#fde047');
         extras.push(
           makePlane('ic', 0.011, 0.0085, [0, 0.010, 0.00285], [0, 0, 0], (c2, _w2, _h2, tp) => {
             c2.textAlign = 'center';
@@ -748,25 +757,25 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
 
       case 'microsd_module':
         for (const pin of def.pins) {
-          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0074, 20, pinSilkColor(pin.id, pin.role), {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.008, 16, pinSilkColor(pin.id, pin.role), {
             rot: -Math.PI / 2,
             align: 'left',
           });
         }
         extras.push(
           makePlane('cage', 0.015, 0.014, [0, 0.00548, -0.003], undefined, (c2, _w2, _h2, tp) => {
-            c2.font = 'bold 26px monospace';
+            c2.font = 'bold 24px monospace';
             c2.textAlign = 'center';
             c2.textBaseline = 'middle';
             c2.fillStyle = '#1e293b';
-            c2.fillText('uSD', ...tp(0, 0.0028));
+            c2.fillText('uSD', ...tp(0, 0.0049));
           }),
         );
         break;
 
       case 'nrf24_radio':
         for (const pin of def.pins) {
-          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0052, 18, pinSilkColor(pin.id, pin.role), {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0068, 14, pinSilkColor(pin.id, pin.role), {
             rot: -Math.PI / 2,
             align: 'left',
           });
@@ -783,7 +792,7 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
 
       case 'mpu6050':
         for (const pin of def.pins) {
-          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0034, 20, pinSilkColor(pin.id, pin.role));
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0044, 17, pinSilkColor(pin.id, pin.role));
         }
         drawLabel('MPU6050', 0, -0.0064, 20, '#ffffff');
         break;
@@ -796,9 +805,9 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
         break;
 
       case 'neopixel':
-        drawLabel('VCC', -0.006, 0.0173, 18, '#fca5a5');
-        drawLabel('GND', 0, 0.0173, 18, '#cbd5e1');
-        drawLabel('DIN', 0.006, 0.0173, 18, '#fde047');
+        drawLabel('VCC', -0.006, 0.0166, 15, '#fca5a5');
+        drawLabel('GND', 0, 0.0166, 15, '#cbd5e1');
+        drawLabel('DIN', 0.006, 0.0166, 15, '#fde047');
         break;
 
       case 'relay_5v':
@@ -806,11 +815,11 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
           const isLeft = pin.localPos[0] < 0;
           drawLabel(
             shortPinLabel(pin.id, pin.label),
-            isLeft ? -0.0138 : 0.0102,
+            isLeft ? -0.0136 : 0.0103,
             pin.localPos[2],
-            20,
+            isLeft ? 15 : 16,
             pinSilkColor(pin.id, pin.role),
-            { align: isLeft ? 'left' : 'right' },
+            isLeft ? { rot: -Math.PI / 2, align: 'center' } : { align: 'center' },
           );
         }
         extras.push(
@@ -828,7 +837,7 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
 
       case 'l298n_module':
         for (const pin of def.pins) {
-          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], -0.0178, 19, pinSilkColor(pin.id, pin.role), {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], -0.0184, 16, pinSilkColor(pin.id, pin.role), {
             rot: -Math.PI / 2,
             align: 'right',
           });
@@ -837,17 +846,47 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
         drawLabel('OUT2', -0.0162, 0.0035, 16, '#ffffff', { align: 'left' });
         drawLabel('OUT3', 0.0162, -0.0025, 16, '#ffffff', { align: 'right' });
         drawLabel('OUT4', 0.0162, 0.0035, 16, '#ffffff', { align: 'right' });
-        drawLabel('12V', -0.006, 0.0148, 17, '#fca5a5');
-        drawLabel('GND', 0, 0.0148, 17, '#cbd5e1');
-        drawLabel('5V', 0.006, 0.0148, 17, '#fde047');
+        extras.push(
+          makePlane('pwr-top', 0.018, 0.0028, [0, 0.01228, 0.0218], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 22px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('12V', ...tp(-0.0058, 0));
+            c2.fillStyle = '#cbd5e1';
+            c2.fillText('GND', ...tp(0, 0));
+            c2.fillStyle = '#fde047';
+            c2.fillText('5V', ...tp(0.0058, 0));
+          }),
+          makePlane('pwr-front', 0.018, 0.0034, [0, 0.0105, 0.02308], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 24px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('12V', ...tp(-0.0058, 0));
+            c2.fillStyle = '#cbd5e1';
+            c2.fillText('GND', ...tp(0, 0));
+            c2.fillStyle = '#fde047';
+            c2.fillText('5V', ...tp(0.0058, 0));
+          }),
+        );
         break;
 
       case 'stepper_nema17':
-        drawLabel('A+', -0.009, 0.0202, 22, '#b91c1c');
-        drawLabel('A-', -0.003, 0.0202, 22, '#0f172a');
-        drawLabel('B+', 0.003, 0.0202, 22, '#1d4ed8');
-        drawLabel('B-', 0.009, 0.0202, 22, '#0f172a');
         extras.push(
+          makePlane('jst-front', 0.024, 0.0046, [0, 0.0122, 0.021], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 28px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('A+', ...tp(-0.009, 0));
+            c2.fillStyle = '#e2e8f0';
+            c2.fillText('A-', ...tp(-0.003, 0));
+            c2.fillStyle = '#93c5fd';
+            c2.fillText('B+', ...tp(0.003, 0));
+            c2.fillStyle = '#e2e8f0';
+            c2.fillText('B-', ...tp(0.009, 0));
+          }),
           makePlane('top', 0.039, 0.039, [0, 0.03106, 0], undefined, (c2, _w2, _h2, tp) => {
             c2.font = 'bold 21px monospace';
             c2.textAlign = 'center';
@@ -865,20 +904,23 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
           const lbl = shortPinLabel(pin.id, pin.label);
           const col = pinSilkColor(pin.id, pin.role);
           if (pin.localPos[2] > 0.0075) {
-            drawLabel(lbl, pin.localPos[0], 0.0056, 17, col);
+            drawLabel(lbl, pin.localPos[0], 0.0058, 15, col);
           } else if (pin.localPos[0] < 0) {
-            drawLabel(lbl, -0.0072, pin.localPos[2], 16, col, { align: 'left' });
+            drawLabel(lbl, -0.0074, pin.localPos[2], 14, col, { align: 'left' });
           } else {
-            drawLabel(lbl, 0.0072, pin.localPos[2], 16, col, { align: 'right' });
+            drawLabel(lbl, 0.0074, pin.localPos[2], 14, col, { align: 'right' });
           }
         }
         break;
 
       case 'dht22':
-        drawLabel('DHT22', 0, -0.001, 24, '#0f172a');
+        drawLabel('DHT22', 0, -0.0014, 24, '#0f172a');
+        drawLabel('VCC', -0.0052, 0.0032, 16, '#b91c1c');
+        drawLabel('DAT', 0, 0.0032, 16, '#92400e');
+        drawLabel('GND', 0.0052, 0.0032, 16, '#0f172a');
         extras.push(
-          makePlane('front', 0.019, 0.005, [0, 0.0044, 0.00538], [0, 0, 0], (c2, _w2, _h2, tp) => {
-            c2.font = 'bold 24px monospace';
+          makePlane('front', 0.019, 0.0036, [0, 0.0031, 0.00542], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 22px monospace';
             c2.textAlign = 'center';
             c2.textBaseline = 'middle';
             c2.fillStyle = '#b91c1c';
@@ -927,12 +969,22 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
       }
 
       case 'robot_arm_3dof':
-        for (const pin of def.pins) {
-          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.030, 20, pinSilkColor(pin.id, pin.role), {
-            rot: -Math.PI / 2,
-            align: 'left',
-          });
-        }
+        extras.push(
+          makePlane('pins-rim', 0.042, 0.012, [0, 0.01112, 0.0272], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 19px monospace';
+            c2.textBaseline = 'middle';
+            for (const pin of def.pins) {
+              const [px, py] = tp(pin.localPos[0], 0.0045);
+              c2.save();
+              c2.translate(px, py);
+              c2.rotate(-Math.PI / 2);
+              c2.textAlign = 'left';
+              c2.fillStyle = pinSilkColor(pin.id, pin.role);
+              c2.fillText(shortPinLabel(pin.id, pin.label), 0, 0);
+              c2.restore();
+            }
+          }),
+        );
         break;
 
       default:
@@ -1021,10 +1073,18 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
     ctx.strokeRect(8, 8, w - 16, h - 16);
 
     const compact = dM < 0.034;
-    ctx.font = compact ? 'bold 16px monospace' : 'bold 21px monospace';
+    const pinFontPx =
+      def.type === 'arduino_nano' || def.type === 'esp32_devkit' || def.type === 'esp32_s3'
+        ? 13
+        : def.type === 'rpi_pico' || def.type === 'rpi_pico_w' || def.type === 'rpi_sbc'
+          ? 14
+          : compact
+            ? 16
+            : 20;
+    ctx.font = `bold ${pinFontPx}px monospace`;
     ctx.textBaseline = 'middle';
 
-    // Draw every pin label aligned to its exact catalog header position
+    // Draw every pin label aligned to its exact catalog header position without overlapping ICs/shields
     for (const pin of def.pins) {
       const [px, py] = toPx(pin.localPos[0], pin.localPos[2]);
       const lbl = shortPinLabel(pin.id, pin.label);
@@ -1039,69 +1099,85 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
 
       const isRightHeader = def.type === 'arduino_mega' && pin.localPos[0] > 0.04;
       if (isRightHeader) {
+        const isOuterCol = pin.localPos[0] > 0.0465;
+        ctx.save();
+        ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(lbl, px - 26, py);
+        // Separate dual-row right header into two non-overlapping tabular columns (inner + outer)
+        ctx.fillText(lbl, isOuterCol ? px - 92 : px - 14, py);
+        ctx.restore();
         continue;
       }
 
-      const isTopEdge = pin.localPos[2] < 0;
-      const isShieldBoard = def.type === 'esp32_devkit' || def.type === 'esp32_s3';
-      const inwardOffsetPx =
-        def.type === 'rpi_sbc'
-          ? pin.localPos[2] < -0.022
-            ? -24
-            : 26
-          : isShieldBoard
-            ? isTopEdge
-              ? 24
-              : -24
-            : isTopEdge
-              ? 34
-              : -34;
-      if (def.type === 'rpi_sbc' && pin.localPos[2] < -0.022) {
-        // Outer row of 40-pin RPi header sits near top border
+      if (def.type === 'rpi_sbc') {
+        const isOuterRow = pin.localPos[2] < -0.022;
+        const [, pyBot] = toPx(pin.localPos[0], -0.0205);
+        // Place both 40-pin header rows cleanly below the inner pin strip in two staggered bands
         ctx.save();
-        ctx.translate(px, py - 18);
+        ctx.font = 'bold 13px monospace';
+        ctx.translate(px, pyBot + (isOuterRow ? 62 : 18));
         ctx.rotate(-Math.PI / 2);
-        ctx.textAlign = 'left';
+        ctx.textAlign = 'right';
         ctx.fillText(lbl, 0, 0);
         ctx.restore();
         continue;
       }
 
+      const isTopEdge = pin.localPos[2] < 0;
+      const inwardDist =
+        def.type === 'esp32_s3'
+          ? 16
+          : def.type === 'esp32_devkit'
+            ? 18
+            : def.type === 'arduino_nano'
+              ? 20
+              : def.type === 'rpi_pico' || def.type === 'rpi_pico_w'
+                ? 21
+                : 32;
+      const inwardOffsetPx = isTopEdge ? inwardDist : -inwardDist;
+      const xNudgePx = def.type === 'arduino_uno' && pin.id === 'GND_TOP' ? 14 : 0;
+
       ctx.save();
-      ctx.translate(px, py + inwardOffsetPx);
+      ctx.translate(px + xNudgePx, py + inwardOffsetPx);
       ctx.rotate(-Math.PI / 2);
       ctx.textAlign = isTopEdge ? 'right' : 'left';
       ctx.fillText(lbl, 0, 0);
       ctx.restore();
     }
 
-    // Board section & port captions
+    // Board section & port captions (positioned in open solder-mask areas, clear of ICs/connectors)
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
-    ctx.font = 'bold 18px monospace';
+    ctx.font = 'bold 17px monospace';
     if (def.type === 'arduino_uno') {
       ctx.fillText('DIGITAL (PWM~)', ...toPx(-0.008, -0.0135));
-      ctx.fillText('POWER', ...toPx(-0.018, 0.0125));
-      ctx.fillText('ANALOG IN', ...toPx(0.017, 0.0125));
-      ctx.fillText('USB', ...toPx(-0.0345, -0.001));
-      ctx.fillText('RST', ...toPx(-0.037, -0.0145));
+      ctx.fillText('POWER', ...toPx(-0.013, 0.015));
+      ctx.fillText('ANALOG IN', ...toPx(0.017, 0.0135));
+      ctx.fillText('USB', ...toPx(-0.022, -0.002));
+      ctx.fillText('RST', ...toPx(-0.029, -0.0135));
       ctx.fillText('ON', ...toPx(0.030, 0.0115));
     } else if (def.type === 'arduino_mega') {
-      ctx.fillText('DIGITAL / PWM~ / COMM', ...toPx(-0.008, -0.0135));
-      ctx.fillText('POWER', ...toPx(-0.038, 0.0125));
-      ctx.fillText('ANALOG IN', ...toPx(0.008, 0.0125));
-      ctx.fillText('RST', ...toPx(-0.047, -0.014));
+      ctx.fillText('DIGITAL / PWM~ / COMM', ...toPx(-0.011, -0.0135));
+      ctx.fillText('POWER', ...toPx(-0.031, 0.0155));
+      ctx.fillText('ANALOG IN', ...toPx(0.008, 0.0135));
+      ctx.fillText('RST', ...toPx(-0.041, -0.014));
     } else if (def.type === 'rpi_sbc') {
-      ctx.fillText('GPIO 40-PIN', ...toPx(-0.005, -0.012));
-      ctx.fillText('ETH', ...toPx(0.037, -0.008));
-      ctx.fillText('USB-A', ...toPx(0.037, 0.010));
-      ctx.fillText('USB-C', ...toPx(-0.034, 0.0235));
-      ctx.fillText('HDMI', ...toPx(-0.008, 0.0235));
+      ctx.fillText('GPIO 40-PIN', ...toPx(-0.004, -0.0075));
+      ctx.save();
+      ctx.translate(...toPx(0.0225, -0.008));
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText('ETH', 0, 0);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(...toPx(0.0225, 0.012));
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText('USB-A', 0, 0);
+      ctx.restore();
+      ctx.fillText('USB-C', ...toPx(-0.034, 0.0215));
+      ctx.fillText('HDMI', ...toPx(-0.008, 0.0215));
     } else if (def.type === 'rpi_pico' || def.type === 'rpi_pico_w') {
-      ctx.fillText('BOOTSEL', ...toPx(-0.017, -0.006));
-      ctx.fillText('USB', ...toPx(-0.031, 0.0));
+      ctx.fillText('BOOTSEL', ...toPx(-0.017, 0.0045));
+      ctx.fillText('USB', ...toPx(-0.025, 0.0));
     } else if (def.type === 'esp32_devkit' || def.type === 'esp32_s3') {
       ctx.fillText('EN', ...toPx(-0.025, -0.003));
       ctx.fillText('BOOT', ...toPx(-0.025, 0.003));

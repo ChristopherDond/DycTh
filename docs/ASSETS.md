@@ -32,7 +32,7 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 
 ## 3. Inventário de Modelos (35 Componentes)
 
-> Status (**E2**): todos os `35` modelos do catálogo (`9` do Lote 1 + `26` do Lote 2) foram gerados localmente via **sculta-3d** (`0.4.6`), integrados via `modelUrl` com fallback procedural + camada dinâmica (`GlbDynamicLayer.tsx`) + serigrafia `getGlbSilkOverlay` (`pcbTextures.ts`) e auditados em `?inspect=1` (`33/35` com `0` alertas `> 0,5 mm`; `35/35` com todos os pinos `<= 0,45 mm`).
+> Status (**E3 — Etapa E concluída**): todos os `35` modelos do catálogo (`9` do Lote 1 + `26` do Lote 2) foram gerados localmente via **sculta-3d** (`0.4.6`), integrados via `modelUrl` com fallback procedural + camada dinâmica (`GlbDynamicLayer.tsx`) + serigrafia sem sobreposições `getGlbSilkOverlay` (`pcbTextures.ts`) e auditados visual e geometricamente no navegador (`?inspect=1`: **`35/35` aprovados com `0` desvios `> 0,50 mm`**; todos os pinos `<= 0,45 mm`). Total em disco: `2.405.156 B` (`2,29 MiB`; faixa `15,1–273,6 KB`, **nenhum `.glb` acima de `300 KB`**).
 
 | Tipo (`ComponentType`) | Arquivo esperado | Origem | Licença | Data | Triângulos | Tamanho (KB) | Status | Desvio máx. |
 |---|---|---|---|---|---:|---:|---|---:|
@@ -44,13 +44,13 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 | `esp32_devkit` | `/models/esp32_devkit.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.660 | 96,8 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
 | `esp32_s3` | `/models/esp32_s3.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.012 | 113,1 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
 | `rpi_sbc` | `/models/rpi_sbc.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.362 | 110,3 | GLB ativo (0 alertas) | 0,00 mm (pinos) |
-| `breadboard` | `/models/breadboard.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 5.124 | 273,6 | GLB ativo (`Altura Y: 3,80 mm` intencional; furos a `6 mm`) | 0,20 mm (pinos) |
+| `breadboard` | `/models/breadboard.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 5.124 | 273,6 | GLB ativo (0 alertas; altura catálogo `6,2 mm`) | 0,20 mm (pinos) |
 | `led` | `/models/led.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.004 | 33,3 | GLB ativo (0 alertas; emissivo/halo/queima dinâmicos) | 0,00 mm (pinos) / 0,35 mm (corpo) |
 | `resistor` | `/models/resistor.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 892 | 32,1 | GLB ativo (0 alertas; faixas de cor dinâmicas) | 0,00 mm (pinos) / 0,40 mm (corpo) |
 | `button` | `/models/button.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 760 | 21,9 | GLB ativo (0 alertas; êmbolo clicável/animado) | 0,00 mm (pinos) / 0,20 mm (corpo) |
 | `potentiometer` | `/models/potentiometer.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.316 | 43,8 | GLB ativo (0 alertas; knob rotativo dinâmico) | 0,00 mm (pinos) / 0,10 mm (corpo) |
 | `buzzer` | `/models/buzzer.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.160 | 39,9 | GLB ativo (0 alertas; anel acústico emissivo) | 0,00 mm (pinos) / 0,20 mm (corpo) |
-| `servo` | `/models/servo.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.524 | 97,5 | GLB ativo (`Z: +1,20 mm`, `Centro XZ: 2,10 mm` intencionais p/ rabicho Dupont em `Z=+11 mm`; horn articulado) | 0,00 mm (pinos) |
+| `servo` | `/models/servo.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.524 | 97,9 | GLB ativo (0 alertas; recentrado em Z c/ rabicho Dupont e horn articulado) | 0,00 mm (pinos) / 0,35 mm (centro Z) |
 | `hcsr04` | `/models/hcsr04.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.992 | 41,3 | GLB ativo (0 alertas; transdutores c/ grade metálica) | 0,45 mm (pinos e Z) |
 | `ir_sensor` | `/models/ir_sensor.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 1.156 | 40,5 | GLB ativo (0 alertas; lentes IR + trimpot) | 0,00 mm |
 | `robot_chassis` | `/models/robot_chassis.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 4.820 | 91,7 | GLB ativo (0 alertas; L298N aletado + encoders + rodas) | 0,00 mm |
@@ -71,3 +71,20 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 | `lcd_16x2` | `/models/lcd_16x2.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.304 | 26,6 | GLB ativo (0 alertas; tela 16×2 I2C ao vivo) | 0,00 mm |
 | `keypad_4x4` | `/models/keypad_4x4.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 668 | 15,1 | GLB ativo (0 alertas; 16 teclas clicáveis + legendas) | 0,00 mm |
 | `robot_arm_3dof` | `/models/robot_arm_3dof.glb` | `sculta-3d` 0.4.6 | GPL-3.0-or-later (saída própria) | 2026-12-13 | 2.328 | 76,5 | GLB ativo (0 alertas; 4 juntas articuladas + garra) | 0,00 mm |
+
+---
+
+## 4. Auditoria Final, Otimização & Métricas (Subetapa E3)
+
+- **Auditoria visual & serigrafia (`35/35` no navegador):** confirmados todos os 35 componentes em vistas isométricas e topo 2D (`?inspect=1` + bancada), sem bolinhas genéricas nos pinos (somente anel discreto de hover/ligação em `PartMesh3D.tsx`), sem defeitos geométricos e com ajustes finais de `getGlbSilkOverlay` (`src/scene/parts/pcbTextures.ts`) eliminando sobreposições em 18 modelos (`arduino_uno`, `arduino_mega` coluna dupla `D22..D53`, `arduino_nano`, `rpi_pico`/`rpi_pico_w`, `esp32_devkit`/`esp32_s3`, `rpi_sbc` header 40 pinos em 2 faixas, `servo`, `microsd_module`, `nrf24_radio`, `mpu6050`, `relay_5v`, `l298n_module`, `stepper_nema17`, `a4988`, `dht22`, `neopixel`, `regulator_7805` e `robot_arm_3dof`).
+- **Alinhamento `<= 0,5 mm` (`35/35`):** alinhada a altura real da `breadboard` no catálogo (`6,2 mm`, `0,20 mm` máx. nos pinos) e recentrado `servo.glb` em Z (`-2,8 mm` no corpo, rabicho ligado ao shroud Dupont em `Z = +11 mm` e pivô do horn atualizado em `GlbDynamicLayer.tsx`, atingindo `0,35 mm` máx. e `0,00 mm` nos pinos). Reforçado no E2E `(g)` (`outOfToleranceCount === 0`).
+- **Compressão Draco/Meshopt:** todos os 35 `.glb` já estão abaixo de `300 KB` (`15,1–273,6 KB`, total `2,29 MiB`), dispensando recompressão forçada e evitando qualquer requisição externa ao decodificador Draco em CDN (`0` requests Draco). `GltfPart.tsx` mantém `useGLTF(url, true)` (Draco + Meshopt prontos sob demanda para eventuais ativos futuros `> 300 KB`).
+- **Carregamento sob demanda, cache & limpeza de GPU:** `useGLTF` baixa apenas os `.glb` dos tipos presentes na bancada (`4/4` no Exemplo 1) e reutiliza o cache em memória para instâncias repetidas (`0` downloads extras ao adicionar 2º LED, validado no E2E `(h)`). Adicionado `disposeClonedGltfMaterials` em `GltfPart.tsx` para liberar materiais clonados por instância (`GlbDynamicLayer.tsx`) ao desmontar sem tocar nos materiais compartilhados do cache.
+- **FPS (Chromium headless SwiftShader, 1440×900) antes vs. depois** (otimização de `<ContactShadows frames={1} resolution={256}>` chaveado por layout + `dpr={[1, 2]}` em `SceneCanvas.tsx`):
+  - Exemplo 1 (`Arduino Uno + Breadboard + Resistor + LED`): **`6,5 FPS → 8,7 FPS` (`+33,8%`)**.
+  - Projeto multi-placa (`Gateway IoT: RPi SBC + ESP32 + Nano + LCD`): **`6,5 FPS → 8,5 FPS` (`+30,8%`)**.
+- **Bundle de produção (`vite build`) antes vs. depois:**
+  - `index.js`: `412,28 kB` (`118,09 kB` gzip) → `412,29 kB` (`118,10 kB` gzip) (`+0,01 kB`).
+  - `SceneCanvas.js`: `29,08 kB` (`10,08 kB` gzip) → `29,25 kB` (`10,15 kB` gzip) (`+0,17 kB`).
+  - `ProceduralPartBody.js`: `72,59 kB` (`15,80 kB` gzip) → `74,62 kB` (`16,32 kB` gzip) (`+2,03 kB`).
+  - `three-core.js` (`688,32 kB`), `three-drei.js` (`462,93 kB`), `ModelInspectorPage.js` (`20,64 kB`), `simWorker.js` (`461,59 kB`) e `physics-rapier.js` lazy (`2.058,37 kB`): inalterados; `0` bytes de `.glb` embutidos no JS.

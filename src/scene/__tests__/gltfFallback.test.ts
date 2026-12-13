@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const useGLTFMock = vi.fn();
@@ -8,7 +9,7 @@ vi.mock('@react-three/drei', () => ({
   useGLTF: (...args: unknown[]) => useGLTFMock(...args),
 }));
 
-import { GltfErrorBoundary, GltfPart } from '../parts/GltfPart';
+import { disposeClonedGltfMaterials, GltfErrorBoundary, GltfPart } from '../parts/GltfPart';
 
 describe('GltfPart procedural fallback', () => {
   beforeEach(() => {
@@ -62,5 +63,23 @@ describe('GltfPart procedural fallback', () => {
     expect(html).toContain('data-procedural="error-fallback"');
     expect(html).toContain('Fallback 404');
     expect(html).not.toContain('GLB mesh');
+  });
+
+  it('disposes only per-instance cloned materials while preserving shared cached GLTF materials', () => {
+    const sharedMat = new THREE.MeshStandardMaterial({ color: '#ffffff' });
+    const clonedMat = sharedMat.clone();
+    const sharedDispose = vi.spyOn(sharedMat, 'dispose');
+    const clonedDispose = vi.spyOn(clonedMat, 'dispose');
+
+    const root = new THREE.Group();
+    const sharedMesh = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), sharedMat);
+    const clonedMesh = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), clonedMat);
+    clonedMesh.userData.__clonedMat = true;
+    root.add(sharedMesh, clonedMesh);
+
+    expect(disposeClonedGltfMaterials(root)).toBe(1);
+    expect(clonedDispose).toHaveBeenCalledTimes(1);
+    expect(sharedDispose).not.toHaveBeenCalled();
+    expect(clonedMesh.userData.__clonedMat).toBeUndefined();
   });
 });

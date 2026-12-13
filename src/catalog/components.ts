@@ -506,7 +506,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     name: 'Protoboard 300 pts',
     category: 'prototyping',
     description: 'Matriz 30 colunas com barramento interno a-e, f-j e trilhas + / - conectadas.',
-    size: [0.16, 0.010, 0.064],
+    size: [0.16, 0.0062, 0.064],
     modelUrl: '/models/breadboard.glb',
     pins: generateBreadboardPins(),
   },
@@ -588,7 +588,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     name: 'Micro Servo SG90',
     category: 'output',
     description: 'Atuador rotacional (0°–180°) controlado por largura de pulso PWM (500–2500µs).',
-    size: [0.032, 0.028, 0.018],
+    size: [0.032, 0.028, 0.021],
     modelUrl: '/models/servo.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.006, 0.011], role: 'passive' },

@@ -31,6 +31,27 @@ export class GltfErrorBoundary extends Component<ErrorBoundaryProps, ErrorBounda
   }
 }
 
+/** Disposes only per-instance cloned materials (never cached shared GLTF geometry/materials). */
+export function disposeClonedGltfMaterials(root: THREE.Object3D): number {
+  let disposed = 0;
+  root.traverse((obj) => {
+    if (obj.userData?.__clonedMat && 'material' in obj) {
+      const mat = (obj as { material?: THREE.Material | THREE.Material[] }).material;
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => {
+          m.dispose();
+          disposed += 1;
+        });
+      } else if (mat) {
+        mat.dispose();
+        disposed += 1;
+      }
+      delete obj.userData.__clonedMat;
+    }
+  });
+  return disposed;
+}
+
 function LoadedGltf({
   url,
   scale = 1,
@@ -44,7 +65,7 @@ function LoadedGltf({
   onLoaded?: () => void;
   onSceneReady?: (scene: THREE.Object3D) => void;
 }) {
-  // Uses Draco decoder by default when compressed .glb is provided
+  // Uses Draco/Meshopt decoders on demand when compressed .glb is provided; useGLTF caches per URL
   const { scene } = useGLTF(url, true);
   const cloned = useMemo(() => {
     const copy = scene.clone(true);
@@ -60,6 +81,9 @@ function LoadedGltf({
   useEffect(() => {
     onSceneReady?.(cloned);
     onLoaded?.();
+    return () => {
+      disposeClonedGltfMaterials(cloned);
+    };
   }, [cloned, onLoaded, onSceneReady]);
 
   return <primitive object={cloned} scale={scale} position={offset} />;

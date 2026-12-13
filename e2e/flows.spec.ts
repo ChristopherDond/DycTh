@@ -210,10 +210,83 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9)', () => {
     };
     expect(reportJson.summary.auditedCount).toBe(35);
     expect(reportJson.summary.totalCatalog).toBe(35);
+    expect(reportJson.summary.outOfToleranceCount).toBe(0);
     expect(reportJson.reports).toHaveLength(35);
 
     await page.getByRole('button', { name: 'Voltar à Bancada' }).click();
     await expect(page.getByText('DycTh 3D')).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('(h) carrega .glb sob demanda com cache por tipo e conecta fio 3D entre placa e protoboard', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const glbRequests: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => {
+      const url = req.url();
+      if (url.includes('/models/') && url.endsWith('.glb')) {
+        glbRequests.push(url.split('/').pop() ?? url);
+      }
+    });
+
+    await page.goto('/');
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Abrir Exemplo 1' }).click();
+    await page.waitForTimeout(800);
+
+    // Apenas os 4 tipos usados no Exemplo 1 devem ser baixados (sem baixar os outros 31 modelos)
+    const uniqueInitial = new Set(glbRequests);
+    expect(uniqueInitial.size).toBe(4);
+    expect(glbRequests.length).toBe(4);
+    expect(uniqueInitial.has('arduino_uno.glb')).toBe(true);
+    expect(uniqueInitial.has('breadboard.glb')).toBe(true);
+    expect(uniqueInitial.has('resistor.glb')).toBe(true);
+    expect(uniqueInitial.has('led.glb')).toBe(true);
+
+    // Adicionar um 2º LED reutiliza o cache em memória sem novo download de led.glb
+    await page.getByPlaceholder('Buscar peça...').fill('LED 5mm');
+    await page.getByRole('button', { name: /LED 5mm/i }).first().click();
+    await page.waitForTimeout(400);
+    expect(glbRequests.length).toBe(4);
+    await page.getByPlaceholder('Buscar peça...').fill('');
+
+    // Abre Inspetor para confirmar contagem inicial de fios (6 fios no Exemplo 1)
+    await page.getByRole('tab', { name: 'Inspetor' }).click();
+    await expect(page.getByText('Fios Conectados (6)')).toBeVisible();
+
+    // Muda para câmera Topo 2D para projeção determinística e liga Arduino Uno: A0 -> Protoboard: 22f
+    await page.getByRole('button', { name: 'Topo 2D' }).click();
+    await page.waitForTimeout(400);
+
+    const canvas = page.locator('canvas').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const projectTop2D = (wx: number, wy: number, wz: number) => {
+      const dz = 0.44 - wy;
+      const halfH = dz * Math.tan((48 * Math.PI) / 360);
+      const halfW = halfH * (box!.width / box!.height);
+      return {
+        x: box!.x + ((wx / halfW) * 0.5 + 0.5) * box!.width,
+        y: box!.y + ((wz / halfH) * 0.5 + 0.5) * box!.height,
+      };
+    };
+
+    // Arduino Uno ([-0.09, 0, 0.02]) pino A0 ([0.004, 0.012, 0.024]) -> [-0.086, 0.012, 0.044]
+    const pinA0 = projectTop2D(-0.086, 0.012, 0.044);
+    // Protoboard ([0.06, 0, 0.02]) furo 22f ([0.0325, 0.006, 0.0048]) -> [0.0925, 0.006, 0.0248]
+    const hole22f = projectTop2D(0.0925, 0.006, 0.0248);
+
+    await page.mouse.move(pinA0.x, pinA0.y);
+    await page.waitForTimeout(150);
+    await page.mouse.click(pinA0.x, pinA0.y);
+    await page.waitForTimeout(150);
+    await page.mouse.move(hole22f.x, hole22f.y);
+    await page.waitForTimeout(150);
+    await page.mouse.click(hole22f.x, hole22f.y);
+
+    await expect(page.getByText('Fios Conectados (7)')).toBeVisible({ timeout: 5_000 });
     expect(pageErrors).toEqual([]);
   });
 });
