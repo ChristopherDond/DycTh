@@ -3,7 +3,7 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MotorCommand } from '../../sim/hbridge';
 
-export function OledSsd1306Mesh({ buffer }: { buffer?: Uint8Array }) {
+export function useOledTexture(buffer?: Uint8Array): THREE.DataTexture {
   const { tex, pixels } = useMemo(() => {
     const px = new Uint8Array(128 * 64 * 4);
     const t = new THREE.DataTexture(px, 128, 64, THREE.RGBAFormat);
@@ -39,6 +39,12 @@ export function OledSsd1306Mesh({ buffer }: { buffer?: Uint8Array }) {
     }
     tex.needsUpdate = true;
   }, [buffer, pixels, tex]);
+
+  return tex;
+}
+
+export function OledSsd1306Mesh({ buffer }: { buffer?: Uint8Array }) {
+  const tex = useOledTexture(buffer);
 
   return (
     <group>

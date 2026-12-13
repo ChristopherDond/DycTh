@@ -516,6 +516,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Brilho proporcional à corrente real. Queima (>35mA) sem resistor limitador!',
     size: [0.014, 0.020, 0.014],
+    modelUrl: '/models/led.glb',
     pins: [
       { id: 'A', label: 'Anodo (+)', localPos: [-0.004, 0.004, 0], role: 'passive' },
       { id: 'K', label: 'Catodo (-)', localPos: [0.004, 0.004, 0], role: 'passive' },
@@ -531,6 +532,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'prototyping',
     description: 'Limita corrente elétrica no circuito (padrão 220Ω).',
     size: [0.022, 0.008, 0.008],
+    modelUrl: '/models/resistor.glb',
     pins: [
       { id: 'P1', label: 'Term 1', localPos: [-0.010, 0.004, 0], role: 'passive' },
       { id: 'P2', label: 'Term 2', localPos: [0.010, 0.004, 0], role: 'passive' },
@@ -546,6 +548,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'input',
     description: 'Chave táctil clicável em 3D. Fecha contato elétrico A ↔ B enquanto pressionada.',
     size: [0.018, 0.012, 0.018],
+    modelUrl: '/models/button.glb',
     pins: [
       { id: 'A', label: 'Pin A', localPos: [-0.008, 0.004, 0], role: 'passive' },
       { id: 'B', label: 'Pin B', localPos: [0.008, 0.004, 0], role: 'passive' },
@@ -561,6 +564,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'input',
     description: 'Divisor de tensão ajustável (0..VCC) para leitura analógica ADC.',
     size: [0.024, 0.022, 0.024],
+    modelUrl: '/models/potentiometer.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.007, 0.005, 0.012], role: 'passive' },
       { id: 'WIPER', label: 'SIG', localPos: [0, 0.005, 0.012], role: 'passive' },
@@ -573,6 +577,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Emite som real via Web Audio na frequência dos pulsos digitais/PWM.',
     size: [0.022, 0.014, 0.022],
+    modelUrl: '/models/buzzer.glb',
     pins: [
       { id: 'POS', label: '+', localPos: [-0.006, 0.005, 0.011], role: 'passive' },
       { id: 'NEG', label: '-', localPos: [0.006, 0.005, 0.011], role: 'passive' },
@@ -584,6 +589,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Atuador rotacional (0°–180°) controlado por largura de pulso PWM (500–2500µs).',
     size: [0.032, 0.028, 0.018],
+    modelUrl: '/models/servo.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.006, 0.011], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [0, 0.006, 0.011], role: 'passive' },
@@ -596,6 +602,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Mede distância 3D por raycast e devolve pulso ECHO proporcional.',
     size: [0.045, 0.022, 0.016],
+    modelUrl: '/models/hcsr04.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.012, 0.005, 0.009], role: 'passive' },
       { id: 'TRIG', label: 'TRIG', localPos: [-0.004, 0.005, 0.009], role: 'passive' },
@@ -609,6 +616,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Detecta contraste de pista preta/branca na arena Seguidor de Linha.',
     size: [0.022, 0.012, 0.028],
+    modelUrl: '/models/ir_sensor.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, -0.014], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [0, 0.005, -0.014], role: 'passive' },
@@ -621,6 +629,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'robotics',
     description: 'Base diferencial 2WD/4WD/Esteira (L298N + encoders A/B) conectada à Arena 3D.',
     size: [0.095, 0.020, 0.115],
+    modelUrl: '/models/robot_chassis.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.032, 0.012, -0.040], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.024, 0.012, -0.040], role: 'passive' },
@@ -642,6 +651,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'power',
     description: 'Alimentação regulada 5V DC (até 1000 mA) com proteção contra curto-circuito.',
     size: [0.048, 0.018, 0.028],
+    modelUrl: '/models/battery_5v.glb',
     pins: [
       { id: 'VCC', label: '+5V', localPos: [-0.010, 0.010, 0.014], role: 'power_5v' },
       { id: 'GND', label: 'GND', localPos: [0.010, 0.010, 0.014], role: 'gnd' },
@@ -653,6 +663,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'power',
     description: 'Pack LiPo 7.4V (2S) ou 11.1V (3S), até 2000 mA. Use regulador 7805 para alimentar MCUs 5V!',
     size: [0.062, 0.016, 0.034],
+    modelUrl: '/models/battery_lipo.glb',
     pins: [
       { id: 'VCC', label: '+VBAT', localPos: [-0.012, 0.010, 0.016], role: 'power_vbat' },
       { id: 'GND', label: 'GND', localPos: [0.012, 0.010, 0.016], role: 'gnd' },
@@ -664,6 +675,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'power',
     description: 'Regulador linear TO-220: converte 6.5V–24V (IN) em 5.0V regulados (OUT, máx 1000 mA).',
     size: [0.022, 0.022, 0.012],
+    modelUrl: '/models/regulator_7805.glb',
     pins: [
       { id: 'IN', label: 'IN (7-24V)', localPos: [-0.006, 0.005, 0.006], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [0, 0.005, 0.006], role: 'passive' },
@@ -676,6 +688,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'prototyping',
     description: 'Leitor MicroSD em barramento SPI com sistema de arquivos e blocos em memória.',
     size: [0.030, 0.008, 0.024],
+    modelUrl: '/models/microsd_module.glb',
     pins: [
       { id: 'GND', label: 'GND', localPos: [-0.010, 0.005, 0.011], role: 'passive' },
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, 0.011], role: 'passive' },
@@ -691,6 +704,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Transceptor RF 2.4 GHz via SPI: troca pacotes entre placas no mesmo canal RF.',
     size: [0.034, 0.010, 0.020],
+    modelUrl: '/models/nrf24_radio.glb',
     pins: [
       { id: 'GND', label: 'GND', localPos: [-0.012, 0.005, 0.009], role: 'passive' },
       { id: 'VCC', label: 'VCC (3.3V)', localPos: [-0.008, 0.005, 0.009], role: 'passive' },
@@ -707,6 +721,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Display I2C 128×64 (endereço 0x3C) atualizado ao vivo em 3D.',
     size: [0.032, 0.010, 0.032],
+    modelUrl: '/models/oled_ssd1306.glb',
     pins: [
       { id: 'GND', label: 'GND', localPos: [-0.0075, 0.005, -0.014], role: 'passive' },
       { id: 'VCC', label: 'VCC', localPos: [-0.0025, 0.005, -0.014], role: 'passive' },
@@ -720,6 +735,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Acelerômetro e giroscópio 6 eixos (endereço 0x68) acoplado à física 3D.',
     size: [0.024, 0.008, 0.018],
+    modelUrl: '/models/mpu6050.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.0075, 0.005, 0.007], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.0025, 0.005, 0.007], role: 'passive' },
@@ -733,6 +749,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Fotoresistor analógico (0..VCC) controlado pelo nível de luz ambiente.',
     size: [0.022, 0.010, 0.026],
+    modelUrl: '/models/ldr.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, -0.011], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [0, 0.005, -0.011], role: 'passive' },
@@ -745,6 +762,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: '8 LEDs RGB endereçáveis via pino único DIN (800 kHz / pixelsShow).',
     size: [0.036, 0.008, 0.036],
+    modelUrl: '/models/neopixel.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.006, 0.005, 0.016], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [0, 0.005, 0.016], role: 'passive' },
@@ -757,6 +775,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Chave eletromecânica SPDT: comuta contato COM entre NC e NO quando acionada.',
     size: [0.038, 0.020, 0.028],
+    modelUrl: '/models/relay_5v.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.017, 0.005, -0.006], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.017, 0.005, 0], role: 'passive' },
@@ -772,6 +791,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'robotics',
     description: 'Driver dual de motores DC avulso para bancada (IN1..IN4 + ENA/ENB).',
     size: [0.048, 0.024, 0.048],
+    modelUrl: '/models/l298n_module.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.021, 0.008, -0.021], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.015, 0.008, -0.021], role: 'passive' },
@@ -789,6 +809,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'Motor bipolar 200 passos/volta (1.8°/passo) controlado pelo driver A4988.',
     size: [0.042, 0.042, 0.042],
+    modelUrl: '/models/stepper_nema17.glb',
     pins: [
       { id: 'A+', label: 'A+', localPos: [-0.009, 0.006, 0.022], role: 'passive' },
       { id: 'A-', label: 'A-', localPos: [-0.003, 0.006, 0.022], role: 'passive' },
@@ -802,6 +823,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'robotics',
     description: 'Driver microstepping para NEMA 17 via pinos STEP, DIR e EN (ativo LOW).',
     size: [0.022, 0.012, 0.020],
+    modelUrl: '/models/a4988.glb',
     pins: [
       { id: 'VDD', label: 'VDD', localPos: [-0.009, 0.006, -0.008], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.009, 0.006, -0.003], role: 'passive' },
@@ -821,6 +843,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'sensor',
     description: 'Sensor ambiental de temperatura (-40..80°C) e umidade (0..100%) ajustáveis no inspetor.',
     size: [0.020, 0.026, 0.012],
+    modelUrl: '/models/dht22.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.005, 0.005, 0.007], role: 'passive' },
       { id: 'DATA', label: 'DATA', localPos: [0, 0.005, 0.007], role: 'passive' },
@@ -833,6 +856,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'output',
     description: 'LCD alfanumérico 16×2 com mochila PCF8574 I2C (endereço 0x27) renderizado em 3D.',
     size: [0.080, 0.014, 0.036],
+    modelUrl: '/models/lcd_16x2.glb',
     pins: [
       { id: 'GND', label: 'GND', localPos: [-0.038, 0.006, -0.009], role: 'passive' },
       { id: 'VCC', label: 'VCC', localPos: [-0.038, 0.006, -0.003], role: 'passive' },
@@ -846,6 +870,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'input',
     description: 'Teclado matricial clicável em 3D (R1–R4 × C1–C4). Fecha contato elétrico na tecla pressionada.',
     size: [0.068, 0.008, 0.072],
+    modelUrl: '/models/keypad_4x4.glb',
     pins: [
       { id: 'R1', label: 'R1', localPos: [-0.0175, 0.005, 0.036], role: 'passive' },
       { id: 'R2', label: 'R2', localPos: [-0.0125, 0.005, 0.036], role: 'passive' },
@@ -863,6 +888,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     category: 'robotics',
     description: 'Braço articulado Rapier3D (Base, Ombro, Cotovelo e Garra) controlado por sinais PWM de servo.',
     size: [0.072, 0.085, 0.072],
+    modelUrl: '/models/robot_arm_3dof.glb',
     pins: [
       { id: 'VCC', label: 'VCC', localPos: [-0.015, 0.006, 0.034], role: 'passive' },
       { id: 'GND', label: 'GND', localPos: [-0.009, 0.006, 0.034], role: 'passive' },

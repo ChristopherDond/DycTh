@@ -72,7 +72,7 @@ export function Dht22Mesh() {
   );
 }
 
-export function Lcd1602Mesh({ state }: { state?: Lcd1602State }) {
+export function useLcd1602Texture(state?: Lcd1602State): THREE.CanvasTexture {
   const { canvas, tex } = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 256;
@@ -108,6 +108,12 @@ export function Lcd1602Mesh({ state }: { state?: Lcd1602State }) {
     }
     tex.needsUpdate = true;
   }, [state, canvas, tex]);
+
+  return tex;
+}
+
+export function Lcd1602Mesh({ state }: { state?: Lcd1602State }) {
+  const tex = useLcd1602Texture(state);
 
   return (
     <group>

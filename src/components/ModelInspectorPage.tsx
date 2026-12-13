@@ -16,6 +16,7 @@ import {
   measureComponentGeometry,
 } from '../scene/inspectionMetrics';
 import { GltfPart, type GltfLoadStatus } from '../scene/parts/GltfPart';
+import { getGlbSilkOverlay } from '../scene/parts/pcbTextures';
 import { ProceduralPartBody } from '../scene/parts/ProceduralPartBody';
 import type { SimTelemetry } from '../sim/simBridge';
 import { DEFAULT_AMBIENT_TEMP_C } from '../sim/thermal';
@@ -156,8 +157,9 @@ function InspectedComponentStage({
     [onStatusChange],
   );
 
-  // Measure rendered body geometry after React commits the subtree
+  // Measure rendered body geometry after React commits the final body (wait for GLB to finish loading!)
   useLayoutEffect(() => {
+    if (def.modelUrl && gltfStatus === 'loading') return;
     let rafId = 0;
     const runMeasure = () => {
       if (!bodyRef.current) return;
@@ -218,6 +220,8 @@ function InspectedComponentStage({
     ];
   }, [report, def.size]);
 
+  const glbSilk = useMemo(() => (def.modelUrl ? getGlbSilkOverlay(def) : null), [def]);
+
   return (
     <group>
       {/* Rendered component body (GLB if configured + available, otherwise procedural fallback) */}
@@ -235,6 +239,47 @@ function InspectedComponentStage({
           }
         />
       </group>
+
+      {/* Silkscreen overlay (ignored by geometric measurements) */}
+      {glbSilk && gltfStatus === 'glb' && (
+        <>
+          <mesh
+            position={[0, glbSilk.yM, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+            userData={{ ignoreInspection: true }}
+          >
+            <planeGeometry args={[glbSilk.widthM, glbSilk.depthM]} />
+            <meshBasicMaterial
+              map={glbSilk.texture}
+              transparent
+              alphaTest={0.05}
+              depthWrite={false}
+              polygonOffset
+              polygonOffsetFactor={-1}
+            />
+          </mesh>
+          {glbSilk.extras?.map((extra, idx) => (
+            <mesh
+              key={idx}
+              position={extra.position}
+              rotation={extra.rotation ?? [-Math.PI / 2, 0, 0]}
+              raycast={() => null}
+              userData={{ ignoreInspection: true }}
+            >
+              <planeGeometry args={[extra.widthM, extra.depthM]} />
+              <meshBasicMaterial
+                map={extra.texture}
+                transparent
+                alphaTest={0.05}
+                depthWrite={false}
+                polygonOffset
+                polygonOffsetFactor={-1}
+              />
+            </mesh>
+          ))}
+        </>
+      )}
 
       {/* Expected catalog AABB (emerald) vs Actual measured AABB (cyan) */}
       {showBoxes && (
@@ -582,6 +627,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
               />
               <InspectorCameraRig def={selectedDef} resetSeq={cameraResetSeq} controlsRef={orbitRef} />
               <InspectedComponentStage
+                key={selectedDef.type}
                 def={selectedDef}
                 showBoxes={showBoxes}
                 showPinLabels={showPinLabels}

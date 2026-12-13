@@ -103,7 +103,7 @@ export function LedMesh({ color, ledState }: { color: string; ledState?: LedVisu
   );
 }
 
-function resistorBandColors(ohm: number): [string, string, string] {
+export function resistorBandColors(ohm: number): [string, string, string] {
   const val = Math.max(10, Math.round(ohm));
   const str = String(val);
   const palette = ['#0f172a', '#78350f', '#dc2626', '#f97316', '#eab308', '#16a34a', '#2563eb', '#9333ea', '#64748b', '#f8fafc'];

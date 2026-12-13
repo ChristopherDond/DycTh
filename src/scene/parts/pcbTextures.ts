@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ComponentDefinition, ComponentType } from '../../catalog/components';
 
 const cache = new Map<string, THREE.CanvasTexture>();
+const silkSpecCache = new Map<ComponentType, GlbSilkOverlaySpec>();
 
 function makeTexture(
   key: string,
@@ -405,14 +406,89 @@ const GLB_SILK_Y_BY_TYPE: Partial<Record<ComponentType, number>> = {
   esp32_s3: 0.00484,
   rpi_sbc: 0.00484,
   breadboard: 0.00604,
+  led: 0.00966,
+  resistor: 0.00515,
+  button: 0.00786,
+  potentiometer: 0.00628,
+  buzzer: 0.01406,
+  servo: 0.00786,
+  hcsr04: 0.00636,
+  ir_sensor: 0.00628,
+  robot_chassis: 0.01126,
+  battery_5v: 0.01806,
+  battery_lipo: 0.01606,
+  regulator_7805: 0.00628,
+  microsd_module: 0.00226,
+  nrf24_radio: 0.00226,
+  oled_ssd1306: 0.00246,
+  mpu6050: 0.00226,
+  ldr: 0.00226,
+  neopixel: 0.00226,
+  relay_5v: 0.00246,
+  l298n_module: 0.00246,
+  stepper_nema17: 0.00966,
+  a4988: 0.00226,
+  dht22: 0.02156,
+  lcd_16x2: 0.00246,
+  keypad_4x4: 0.00806,
+  robot_arm_3dof: 0.00426,
 };
 
 function shortPinLabel(id: string, label: string): string {
   if (id === 'GND_TOP' || id === 'GND_R') return 'GND';
   if (label.startsWith('VBUS')) return 'VBUS';
   if (label.startsWith('VIN')) return 'VIN';
-  const paren = /^([A-Za-z0-9_+]+)\s*\(/.exec(label);
+  if (id === 'SHOULDER') return 'OMBRO';
+  if (id === 'ELBOW') return 'COTOV';
+  if (id === 'GRIP') return 'GARRA';
+  if (id === 'WIPER') return 'SIG';
+  const paren = /^([A-Za-z0-9_+-]+)\s*\(/.exec(label);
   return paren ? paren[1] : label;
+}
+
+function pinSilkColor(id: string, role: string, darkBg = true): string {
+  const up = id.toUpperCase();
+  if (
+    role === 'power_5v' ||
+    role === 'power_3v3' ||
+    role === 'power_vbat' ||
+    up === 'VCC' ||
+    up === 'VDD' ||
+    up === 'VMOT' ||
+    up === 'POS' ||
+    up === 'A'
+  ) {
+    return darkBg ? '#fca5a5' : '#b91c1c';
+  }
+  if (role === 'gnd' || up === 'GND' || up === 'NEG' || up === 'K') {
+    return darkBg ? '#cbd5e1' : '#1e293b';
+  }
+  if (
+    role === 'pwm' ||
+    up === 'SDA' ||
+    up === 'SCL' ||
+    up === 'SIG' ||
+    up === 'WIPER' ||
+    up === 'STEP' ||
+    up === 'DIR' ||
+    up === 'ENA' ||
+    up === 'ENB' ||
+    up === 'TRIG' ||
+    up === 'ECHO' ||
+    up === 'DATA' ||
+    up === 'DIN'
+  ) {
+    return darkBg ? '#fde047' : '#92400e';
+  }
+  return darkBg ? '#f8fafc' : '#0f172a';
+}
+
+export interface GlbSilkPlane {
+  texture: THREE.CanvasTexture;
+  widthM: number;
+  depthM: number;
+  position: [number, number, number];
+  rotation?: [number, number, number];
 }
 
 export interface GlbSilkOverlaySpec {
@@ -420,16 +496,470 @@ export interface GlbSilkOverlaySpec {
   widthM: number;
   depthM: number;
   yM: number;
+  /** Optional supplemental silkscreen planes (e.g. vertical PCB faces or raised module housings) */
+  extras?: GlbSilkPlane[];
+}
+
+const E2_TYPES = new Set<ComponentType>([
+  'led',
+  'resistor',
+  'button',
+  'potentiometer',
+  'buzzer',
+  'servo',
+  'hcsr04',
+  'ir_sensor',
+  'robot_chassis',
+  'battery_5v',
+  'battery_lipo',
+  'regulator_7805',
+  'microsd_module',
+  'nrf24_radio',
+  'oled_ssd1306',
+  'mpu6050',
+  'ldr',
+  'neopixel',
+  'relay_5v',
+  'l298n_module',
+  'stepper_nema17',
+  'a4988',
+  'dht22',
+  'lcd_16x2',
+  'keypad_4x4',
+  'robot_arm_3dof',
+]);
+
+function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverlaySpec {
+  const [wM, , dM] = def.size;
+  const pxPerM = 16000; // ~16 px/mm for crisp small-module labels
+  const widthPx = Math.max(384, Math.min(1536, Math.round(wM * pxPerM)));
+  const heightPx = Math.max(256, Math.min(1536, Math.round(dM * pxPerM)));
+
+  const makePlane = (
+    keySuffix: string,
+    pwM: number,
+    pdM: number,
+    position: [number, number, number],
+    rotation: [number, number, number] | undefined,
+    drawFn: (
+      ctx: CanvasRenderingContext2D,
+      w: number,
+      h: number,
+      toPx: (xM: number, zM: number) => [number, number],
+    ) => void,
+  ): GlbSilkPlane => {
+    const pw = Math.max(256, Math.min(1024, Math.round(pwM * pxPerM)));
+    const ph = Math.max(128, Math.min(1024, Math.round(pdM * pxPerM)));
+    const tex = makeTexture(`glb-silk-${def.type}-${keySuffix}`, pw, ph, (ctx, w, h) => {
+      const toPx = (xM: number, zM: number): [number, number] => [
+        ((xM + pwM / 2) / pwM) * w,
+        ((zM + pdM / 2) / pdM) * h,
+      ];
+      drawFn(ctx, w, h, toPx);
+    });
+    return { texture: tex, widthM: pwM, depthM: pdM, position, rotation };
+  };
+
+  const extras: GlbSilkPlane[] = [];
+
+  const texture = makeTexture(`glb-silk-${def.type}`, widthPx, heightPx, (ctx, w, h) => {
+    const toPx = (xM: number, zM: number): [number, number] => [
+      ((xM + wM / 2) / wM) * w,
+      ((zM + dM / 2) / dM) * h,
+    ];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const drawLabel = (
+      text: string,
+      xM: number,
+      zM: number,
+      fontPx: number,
+      color: string,
+      opts?: { rot?: number; align?: CanvasTextAlign; badge?: string },
+    ) => {
+      const [px, py] = toPx(xM, zM);
+      ctx.save();
+      ctx.translate(px, py);
+      if (opts?.rot) ctx.rotate(opts.rot);
+      ctx.font = `bold ${fontPx}px monospace`;
+      ctx.textAlign = opts?.align ?? 'center';
+      ctx.textBaseline = 'middle';
+      if (opts?.badge) {
+        const m = ctx.measureText(text);
+        const bw = m.width + fontPx * 0.45;
+        const bh = fontPx * 1.18;
+        const bx =
+          ctx.textAlign === 'left' ? -fontPx * 0.2 : ctx.textAlign === 'right' ? -bw + fontPx * 0.2 : -bw / 2;
+        ctx.fillStyle = opts.badge;
+        ctx.fillRect(bx, -bh / 2, bw, bh);
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+
+    switch (def.type) {
+      case 'led':
+        drawLabel('+', -0.0061, 0, 26, '#ffffff');
+        drawLabel('-', 0.0059, 0, 28, '#e2e8f0');
+        break;
+
+      case 'resistor':
+        drawLabel('P1', -0.0096, -0.0022, 18, '#f8fafc', { badge: 'rgba(15,23,42,0.72)' });
+        drawLabel('P2', 0.0096, -0.0022, 18, '#f8fafc', { badge: 'rgba(15,23,42,0.72)' });
+        break;
+
+      case 'button':
+        drawLabel('A', -0.0064, 0, 28, '#0f172a');
+        drawLabel('B', 0.0064, 0, 28, '#0f172a');
+        drawLabel('SW', 0, -0.0064, 20, '#334155');
+        break;
+
+      case 'potentiometer':
+        drawLabel('VCC', -0.007, 0.0108, 22, '#fca5a5');
+        drawLabel('SIG', 0, 0.0108, 22, '#fde047');
+        drawLabel('GND', 0.007, 0.0108, 22, '#cbd5e1');
+        break;
+
+      case 'buzzer':
+        drawLabel('+', -0.0066, 0.0042, 32, '#fca5a5');
+        drawLabel('-', 0.0066, 0.0042, 32, '#cbd5e1');
+        drawLabel('PIEZO', 0, -0.0068, 20, '#e2e8f0');
+        extras.push(
+          makePlane('pins', 0.022, 0.005, [0, 0.00628, 0.010], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 26px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('+', ...tp(-0.006, 0));
+            c2.fillStyle = '#cbd5e1';
+            c2.fillText('-', ...tp(0.006, 0));
+          }),
+        );
+        break;
+
+      case 'servo':
+        drawLabel('VCC', -0.006, 0.0101, 20, '#fca5a5');
+        drawLabel('GND', 0, 0.0101, 20, '#cbd5e1');
+        drawLabel('SIG', 0.006, 0.0101, 20, '#fde047');
+        extras.push(
+          makePlane('top', 0.025, 0.014, [0, 0.01786, -0.0005], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 20px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#e0f2fe';
+            c2.fillText('SG90', ...tp(-0.0094, 0));
+          }),
+        );
+        break;
+
+      case 'hcsr04':
+        extras.push(
+          makePlane('back', 0.043, 0.020, [0, 0.011, 0.00368], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.font = 'bold 28px monospace';
+            c2.fillStyle = '#ffffff';
+            c2.fillText('HC-SR04', ...tp(0, -0.0072));
+            c2.font = 'bold 24px monospace';
+            c2.fillStyle = '#fca5a5';
+            c2.fillText('VCC', ...tp(-0.012, 0.0024));
+            c2.fillStyle = '#fde047';
+            c2.fillText('TRIG', ...tp(-0.004, 0.0024));
+            c2.fillText('ECHO', ...tp(0.004, 0.0024));
+            c2.fillStyle = '#cbd5e1';
+            c2.fillText('GND', ...tp(0.012, 0.0024));
+          }),
+          makePlane('front', 0.043, 0.020, [0, 0.011, 0.00152], [0, Math.PI, 0], (c2, _w2, _h2, tp) => {
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.font = 'bold 26px monospace';
+            c2.fillStyle = '#ffffff';
+            c2.fillText('T', ...tp(0.012, 0.0082));
+            c2.fillText('R', ...tp(-0.012, 0.0082));
+            c2.font = 'bold 20px monospace';
+            c2.fillText('HC-SR04', ...tp(0, 0.0076));
+          }),
+        );
+        break;
+
+      case 'ir_sensor':
+        drawLabel('VCC', -0.006, -0.0111, 20, '#fca5a5');
+        drawLabel('GND', 0, -0.0111, 20, '#cbd5e1');
+        drawLabel('OUT', 0.006, -0.0111, 20, '#fde047');
+        extras.push(
+          makePlane('pcb', 0.020, 0.022, [0, 0.00366, 0.0015], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 20px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#f8fafc';
+            c2.fillText('IR TCRT', ...tp(0, 0.0045));
+          }),
+        );
+        break;
+
+      case 'robot_chassis':
+        for (const pin of def.pins) {
+          const isEnc = pin.id.startsWith('ENC_');
+          const lbl = shortPinLabel(pin.id, pin.label);
+          const col = pinSilkColor(pin.id, pin.role, true);
+          drawLabel(lbl, pin.localPos[0], isEnc ? 0.0366 : -0.0345, 22, col, {
+            rot: -Math.PI / 2,
+            align: isEnc ? 'left' : 'right',
+          });
+        }
+        drawLabel('L298N DRIVE', 0, -0.014, 24, '#ffffff');
+        drawLabel('ENCODERS', 0, 0.0475, 20, '#e0f2fe');
+        break;
+
+      case 'battery_5v':
+        drawLabel('+5V DC', 0.008, -0.0035, 34, '#0f172a');
+        drawLabel('1000mA', 0.008, 0.0035, 24, '#1e293b');
+        drawLabel('+', -0.010, 0.0095, 34, '#fca5a5');
+        drawLabel('-', 0.010, 0.0095, 34, '#cbd5e1');
+        drawLabel('ON', -0.015, -0.0095, 18, '#86efac');
+        break;
+
+      case 'battery_lipo':
+        drawLabel('LiPo 2S/3S', 0, -0.0046, 30, '#0f172a');
+        drawLabel('2000mA MAX', 0, 0.0005, 22, '#1e293b');
+        drawLabel('+VBAT', -0.012, 0.011, 24, '#fca5a5');
+        drawLabel('BAL', 0, 0.011, 18, '#f8fafc');
+        drawLabel('GND', 0.012, 0.011, 24, '#cbd5e1');
+        break;
+
+      case 'regulator_7805':
+        drawLabel('IN', -0.006, 0.0048, 20, '#fca5a5');
+        drawLabel('GND', 0, 0.0048, 19, '#cbd5e1');
+        drawLabel('OUT', 0.006, 0.0048, 19, '#fde047');
+        extras.push(
+          makePlane('ic', 0.011, 0.0085, [0, 0.010, 0.00285], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#e2e8f0';
+            c2.font = 'bold 28px monospace';
+            c2.fillText('7805', ...tp(0, -0.0014));
+            c2.font = 'bold 20px monospace';
+            c2.fillText('+5V 1A', ...tp(0, 0.0018));
+          }),
+        );
+        break;
+
+      case 'microsd_module':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0074, 20, pinSilkColor(pin.id, pin.role), {
+            rot: -Math.PI / 2,
+            align: 'left',
+          });
+        }
+        extras.push(
+          makePlane('cage', 0.015, 0.014, [0, 0.00548, -0.003], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 26px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#1e293b';
+            c2.fillText('uSD', ...tp(0, 0.0028));
+          }),
+        );
+        break;
+
+      case 'nrf24_radio':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0052, 18, pinSilkColor(pin.id, pin.role), {
+            rot: -Math.PI / 2,
+            align: 'left',
+          });
+        }
+        drawLabel('nRF24L01', -0.002, -0.0074, 20, '#e2e8f0');
+        break;
+
+      case 'oled_ssd1306':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], -0.0094, 22, pinSilkColor(pin.id, pin.role));
+        }
+        drawLabel('0.96" OLED', 0, 0.0146, 18, '#e0f2fe');
+        break;
+
+      case 'mpu6050':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.0034, 20, pinSilkColor(pin.id, pin.role));
+        }
+        drawLabel('MPU6050', 0, -0.0064, 20, '#ffffff');
+        break;
+
+      case 'ldr':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], -0.0068, 22, pinSilkColor(pin.id, pin.role));
+        }
+        drawLabel('LDR', -0.0068, 0.0085, 22, '#e0f2fe');
+        break;
+
+      case 'neopixel':
+        drawLabel('VCC', -0.006, 0.0173, 18, '#fca5a5');
+        drawLabel('GND', 0, 0.0173, 18, '#cbd5e1');
+        drawLabel('DIN', 0.006, 0.0173, 18, '#fde047');
+        break;
+
+      case 'relay_5v':
+        for (const pin of def.pins) {
+          const isLeft = pin.localPos[0] < 0;
+          drawLabel(
+            shortPinLabel(pin.id, pin.label),
+            isLeft ? -0.0138 : 0.0102,
+            pin.localPos[2],
+            20,
+            pinSilkColor(pin.id, pin.role),
+            { align: isLeft ? 'left' : 'right' },
+          );
+        }
+        extras.push(
+          makePlane('cube', 0.018, 0.015, [-0.002, 0.02006, 0], undefined, (c2, _w2, _h2, tp) => {
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#ffffff';
+            c2.font = 'bold 26px monospace';
+            c2.fillText('5V RELAY', ...tp(0, -0.0025));
+            c2.font = 'bold 20px monospace';
+            c2.fillText('10A 250VAC', ...tp(0, 0.0025));
+          }),
+        );
+        break;
+
+      case 'l298n_module':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], -0.0178, 19, pinSilkColor(pin.id, pin.role), {
+            rot: -Math.PI / 2,
+            align: 'right',
+          });
+        }
+        drawLabel('OUT1', -0.0162, -0.0025, 16, '#ffffff', { align: 'left' });
+        drawLabel('OUT2', -0.0162, 0.0035, 16, '#ffffff', { align: 'left' });
+        drawLabel('OUT3', 0.0162, -0.0025, 16, '#ffffff', { align: 'right' });
+        drawLabel('OUT4', 0.0162, 0.0035, 16, '#ffffff', { align: 'right' });
+        drawLabel('12V', -0.006, 0.0148, 17, '#fca5a5');
+        drawLabel('GND', 0, 0.0148, 17, '#cbd5e1');
+        drawLabel('5V', 0.006, 0.0148, 17, '#fde047');
+        break;
+
+      case 'stepper_nema17':
+        drawLabel('A+', -0.009, 0.0202, 22, '#b91c1c');
+        drawLabel('A-', -0.003, 0.0202, 22, '#0f172a');
+        drawLabel('B+', 0.003, 0.0202, 22, '#1d4ed8');
+        drawLabel('B-', 0.009, 0.0202, 22, '#0f172a');
+        extras.push(
+          makePlane('top', 0.039, 0.039, [0, 0.03106, 0], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 21px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#0f172a';
+            c2.fillText('NEMA 17', ...tp(0, -0.0164));
+            c2.font = 'bold 18px monospace';
+            c2.fillText('1.8°/STEP', ...tp(0, 0.0164));
+          }),
+        );
+        break;
+
+      case 'a4988':
+        for (const pin of def.pins) {
+          const lbl = shortPinLabel(pin.id, pin.label);
+          const col = pinSilkColor(pin.id, pin.role);
+          if (pin.localPos[2] > 0.0075) {
+            drawLabel(lbl, pin.localPos[0], 0.0056, 17, col);
+          } else if (pin.localPos[0] < 0) {
+            drawLabel(lbl, -0.0072, pin.localPos[2], 16, col, { align: 'left' });
+          } else {
+            drawLabel(lbl, 0.0072, pin.localPos[2], 16, col, { align: 'right' });
+          }
+        }
+        break;
+
+      case 'dht22':
+        drawLabel('DHT22', 0, -0.001, 24, '#0f172a');
+        extras.push(
+          makePlane('front', 0.019, 0.005, [0, 0.0044, 0.00538], [0, 0, 0], (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 24px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            c2.fillStyle = '#b91c1c';
+            c2.fillText('VCC', ...tp(-0.005, 0));
+            c2.fillStyle = '#92400e';
+            c2.fillText('DAT', ...tp(0, 0));
+            c2.fillStyle = '#0f172a';
+            c2.fillText('GND', ...tp(0.005, 0));
+          }),
+        );
+        break;
+
+      case 'lcd_16x2':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), -0.0362, pin.localPos[2], 18, pinSilkColor(pin.id, pin.role), {
+            align: 'left',
+          });
+        }
+        drawLabel('LCD 16x2 I2C (0x27)', 0.0025, 0.0156, 22, '#f8fafc');
+        break;
+
+      case 'keypad_4x4': {
+        const grid = [
+          ['1', '2', '3', 'A'],
+          ['4', '5', '6', 'B'],
+          ['7', '8', '9', 'C'],
+          ['*', '0', '#', 'D'],
+        ];
+        grid.forEach((row, r) => {
+          row.forEach((lbl, c) => {
+            drawLabel(lbl, -0.021 + c * 0.014, -0.023 + r * 0.014, 62, '#ffffff');
+          });
+        });
+        extras.push(
+          makePlane('pins', 0.042, 0.004, [0, 0.00686, 0.0346], undefined, (c2, _w2, _h2, tp) => {
+            c2.font = 'bold 20px monospace';
+            c2.textAlign = 'center';
+            c2.textBaseline = 'middle';
+            for (const pin of def.pins) {
+              c2.fillStyle = pin.id.startsWith('R') ? '#fde047' : '#e0f2fe';
+              c2.fillText(pin.id, ...tp(pin.localPos[0], 0));
+            }
+          }),
+        );
+        break;
+      }
+
+      case 'robot_arm_3dof':
+        for (const pin of def.pins) {
+          drawLabel(shortPinLabel(pin.id, pin.label), pin.localPos[0], 0.030, 20, pinSilkColor(pin.id, pin.role), {
+            rot: -Math.PI / 2,
+            align: 'left',
+          });
+        }
+        break;
+
+      default:
+        break;
+    }
+  });
+
+  return { texture, widthM: wM, depthM: dM, yM, extras: extras.length > 0 ? extras : undefined };
 }
 
 /**
  * Generates a transparent CanvasTexture PCB silkscreen aligned 1:1 with `def.pins`
- * so every port, pin name (GND, 5V, D0..D13, A0..A5, GP0..28, + / -, 1..30)
+ * so every port, pin name (GND, 5V, VCC, SDA, SCL, TRIG, ECHO, OUT, IN1..IN4, ENA/ENB, STEP/DIR, + / -)
  * stays crisp and readable on top of `.glb` hardware models at zero extra triangle cost.
  */
 export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec | null {
   const yM = GLB_SILK_Y_BY_TYPE[def.type];
   if (yM === undefined) return null;
+
+  const cachedSpec = silkSpecCache.get(def.type);
+  if (cachedSpec) return cachedSpec;
+
+  if (E2_TYPES.has(def.type)) {
+    const spec = buildE2SilkOverlay(def, yM);
+    silkSpecCache.set(def.type, spec);
+    return spec;
+  }
 
   const [wM, , dM] = def.size;
   const pxPerM = 12000; // ~12 px/mm
@@ -578,5 +1108,7 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
     }
   });
 
-  return { texture, widthM: wM, depthM: dM, yM };
+  const spec: GlbSilkOverlaySpec = { texture, widthM: wM, depthM: dM, yM };
+  silkSpecCache.set(def.type, spec);
+  return spec;
 }

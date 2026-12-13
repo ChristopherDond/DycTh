@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
+import type * as THREE from 'three';
 import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/components';
 import type { SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
-import { GltfPart } from './parts/GltfPart';
+import { applyGlbDynamicState, GlbDynamicOverlay } from './parts/GlbDynamicLayer';
+import { GltfPart, type GltfLoadStatus } from './parts/GltfPart';
 import { getGlbSilkOverlay } from './parts/pcbTextures';
 import { SmokePuff } from './parts/PassiveMeshes';
 import { ProceduralPartBody } from './parts/ProceduralPartBody';
@@ -48,10 +50,27 @@ export function PartMesh3D({
 }: PartMesh3DProps) {
   const def = COMPONENT_CATALOG[component.type];
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
+  const [gltfStatus, setGltfStatus] = useState<GltfLoadStatus>(def.modelUrl ? 'loading' : 'procedural');
+  const glbSceneRef = useRef<THREE.Object3D | null>(null);
   const isCoarsePointer = useMemo(
     () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
     [],
   );
+
+  const handleGlbSceneReady = useCallback(
+    (scene: THREE.Object3D) => {
+      glbSceneRef.current = scene;
+      applyGlbDynamicState(scene, component, telemetry);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial sync on scene mount; reactive effect below updates on state changes
+    [],
+  );
+
+  useEffect(() => {
+    if (glbSceneRef.current && gltfStatus === 'glb') {
+      applyGlbDynamicState(glbSceneRef.current, component, telemetry);
+    }
+  }, [component, telemetry, gltfStatus]);
 
   const hasFault = telemetry.faults.some((f) => f.componentId === component.id);
   const thermal = telemetry.thermalStates?.[component.id];
@@ -94,6 +113,8 @@ export function PartMesh3D({
         modelUrl={def.modelUrl}
         modelScale={def.modelScale}
         modelOffset={def.modelOffset}
+        onStatusChange={setGltfStatus}
+        onSceneReady={handleGlbSceneReady}
         fallback={
           <ProceduralPartBody
             component={component}
@@ -109,6 +130,16 @@ export function PartMesh3D({
           />
         }
       />
+
+      {/* Dynamic overlays for loaded GLBs (live OLED/LCD displays, clickable button/keypad, LED halo/smoke) */}
+      {gltfStatus === 'glb' && (
+        <GlbDynamicOverlay
+          component={component}
+          telemetry={telemetry}
+          onButtonPress={onButtonPress}
+          onKeypadPress={onKeypadPress}
+        />
+      )}
 
       {/* Keep 420 clickable breadboard holes active even when breadboard.glb replaces the visual body */}
       {component.type === 'breadboard' && Boolean(def.modelUrl) && (
@@ -127,23 +158,44 @@ export function PartMesh3D({
       )}
 
       {/* Crisp PCB silkscreen pin/port labels aligned to catalog coordinates */}
-      {glbSilk && (
-        <mesh
-          position={[0, glbSilk.yM, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          raycast={() => null}
-          userData={{ ignoreInspection: true }}
-        >
-          <planeGeometry args={[glbSilk.widthM, glbSilk.depthM]} />
-          <meshBasicMaterial
-            map={glbSilk.texture}
-            transparent
-            alphaTest={0.05}
-            depthWrite={false}
-            polygonOffset
-            polygonOffsetFactor={-1}
-          />
-        </mesh>
+      {glbSilk && gltfStatus === 'glb' && (
+        <>
+          <mesh
+            position={[0, glbSilk.yM, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+            userData={{ ignoreInspection: true }}
+          >
+            <planeGeometry args={[glbSilk.widthM, glbSilk.depthM]} />
+            <meshBasicMaterial
+              map={glbSilk.texture}
+              transparent
+              alphaTest={0.05}
+              depthWrite={false}
+              polygonOffset
+              polygonOffsetFactor={-1}
+            />
+          </mesh>
+          {glbSilk.extras?.map((extra, idx) => (
+            <mesh
+              key={idx}
+              position={extra.position}
+              rotation={extra.rotation ?? [-Math.PI / 2, 0, 0]}
+              raycast={() => null}
+              userData={{ ignoreInspection: true }}
+            >
+              <planeGeometry args={[extra.widthM, extra.depthM]} />
+              <meshBasicMaterial
+                map={extra.texture}
+                transparent
+                alphaTest={0.05}
+                depthWrite={false}
+                polygonOffset
+                polygonOffsetFactor={-1}
+              />
+            </mesh>
+          ))}
+        </>
       )}
 
       {heatRatio > 0.04 && (

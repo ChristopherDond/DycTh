@@ -1,5 +1,6 @@
 import { Component, type ReactNode, Suspense, useEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
+import type * as THREE from 'three';
 
 export type GltfLoadStatus = 'procedural' | 'loading' | 'glb' | 'error';
 
@@ -35,11 +36,13 @@ function LoadedGltf({
   scale = 1,
   offset = [0, 0, 0],
   onLoaded,
+  onSceneReady,
 }: {
   url: string;
   scale?: number;
   offset?: [number, number, number];
   onLoaded?: () => void;
+  onSceneReady?: (scene: THREE.Object3D) => void;
 }) {
   // Uses Draco decoder by default when compressed .glb is provided
   const { scene } = useGLTF(url, true);
@@ -55,8 +58,9 @@ function LoadedGltf({
   }, [scene]);
 
   useEffect(() => {
+    onSceneReady?.(cloned);
     onLoaded?.();
-  }, [cloned, onLoaded]);
+  }, [cloned, onLoaded, onSceneReady]);
 
   return <primitive object={cloned} scale={scale} position={offset} />;
 }
@@ -67,6 +71,7 @@ interface GltfPartProps {
   modelOffset?: [number, number, number];
   fallback: ReactNode;
   onStatusChange?: (status: GltfLoadStatus) => void;
+  onSceneReady?: (scene: THREE.Object3D) => void;
 }
 
 /**
@@ -79,6 +84,7 @@ export function GltfPart({
   modelOffset,
   fallback,
   onStatusChange,
+  onSceneReady,
 }: GltfPartProps) {
   useEffect(() => {
     onStatusChange?.(modelUrl ? 'loading' : 'procedural');
@@ -97,6 +103,7 @@ export function GltfPart({
           scale={modelScale}
           offset={modelOffset}
           onLoaded={() => onStatusChange?.('glb')}
+          onSceneReady={onSceneReady}
         />
       </Suspense>
     </GltfErrorBoundary>
