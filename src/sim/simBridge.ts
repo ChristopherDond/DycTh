@@ -26,6 +26,7 @@ import type {
   SimWorkerOutMessage,
   WheelEncoderSample,
 } from './simWorker';
+import { clampAmbientTempC, type ComponentThermalState, DEFAULT_AMBIENT_TEMP_C } from './thermal';
 
 export interface SimTelemetry {
   running: boolean;
@@ -73,6 +74,8 @@ export interface SimTelemetry {
   physicalLinkError: string | null;
   physicalLinkMode: PhysicalLinkMode;
   physicalLinkTargetMcuId: string | null;
+  thermalStates: Record<string, ComponentThermalState>;
+  ambientTempC: number;
   error: string | null;
 }
 
@@ -128,6 +131,8 @@ function extractSimProps(comp: PlacedComponent): SimPropPatch {
     humidityPct: p?.humidityPct,
     tiltX: p?.tiltX,
     tiltZ: p?.tiltZ,
+    heatsink: p?.heatsink,
+    fan: p?.fan,
   };
 }
 
@@ -142,7 +147,9 @@ function simPropsEqual(a: SimPropPatch, b: SimPropPatch): boolean {
     a.temperatureC === b.temperatureC &&
     a.humidityPct === b.humidityPct &&
     a.tiltX === b.tiltX &&
-    a.tiltZ === b.tiltZ
+    a.tiltZ === b.tiltZ &&
+    Boolean(a.heatsink) === Boolean(b.heatsink) &&
+    Boolean(a.fan) === Boolean(b.fan)
   );
 }
 
@@ -174,6 +181,8 @@ const EMPTY_SNAPSHOT: SimTickSnapshot = {
   iotEvents: [],
   serialLines: [],
   diagnostics: [],
+  thermalStates: {},
+  ambientTempC: DEFAULT_AMBIENT_TEMP_C,
 };
 
 /**
@@ -225,6 +234,7 @@ export class SimBridge {
   public physicalLinkError: string | null = null;
   public physicalLinkMode: PhysicalLinkMode = 'mirror';
   public physicalLinkTargetMcuId: string | null = null;
+  public ambientTempC = DEFAULT_AMBIENT_TEMP_C;
   public error: string | null = null;
 
   private mqttClient: MqttWsClient | null = null;
@@ -381,7 +391,7 @@ export class SimBridge {
       const sp = extractSimProps(comp);
       simPropsById.set(comp.id, sp);
       propsParts.push(
-        `${comp.id}:${sp.pressed ? 1 : 0}:${sp.pressedKey ?? ''}:${sp.potValue ?? ''}:${sp.lightLevel ?? ''}:${sp.resistanceOhm ?? ''}:${sp.batteryVoltage ?? ''}:${sp.temperatureC ?? ''}:${sp.humidityPct ?? ''}:${sp.tiltX ?? ''}:${sp.tiltZ ?? ''}`,
+        `${comp.id}:${sp.pressed ? 1 : 0}:${sp.pressedKey ?? ''}:${sp.potValue ?? ''}:${sp.lightLevel ?? ''}:${sp.resistanceOhm ?? ''}:${sp.batteryVoltage ?? ''}:${sp.temperatureC ?? ''}:${sp.humidityPct ?? ''}:${sp.tiltX ?? ''}:${sp.tiltZ ?? ''}:${sp.heatsink ? 1 : 0}:${sp.fan ? 1 : 0}`,
       );
     }
 
@@ -546,6 +556,9 @@ export class SimBridge {
     if (!skipAutoSync && this.lastComponents.length > 0) {
       const prepared = this.buildSyncPayload(this.lastComponents, this.lastWires, false);
       worker.postMessage(prepared.buildMessage());
+      if (this.ambientTempC !== DEFAULT_AMBIENT_TEMP_C) {
+        worker.postMessage({ type: 'setAmbientTemp', ambientTempC: this.ambientTempC });
+      }
       this.hasSyncedCurrentWorker = true;
       this.lastGraphSig = prepared.graphSig;
       this.lastPropsSig = prepared.propsSig;
@@ -615,6 +628,15 @@ export class SimBridge {
   setTimeScale(scale: number) {
     this.timeScale = scale;
     this.resetRealtimeWindow(true);
+    this.notifyUi(true);
+  }
+
+  setAmbientTempC(tempC: number) {
+    this.ambientTempC = clampAmbientTempC(tempC);
+    this.ensureWorker().postMessage({
+      type: 'setAmbientTemp',
+      ambientTempC: this.ambientTempC,
+    } satisfies SimWorkerInMessage);
     this.notifyUi(true);
   }
 
@@ -944,6 +966,8 @@ export class SimBridge {
       physicalLinkError: this.physicalLinkError,
       physicalLinkMode: this.physicalLinkMode,
       physicalLinkTargetMcuId: this.physicalLinkTargetMcuId,
+      thermalStates: this.latestSnapshot.thermalStates,
+      ambientTempC: this.latestSnapshot.ambientTempC ?? this.ambientTempC,
       error: this.error,
     });
   }

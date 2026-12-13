@@ -50,6 +50,8 @@ function makeEmptyTelemetry(overrides: Partial<SimTelemetry> = {}): SimTelemetry
     physicalLinkError: null,
     physicalLinkMode: 'mirror',
     physicalLinkTargetMcuId: null,
+    thermalStates: {},
+    ambientTempC: 25,
     error: null,
     ...overrides,
   };

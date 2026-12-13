@@ -83,6 +83,9 @@ export interface PlacedComponent {
     temperatureC?: number; // DHT22 ambient temperature (-40..80 C)
     humidityPct?: number; // DHT22 relative humidity (0..100%)
     pressedKey?: string | null; // Keypad 4x4 currently held key
+    /** Optional thermal cooling modifiers (Etapa D) */
+    heatsink?: boolean;
+    fan?: boolean;
     firmwarePresetId?: string;
     code?: string;
     /** Optional extra project files (.h/.cpp/.py) for multi-file boards (E8) */

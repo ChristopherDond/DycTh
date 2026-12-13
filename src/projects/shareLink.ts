@@ -49,6 +49,7 @@ export function stripProjectForShare(project: SimProject): Record<string, unknow
     description: project.description,
     viewMode: project.viewMode,
     arenaConfig: project.arenaConfig,
+    ...(project.ambientTempC !== undefined ? { ambientTempC: project.ambientTempC } : {}),
     wires: project.wires,
     components: project.components.map((c) => {
       if (!c.props) return c;

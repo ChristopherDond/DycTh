@@ -13,6 +13,15 @@ import { RpiPythonRunner } from './mcu/rpiPythonRunner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
 import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from './spi/spiBus';
 import { advanceA4988Stepper, createStepperState, type StepperMotorState } from './stepper';
+import {
+  buildOverheatingFaults,
+  clampAmbientTempC,
+  type ComponentThermalState,
+  DEFAULT_AMBIENT_TEMP_C,
+  getEffectiveRth,
+  getThermalParams,
+  integrateThermalStep,
+} from './thermal';
 
 export interface ImuMotionSample {
   axG: number;
@@ -53,6 +62,7 @@ export type SimWorkerInMessage =
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
+  | { type: 'setAmbientTemp'; ambientTempC: number }
   | { type: 'reset' };
 
 export interface SimTickSnapshot {
@@ -85,6 +95,8 @@ export interface SimTickSnapshot {
   serialLines: string[];
   diagnostics: string[];
   uartTxBytes?: Record<string, number[]>;
+  thermalStates: Record<string, ComponentThermalState>;
+  ambientTempC: number;
 }
 
 export type SimWorkerOutMessage =
@@ -171,6 +183,23 @@ export function createSimWorkerRuntime(
   let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
   let pendingUartTxBytes: Record<string, number[]> = {};
   let lastSolved: SolvedCircuit | null = null;
+  let ambientTempC = DEFAULT_AMBIENT_TEMP_C;
+  const thermalTemps = new Map<string, number>();
+
+  function syncThermalMap(resetAll = false) {
+    if (resetAll) thermalTemps.clear();
+    const validIds = new Set<string>();
+    for (const comp of components) {
+      if (!getThermalParams(comp.type)) continue;
+      validIds.add(comp.id);
+      if (!thermalTemps.has(comp.id)) {
+        thermalTemps.set(comp.id, ambientTempC);
+      }
+    }
+    for (const id of Array.from(thermalTemps.keys())) {
+      if (!validIds.has(id)) thermalTemps.delete(id);
+    }
+  }
 
   function resolveBinaryPayload(comp: PlacedComponent): string | undefined {
     if (comp.props?.hexOrBin) return comp.props.hexOrBin;
@@ -373,7 +402,11 @@ export function createSimWorkerRuntime(
     }
   }
 
-  function buildSnapshot(serialLines: string[], diagnostics: string[]): SimTickSnapshot {
+  function buildSnapshot(
+    serialLines: string[],
+    diagnostics: string[],
+    dtSec = 0,
+  ): SimTickSnapshot {
     const solved = lastSolved ?? solveFn(components, wires, mcuOutputs);
     lastSolved = solved;
     const motors = solved.halted
@@ -409,8 +442,31 @@ export function createSimWorkerRuntime(
 
     const mqttSubscriptions = mqttBroker.getAllSubscriptions();
 
+    const thermalStates: Record<string, ComponentThermalState> = {};
+    for (const comp of components) {
+      const params = getThermalParams(comp.type);
+      const rThEff = getEffectiveRth(comp.type, comp.props);
+      if (!params || rThEff === null) continue;
+      const powerW = solved.halted ? 0 : (solved.componentPowerW?.[comp.id] ?? 0);
+      const prevTemp = thermalTemps.get(comp.id) ?? ambientTempC;
+      const tempC =
+        dtSec > 0
+          ? integrateThermalStep(prevTemp, powerW, rThEff, params.cTh, ambientTempC, dtSec)
+          : prevTemp;
+      thermalTemps.set(comp.id, tempC);
+      thermalStates[comp.id] = {
+        tempC,
+        powerW,
+        rThEff,
+        tMaxC: params.tMaxC,
+        overheating: tempC > params.tMaxC,
+      };
+    }
+    const overheatFaults = buildOverheatingFaults(components, thermalStates);
+    const faults = overheatFaults.length > 0 ? [...solved.faults, ...overheatFaults] : solved.faults;
+
     return {
-      faults: solved.faults,
+      faults,
       halted: solved.halted,
       ledStates: solved.ledStates,
       servoAngles: solved.servoAngles,
@@ -439,6 +495,8 @@ export function createSimWorkerRuntime(
       serialLines,
       diagnostics,
       ...(Object.keys(uartTxBytes).length > 0 ? { uartTxBytes } : {}),
+      thermalStates,
+      ambientTempC,
     };
   }
 
@@ -462,6 +520,7 @@ export function createSimWorkerRuntime(
           pendingUartTxBytes = {};
           clearPeripherals();
         }
+        syncThermalMap(Boolean(msg.resetMcus));
         lastSolved = null;
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'updateProps') {
@@ -487,10 +546,20 @@ export function createSimWorkerRuntime(
             runner.receiveUartByte?.(rxPin, msg.bytes[i] & 0xff);
           }
         }
+      } else if (msg.type === 'setAmbientTemp') {
+        const prevAmb = ambientTempC;
+        ambientTempC = clampAmbientTempC(msg.ambientTempC);
+        for (const [id, t] of thermalTemps.entries()) {
+          if (Math.abs(t - prevAmb) < 0.01) {
+            thermalTemps.set(id, ambientTempC);
+          }
+        }
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'reset') {
         mcuOutputs = {};
         pendingUartTxBytes = {};
         clearPeripherals();
+        syncThermalMap(true);
         for (const r of runners.values()) r.reset();
         lastSolved = null;
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
@@ -584,7 +653,7 @@ export function createSimWorkerRuntime(
         postMessage({
           type: 'tickResult',
           simulatedUs: msg.durationUs,
-          snapshot: buildSnapshot(serialLines, diagnostics),
+          snapshot: buildSnapshot(serialLines, diagnostics, msg.durationUs / 1_000_000),
         });
       }
     } catch (err) {
