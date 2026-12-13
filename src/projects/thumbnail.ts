@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, type ComponentType } from '../catalog/components';
+import { getLocale, type Locale, tr } from '../i18n';
 import type { SimProject } from './projectStore';
 
 export const THUMBNAIL_WIDTH = 320;
@@ -76,10 +77,13 @@ export interface PrimaryBoardInfo {
 }
 
 /** Identifies the main MCU/SBC board in a project from the component catalog. */
-export function getPrimaryBoardInfo(project: Pick<SimProject, 'components'>): PrimaryBoardInfo {
+export function getPrimaryBoardInfo(
+  project: Pick<SimProject, 'components'>,
+  locale: Locale = getLocale(),
+): PrimaryBoardInfo {
   const mcus = project.components.filter((c) => COMPONENT_CATALOG[c.type]?.category === 'mcu');
   if (mcus.length === 0) {
-    return { label: 'Sem placa', count: 0, type: null };
+    return { label: tr('Sem placa', 'No board', locale), count: 0, type: null };
   }
   const primary = mcus[0];
   const baseName = COMPONENT_CATALOG[primary.type].name.replace(/\s*\([^)]*\)\s*$/, '');
@@ -110,18 +114,22 @@ const BOARD_ACCENTS: Partial<Record<ComponentType, string>> = {
 /** Generates a lightweight deterministic SVG placeholder data URL when a project has no thumbnail yet. */
 export function createProjectPlaceholderThumbnail(
   project: Pick<SimProject, 'name' | 'components' | 'wires' | 'viewMode'>,
+  locale: Locale = getLocale(),
 ): string {
-  const board = getPrimaryBoardInfo(project);
+  const board = getPrimaryBoardInfo(project, locale);
   const accent = (board.type && BOARD_ACCENTS[board.type]) || '#38bdf8';
   const modeLabel =
     project.viewMode === 'obstacles'
-      ? 'Arena Obstáculos'
+      ? tr('Arena Obstáculos', 'Obstacle Arena', locale)
       : project.viewMode === 'line-track'
-        ? 'Seguidor de Linha'
-        : 'Bancada 3D';
+        ? tr('Seguidor de Linha', 'Line Follower', locale)
+        : tr('Bancada 3D', '3D Workbench', locale);
   const partsCount = project.components.length;
   const wiresCount = project.wires.length;
-  const stats = `${partsCount} ${partsCount === 1 ? 'peça' : 'peças'} · ${wiresCount} ${wiresCount === 1 ? 'fio' : 'fios'}`;
+  const stats =
+    locale === 'en'
+      ? `${partsCount} ${partsCount === 1 ? 'part' : 'parts'} · ${wiresCount} ${wiresCount === 1 ? 'wire' : 'wires'}`
+      : `${partsCount} ${partsCount === 1 ? 'peça' : 'peças'} · ${wiresCount} ${wiresCount === 1 ? 'fio' : 'fios'}`;
 
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" viewBox="0 0 ${THUMBNAIL_WIDTH} ${THUMBNAIL_HEIGHT}">`,

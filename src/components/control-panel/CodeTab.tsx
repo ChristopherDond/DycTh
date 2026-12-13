@@ -1,5 +1,7 @@
 import type { ChangeEvent, MutableRefObject } from 'react';
 import type { PlacedComponent } from '../../catalog/components';
+import { type Locale, tr, useI18n } from '../../i18n';
+import { getPresetDisplayName, localizeCodeExample } from '../../i18n/content';
 import type { McuBoardType } from '../../sim/mcu/types';
 import { ESP32_PRESETS } from '../../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../../sim/mcu/rp2040Presets';
@@ -38,7 +40,10 @@ interface PresetOption {
   format: 'hex' | 'bin' | 'wasm' | 'py';
 }
 
-function getPresetConfig(mcuType: PlacedComponent['type']): {
+function getPresetConfig(
+  mcuType: PlacedComponent['type'],
+  locale: Locale,
+): {
   board: McuBoardType;
   placeholder: string;
   uploadLabel: string;
@@ -48,12 +53,12 @@ function getPresetConfig(mcuType: PlacedComponent['type']): {
   if (mcuType === 'arduino_uno' || mcuType === 'arduino_nano' || mcuType === 'arduino_mega') {
     return {
       board: mcuType,
-      placeholder: 'Selecionar preset AVR...',
-      uploadLabel: 'Carregar .hex',
+      placeholder: tr('Selecionar preset AVR...', 'Select AVR preset...', locale),
+      uploadLabel: tr('Carregar .hex', 'Upload .hex', locale),
       accept: '.hex',
       options: FIRMWARE_PRESETS.map((p) => ({
         id: p.id,
-        name: p.name,
+        name: getPresetDisplayName(p.id, p.name, locale),
         code: p.inoSource,
         binary: p.hex,
         format: 'hex',
@@ -63,12 +68,12 @@ function getPresetConfig(mcuType: PlacedComponent['type']): {
   if (mcuType === 'rpi_pico' || mcuType === 'rpi_pico_w') {
     return {
       board: mcuType,
-      placeholder: 'Selecionar preset RP2040...',
-      uploadLabel: 'Carregar .uf2 / .bin / .hex',
+      placeholder: tr('Selecionar preset RP2040...', 'Select RP2040 preset...', locale),
+      uploadLabel: tr('Carregar .uf2 / .bin / .hex', 'Upload .uf2 / .bin / .hex', locale),
       accept: '.uf2,.bin,.hex',
       options: Object.values(RP2040_PRESETS).map((p) => ({
         id: p.id,
-        name: p.name,
+        name: getPresetDisplayName(p.id, p.name, locale),
         code: p.code,
         binary: p.binBase64,
         format: 'bin',
@@ -78,12 +83,12 @@ function getPresetConfig(mcuType: PlacedComponent['type']): {
   if (mcuType === 'esp32_devkit' || mcuType === 'esp32_s3') {
     return {
       board: mcuType,
-      placeholder: 'Selecionar preset ESP32...',
-      uploadLabel: 'Carregar .wasm (@hdevlop/esp32-wasm)',
+      placeholder: tr('Selecionar preset ESP32...', 'Select ESP32 preset...', locale),
+      uploadLabel: tr('Carregar .wasm (@hdevlop/esp32-wasm)', 'Upload .wasm (@hdevlop/esp32-wasm)', locale),
       accept: '.wasm',
       options: Object.values(ESP32_PRESETS).map((p) => ({
         id: p.id,
-        name: p.name,
+        name: getPresetDisplayName(p.id, p.name, locale),
         code: p.code,
         binary: p.wasmBase64,
         format: 'wasm',
@@ -93,12 +98,12 @@ function getPresetConfig(mcuType: PlacedComponent['type']): {
   if (mcuType === 'rpi_sbc') {
     return {
       board: mcuType,
-      placeholder: 'Selecionar script Python...',
-      uploadLabel: 'Carregar script .py',
+      placeholder: tr('Selecionar script Python...', 'Select Python script...', locale),
+      uploadLabel: tr('Carregar script .py', 'Upload .py script', locale),
       accept: '.py',
       options: Object.values(RPI_PYTHON_PRESETS).map((p) => ({
         id: p.id,
-        name: p.name,
+        name: getPresetDisplayName(p.id, p.name, locale),
         code: p.code,
         binary: p.code,
         format: 'py',
@@ -120,15 +125,19 @@ export function CodeTab({
   onUpdateComponent,
   onLiveUpdate,
 }: CodeTabProps) {
+  const { locale, tr: t } = useI18n();
   if (!activeMcu) {
     return (
       <div className="p-3.5 rounded-lg bg-surface-panel border border-dashed border-border-strong text-text-muted text-xs text-center">
-        Adicione uma placa (Arduino Uno, Pico ou ESP32) pela paleta à esquerda para editar e compilar código.
+        {t(
+          'Adicione uma placa (Arduino Uno, Pico ou ESP32) pela paleta à esquerda para editar e compilar código.',
+          'Add a board (Arduino Uno, Pico, or ESP32) from the left palette to edit and compile code.',
+        )}
       </div>
     );
   }
 
-  const presetCfg = getPresetConfig(activeMcu.type);
+  const presetCfg = getPresetConfig(activeMcu.type, locale);
   const mcuDrive = telemetry.mcuOutputs[activeMcu.id] ?? {};
   const activePins = Object.entries(mcuDrive).filter(([, v]) => v.outputActive);
   const isRpi = activeMcu.type === 'rpi_sbc';
@@ -197,11 +206,12 @@ export function CodeTab({
 
       {presetCfg && (
         <select
-          aria-label="Biblioteca de exemplos comentados"
+          aria-label={t('Biblioteca de exemplos comentados', 'Annotated code examples library')}
           defaultValue=""
           onChange={(e) => {
-            const ex = getCodeLibraryForBoard(presetCfg.board).find((x) => x.id === e.target.value);
-            if (!ex) return;
+            const raw = getCodeLibraryForBoard(presetCfg.board).find((x) => x.id === e.target.value);
+            if (!raw) return;
+            const ex = localizeCodeExample(raw, locale);
             onUpdateComponent(activeMcu.id, {
               props: {
                 ...activeMcu.props,
@@ -216,13 +226,16 @@ export function CodeTab({
           className="px-2 py-1 rounded-md bg-surface-base text-text-secondary border border-border-subtle text-[11px]"
         >
           <option value="" disabled>
-            Biblioteca de Código Didático...
+            {t('Biblioteca de Código Didático...', 'Annotated Code Library...')}
           </option>
-          {getCodeLibraryForBoard(presetCfg.board).map((ex) => (
-            <option key={ex.id} value={ex.id}>
-              {ex.title} — {ex.description}
-            </option>
-          ))}
+          {getCodeLibraryForBoard(presetCfg.board).map((raw) => {
+            const ex = localizeCodeExample(raw, locale);
+            return (
+              <option key={ex.id} value={ex.id}>
+                {ex.title} — {ex.description}
+              </option>
+            );
+          })}
         </select>
       )}
 

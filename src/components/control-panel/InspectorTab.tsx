@@ -1,5 +1,7 @@
 import type { KeyboardEvent } from 'react';
-import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
+import { type PlacedComponent, type WireConnection } from '../../catalog/components';
+import { useI18n } from '../../i18n';
+import { getComponentName, localizeFault } from '../../i18n/content';
 import { bomToCsv, buildBomRows } from '../../projects/bom';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { getThermalParams } from '../../sim/thermal';
@@ -41,19 +43,20 @@ export function InspectorTab({
   onShowIn3D,
   onAmbientTempChange,
 }: InspectorTabProps) {
+  const { locale, isEn, tr } = useI18n();
   const faultCount = telemetry.faults.length;
   const hasErrorFault = telemetry.faults.some((f) => f.severity === 'error');
-  const bomRows = buildBomRows(components);
+  const bomRows = buildBomRows(components, locale);
   const thermalComponents = components.filter((c) => getThermalParams(c.type) !== null);
   const ambientTempC = telemetry.ambientTempC ?? 25;
 
   const handleExportBomCsv = () => {
-    const csv = bomToCsv(bomRows);
+    const csv = bomToCsv(bomRows, locale);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'lista-de-materiais-bom.csv';
+    a.download = isEn ? 'bill-of-materials-bom.csv' : 'lista-de-materiais-bom.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -86,26 +89,32 @@ export function InspectorTab({
         )}
       >
         <div className={cn('font-semibold', faultCount > 0 ? 'text-red-300' : 'text-green-400')}>
-          Diagnóstico Elétrico & Térmico ({faultCount})
+          {tr('Diagnóstico Elétrico & Térmico', 'Electrical & Thermal Diagnostics')} ({faultCount})
         </div>
         <div className="flex justify-between text-[11px] text-text-muted">
-          <span>Orçamento de Energia:</span>
+          <span>{tr('Orçamento de Energia:', 'Power Budget:')}</span>
           <strong className={telemetry.powerBudget.overloaded ? 'text-red-400' : 'text-accent'}>
             {telemetry.powerBudget.totalLoadMa} / {telemetry.powerBudget.maxSupplyMa} mA
           </strong>
         </div>
         {(telemetry.spiBindings.length > 0 || telemetry.uartLinks.length > 0) && (
           <div className="flex justify-between text-[11px] text-text-muted">
-            <span>Barramentos Ativos:</span>
+            <span>{tr('Barramentos Ativos:', 'Active Buses:')}</span>
             <strong className="text-text-secondary">
               SPI: {telemetry.spiBindings.length} · UART: {telemetry.uartLinks.length}
             </strong>
           </div>
         )}
         {faultCount === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Nenhuma falha elétrica ou térmica detectada no circuito.</div>
+          <div className="text-[11.5px] text-text-muted">
+            {tr(
+              'Nenhuma falha elétrica ou térmica detectada no circuito.',
+              'No electrical or thermal faults detected in the circuit.',
+            )}
+          </div>
         ) : (
-          telemetry.faults.map((f) => {
+          telemetry.faults.map((rawFault) => {
+            const f = localizeFault(rawFault, locale);
             const targets = f.targets?.length ? f.targets : f.componentId ? [f.componentId] : [];
             return (
               <div
@@ -126,7 +135,7 @@ export function InspectorTab({
                       onClick={() => onShowIn3D(targets)}
                       className="text-[10.5px]"
                     >
-                      Mostrar no 3D
+                      {tr('Mostrar no 3D', 'Show in 3D')}
                     </Button>
                   </div>
                 )}
@@ -139,7 +148,7 @@ export function InspectorTab({
       {/* Thermal monitoring & ambient temperature */}
       <Panel className="gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-accent">Monitoramento Térmico</span>
+          <span className="font-semibold text-accent">{tr('Monitoramento Térmico', 'Thermal Monitoring')}</span>
           <span className="text-[11px] font-mono text-text-secondary">
             T_amb: {ambientTempC.toFixed(0)} °C
           </span>
@@ -147,12 +156,12 @@ export function InspectorTab({
         {onAmbientTempChange && (
           <div className="flex items-center gap-2 text-[11px] text-text-muted">
             <label htmlFor="ambient-temp-slider" className="shrink-0">
-              Ambiente:
+              {tr('Ambiente:', 'Ambient:')}
             </label>
             <input
               id="ambient-temp-slider"
               type="range"
-              aria-label="Temperatura ambiente (°C)"
+              aria-label={tr('Temperatura ambiente (°C)', 'Ambient temperature (°C)')}
               min={-10}
               max={60}
               step={1}
@@ -163,7 +172,9 @@ export function InspectorTab({
           </div>
         )}
         {thermalComponents.length === 0 ? (
-          <div className="text-[11px] text-text-muted">Nenhum componente dissipador na bancada.</div>
+          <div className="text-[11px] text-text-muted">
+            {tr('Nenhum componente dissipador na bancada.', 'No heat-dissipating components on the workbench.')}
+          </div>
         ) : (
           <div className="flex flex-col gap-1">
             {thermalComponents.map((c) => {
@@ -188,8 +199,8 @@ export function InspectorTab({
                     {c.label}
                     {(c.props?.heatsink || c.props?.fan) && (
                       <span className="ml-1 text-[9.5px] text-sky-400">
-                        {c.props?.heatsink ? '[D]' : ''}
-                        {c.props?.fan ? '[V]' : ''}
+                        {c.props?.heatsink ? (isEn ? '[HS]' : '[D]') : ''}
+                        {c.props?.fan ? (isEn ? '[F]' : '[V]') : ''}
                       </span>
                     )}
                   </span>
@@ -213,13 +224,20 @@ export function InspectorTab({
       {/* Components list (keyboard-navigable) */}
       <Panel className="gap-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-accent">Peças na Bancada ({components.length})</span>
+          <span className="font-semibold text-accent">
+            {tr('Peças na Bancada', 'Parts on Workbench')} ({components.length})
+          </span>
           <span className="text-[10px] text-text-muted">↑↓ · R · Del</span>
         </div>
         {components.length === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Bancada vazia. Adicione peças pela paleta à esquerda.</div>
+          <div className="text-[11.5px] text-text-muted">
+            {tr(
+              'Bancada vazia. Adicione peças pela paleta à esquerda.',
+              'Empty workbench. Add parts from the palette on the left.',
+            )}
+          </div>
         ) : (
-          <div role="listbox" aria-label="Peças na Bancada" className="flex flex-col gap-1">
+          <div role="listbox" aria-label={tr('Peças na Bancada', 'Parts on Workbench')} className="flex flex-col gap-1">
             {components.map((c, idx) => {
               const isSel = c.id === selectedComponentId;
               const st = telemetry.thermalStates?.[c.id];
@@ -246,7 +264,7 @@ export function InspectorTab({
                   >
                     {c.label}{' '}
                     <span className="text-text-muted text-[10px]">
-                      ({COMPONENT_CATALOG[c.type].name.split(' ')[0]})
+                      ({getComponentName(c.type, locale).split(' ')[0]})
                     </span>
                   </button>
                   {showTemp && (
@@ -262,8 +280,8 @@ export function InspectorTab({
                   <button
                     type="button"
                     onClick={() => onDeleteComponent(c.id)}
-                    aria-label={`Excluir ${c.label}`}
-                    title="Excluir peça"
+                    aria-label={tr(`Excluir ${c.label}`, `Delete ${c.label}`)}
+                    title={tr('Excluir peça', 'Delete part')}
                     className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
                   >
                     ×
@@ -277,9 +295,16 @@ export function InspectorTab({
 
       {/* Wires list */}
       <Panel className="gap-1">
-        <div className="font-semibold text-accent">Fios Conectados ({wires.length})</div>
+        <div className="font-semibold text-accent">
+          {tr('Fios Conectados', 'Connected Wires')} ({wires.length})
+        </div>
         {wires.length === 0 ? (
-          <div className="text-[11.5px] text-text-muted">Nenhum fio conectado. Clique em dois pinos na bancada 3D.</div>
+          <div className="text-[11.5px] text-text-muted">
+            {tr(
+              'Nenhum fio conectado. Clique em dois pinos na bancada 3D.',
+              'No wires connected. Click two pins on the 3D workbench.',
+            )}
+          </div>
         ) : (
           wires.map((w) => {
             const isSel = w.id === selectedWireId;
@@ -310,8 +335,8 @@ export function InspectorTab({
                 <button
                   type="button"
                   onClick={() => onDeleteWire(w.id)}
-                  aria-label={`Excluir fio ${w.fromPinId} para ${w.toPinId}`}
-                  title="Excluir fio"
+                  aria-label={tr(`Excluir fio ${w.fromPinId} para ${w.toPinId}`, `Delete wire ${w.fromPinId} to ${w.toPinId}`)}
+                  title={tr('Excluir fio', 'Delete wire')}
                   className="bg-transparent border-0 text-red-400 cursor-pointer text-xs px-1 hover:text-red-300"
                 >
                   ×
@@ -322,29 +347,31 @@ export function InspectorTab({
         )}
       </Panel>
 
-      {/* BOM (Lista de Materiais) */}
+      {/* BOM (Bill of Materials) */}
       <Panel className="gap-1.5">
         <details>
           <summary className="cursor-pointer font-semibold text-accent">
-            Lista de Materiais — BOM ({bomRows.length} itens)
+            {tr(`Lista de Materiais — BOM (${bomRows.length} itens)`, `Bill of Materials — BOM (${bomRows.length} items)`)}
           </summary>
           <div className="mt-2 flex flex-col gap-1.5">
             {bomRows.length === 0 ? (
-              <div className="text-[11px] text-text-muted">Nenhum componente para listar.</div>
+              <div className="text-[11px] text-text-muted">
+                {tr('Nenhum componente para listar.', 'No components to list.')}
+              </div>
             ) : (
               <>
                 <table className="w-full border-collapse text-[10.5px]">
                   <thead>
                     <tr className="text-left text-text-muted border-b border-border-subtle">
-                      <th className="py-1">Peça</th>
-                      <th className="py-1 text-right">Qtd</th>
-                      <th className="py-1 text-right">Detalhes</th>
+                      <th className="py-1">{tr('Peça', 'Part')}</th>
+                      <th className="py-1 text-right">{tr('Qtd', 'Qty')}</th>
+                      <th className="py-1 text-right">{tr('Detalhes', 'Details')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {bomRows.map((row) => (
                       <tr key={`${row.type}-${row.details}`} className="border-b border-border-subtle/50 text-text-secondary">
-                        <td className="py-1 pr-1">{row.name}</td>
+                        <td className="py-1 pr-1">{getComponentName(row.type, locale)}</td>
                         <td className="py-1 text-right font-mono">{row.quantity}</td>
                         <td className="py-1 text-right text-text-muted">{row.details}</td>
                       </tr>
@@ -352,7 +379,7 @@ export function InspectorTab({
                   </tbody>
                 </table>
                 <Button size="xs" onClick={handleExportBomCsv} className="self-end text-[10.5px]">
-                  Exportar BOM (.csv)
+                  {tr('Exportar BOM (.csv)', 'Export BOM (.csv)')}
                 </Button>
               </>
             )}

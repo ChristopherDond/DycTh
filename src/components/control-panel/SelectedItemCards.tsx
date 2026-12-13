@@ -1,15 +1,16 @@
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
+import { useI18n } from '../../i18n';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { getThermalParams } from '../../sim/thermal';
 import { Button, cn, Panel } from '../../ui';
 
 const WIRE_COLORS = [
-  { hex: '#ef4444', label: 'Vermelho', bgClass: 'bg-red-500' },
-  { hex: '#111827', label: 'Preto', bgClass: 'bg-gray-900' },
-  { hex: '#3b82f6', label: 'Azul', bgClass: 'bg-blue-500' },
-  { hex: '#22c55e', label: 'Verde', bgClass: 'bg-green-500' },
-  { hex: '#eab308', label: 'Amarelo', bgClass: 'bg-yellow-500' },
-  { hex: '#a855f7', label: 'Roxo', bgClass: 'bg-purple-500' },
+  { hex: '#ef4444', labelPt: 'Vermelho', labelEn: 'Red', bgClass: 'bg-red-500' },
+  { hex: '#111827', labelPt: 'Preto', labelEn: 'Black', bgClass: 'bg-gray-900' },
+  { hex: '#3b82f6', labelPt: 'Azul', labelEn: 'Blue', bgClass: 'bg-blue-500' },
+  { hex: '#22c55e', labelPt: 'Verde', labelEn: 'Green', bgClass: 'bg-green-500' },
+  { hex: '#eab308', labelPt: 'Amarelo', labelEn: 'Yellow', bgClass: 'bg-yellow-500' },
+  { hex: '#a855f7', labelPt: 'Roxo', labelEn: 'Purple', bgClass: 'bg-purple-500' },
 ] as const;
 
 const KEYPAD_KEYS = ['1', '2', '3', 'A', '4', '5', '6', 'B', '7', '8', '9', 'C', '*', '0', '#', 'D'] as const;
@@ -21,32 +22,36 @@ interface SelectedWireCardProps {
 }
 
 export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedWireCardProps) {
+  const { tr } = useI18n();
   return (
     <Panel className="border-accent gap-1.5 p-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="text-text-primary">
-          Fio {wire.fromPinId} ↔ {wire.toPinId}
+          {tr('Fio', 'Wire')} {wire.fromPinId} ↔ {wire.toPinId}
         </span>
         <Button size="xs" variant="danger" onClick={() => onDeleteWire(wire.id)}>
-          Remover Fio
+          {tr('Remover Fio', 'Remove Wire')}
         </Button>
       </div>
       {onUpdateWire && (
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex gap-1">
-            {WIRE_COLORS.map((c) => (
-              <button
-                key={c.hex}
-                type="button"
-                aria-label={`Cor do fio: ${c.label}`}
-                onClick={() => onUpdateWire(wire.id, { color: c.hex })}
-                className={cn(
-                  'w-4 h-4 rounded-full cursor-pointer',
-                  c.bgClass,
-                  wire.color === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
-                )}
-              />
-            ))}
+            {WIRE_COLORS.map((c) => {
+              const colorLabel = tr(c.labelPt, c.labelEn);
+              return (
+                <button
+                  key={c.hex}
+                  type="button"
+                  aria-label={tr(`Cor do fio: ${colorLabel}`, `Wire color: ${colorLabel}`)}
+                  onClick={() => onUpdateWire(wire.id, { color: c.hex })}
+                  className={cn(
+                    'w-4 h-4 rounded-full cursor-pointer',
+                    c.bgClass,
+                    wire.color === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
+                  )}
+                />
+              );
+            })}
           </div>
           <Button
             size="xs"
@@ -56,7 +61,7 @@ export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedW
               })
             }
           >
-            {wire.routeStyle === 'orthogonal' ? 'Modo: 90°' : 'Modo: Curvo'}
+            {wire.routeStyle === 'orthogonal' ? tr('Modo: 90°', 'Style: 90°') : tr('Modo: Curvo', 'Style: Curved')}
           </Button>
         </div>
       )}
@@ -81,6 +86,7 @@ export function SelectedComponentCard({
   onDuplicateComponent,
   onDeleteComponent,
 }: SelectedComponentCardProps) {
+  const { tr } = useI18n();
   const selectClass =
     'px-1.5 py-0.5 rounded bg-surface-elevated text-text-primary border border-border-strong text-[11px]';
 
@@ -92,29 +98,29 @@ export function SelectedComponentCard({
           <Button
             size="xs"
             onClick={() => onUpdateComponent(comp.id, { rotationY: comp.rotationY + Math.PI / 2 })}
-            title="Girar 90° (R)"
+            title={tr('Girar 90° (R)', 'Rotate 90° (R)')}
           >
             90°
           </Button>
-          <Button size="xs" onClick={() => onDuplicateComponent(comp.id)} title="Duplicar peça (Ctrl+D)">
+          <Button size="xs" onClick={() => onDuplicateComponent(comp.id)} title={tr('Duplicar peça (Ctrl+D)', 'Duplicate part (Ctrl+D)')}>
             Dup
           </Button>
           <Button
             size="xs"
             variant="danger"
             onClick={() => onDeleteComponent(comp.id)}
-            title="Excluir peça (Delete)"
+            title={tr('Excluir peça (Delete)', 'Delete part (Delete)')}
           >
-            Excluir
+            {tr('Excluir', 'Delete')}
           </Button>
         </div>
       </div>
 
       {comp.type === 'resistor' && (
         <div className="flex items-center justify-between">
-          <span className="text-text-muted">Resistência:</span>
+          <span className="text-text-muted">{tr('Resistência:', 'Resistance:')}</span>
           <select
-            aria-label="Resistência"
+            aria-label={tr('Resistência', 'Resistance')}
             value={comp.props?.resistanceOhm ?? 220}
             onChange={(e) =>
               onUpdateComponent(comp.id, {
@@ -135,15 +141,15 @@ export function SelectedComponentCard({
       {comp.type === 'led' && (
         <div className="flex items-center justify-between">
           <span className="text-text-muted">
-            Corrente:{' '}
+            {tr('Corrente:', 'Current:')}{' '}
             <strong className={telemetry.ledStates[comp.id]?.burnedOut ? 'text-red-400' : 'text-green-400'}>
               {telemetry.ledStates[comp.id]?.burnedOut
-                ? 'QUEIMADO!'
+                ? tr('QUEIMADO!', 'BURNED OUT!')
                 : `${(telemetry.ledStates[comp.id]?.currentMa ?? 0).toFixed(1)} mA`}
             </strong>
           </span>
           <select
-            aria-label="Cor do LED"
+            aria-label={tr('Cor do LED', 'LED Color')}
             value={comp.props?.color ?? '#ef4444'}
             onChange={(e) =>
               onUpdateComponent(comp.id, {
@@ -152,10 +158,10 @@ export function SelectedComponentCard({
             }
             className={selectClass}
           >
-            <option value="#ef4444">Vermelho</option>
-            <option value="#22c55e">Verde</option>
-            <option value="#3b82f6">Azul</option>
-            <option value="#eab308">Amarelo</option>
+            <option value="#ef4444">{tr('Vermelho', 'Red')}</option>
+            <option value="#22c55e">{tr('Verde', 'Green')}</option>
+            <option value="#3b82f6">{tr('Azul', 'Blue')}</option>
+            <option value="#eab308">{tr('Amarelo', 'Yellow')}</option>
           </select>
         </div>
       )}
@@ -163,12 +169,12 @@ export function SelectedComponentCard({
       {comp.type === 'potentiometer' && (
         <div className="flex flex-col gap-1">
           <div className="flex justify-between">
-            <span className="text-text-muted">Posição do Knob:</span>
+            <span className="text-text-muted">{tr('Posição do Knob:', 'Knob Position:')}</span>
             <strong>{Math.round((comp.props?.potValue ?? 0.5) * 100)}%</strong>
           </div>
           <input
             type="range"
-            aria-label="Posição do Knob"
+            aria-label={tr('Posição do Knob', 'Knob Position')}
             min={0}
             max={1}
             step={0.02}
@@ -194,20 +200,20 @@ export function SelectedComponentCard({
             }
           }}
         >
-          {comp.props?.pressed ? 'Pressionado!' : 'Segure para Pressionar'}
+          {comp.props?.pressed ? tr('Pressionado!', 'Pressed!') : tr('Segure para Pressionar', 'Hold to Press')}
         </Button>
       )}
 
       {comp.type === 'servo' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Ângulo Servo:</span>
+          <span className="text-text-muted">{tr('Ângulo Servo:', 'Servo Angle:')}</span>
           <strong className="text-accent">{Math.round(telemetry.servoAngles[comp.id] ?? 0)}°</strong>
         </div>
       )}
 
       {comp.type === 'buzzer' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Frequência:</span>
+          <span className="text-text-muted">{tr('Frequência:', 'Frequency:')}</span>
           <strong className="text-purple-400">{Math.round(telemetry.buzzerFreqs[comp.id] ?? 0)} Hz</strong>
         </div>
       )}
@@ -215,9 +221,9 @@ export function SelectedComponentCard({
       {comp.type === 'robot_chassis' && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-text-muted">Tração:</span>
+            <span className="text-text-muted">{tr('Tração:', 'Drive:')}</span>
             <select
-              aria-label="Tração do chassi"
+              aria-label={tr('Tração do chassi', 'Chassis drive')}
               value={comp.props?.chassisDrive ?? '2wd'}
               onChange={(e) =>
                 onUpdateComponent(comp.id, {
@@ -229,26 +235,26 @@ export function SelectedComponentCard({
               }
               className={selectClass}
             >
-              <option value="2wd">2WD Diferencial</option>
-              <option value="4wd">4WD Tração Integral</option>
-              <option value="tracked">Esteira (Tank)</option>
+              <option value="2wd">{tr('2WD Diferencial', '2WD Differential')}</option>
+              <option value="4wd">{tr('4WD Tração Integral', '4WD All-Wheel Drive')}</option>
+              <option value="tracked">{tr('Esteira (Tank)', 'Tracked (Tank)')}</option>
             </select>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-muted">Alimentação (VCC):</span>
+            <span className="text-text-muted">{tr('Alimentação (VCC):', 'Power (VCC):')}</span>
             <strong className={(telemetry.robotBindings.supplyVoltage ?? 0) >= 3 ? 'text-green-400' : 'text-red-400'}>
               {(telemetry.robotBindings.supplyVoltage ?? 0) > 0
                 ? `${telemetry.robotBindings.supplyVoltage!.toFixed(1)} V`
-                : 'Desligado'}
+                : tr('Desligado', 'Off')}
             </strong>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-muted">Carga extra:</span>
+            <span className="text-text-muted">{tr('Carga extra:', 'Extra payload:')}</span>
             <strong>{(comp.props?.payloadMassKg ?? 0).toFixed(1)} kg</strong>
           </div>
           <input
             type="range"
-            aria-label="Carga extra em kg"
+            aria-label={tr('Carga extra em kg', 'Extra payload in kg')}
             min={0}
             max={2}
             step={0.1}
@@ -260,7 +266,7 @@ export function SelectedComponentCard({
             }
           />
           <div className="flex justify-between text-[11px] text-text-muted">
-            <span>Motores E / D:</span>
+            <span>{tr('Motores E / D:', 'Motors L / R:')}</span>
             <span>
               {Math.round(telemetry.motors.left * 100)}% / {Math.round(telemetry.motors.right * 100)}%
             </span>
@@ -271,12 +277,12 @@ export function SelectedComponentCard({
       {comp.type === 'ldr' && (
         <div className="flex flex-col gap-1">
           <div className="flex justify-between">
-            <span className="text-text-muted">Luz Ambiente:</span>
+            <span className="text-text-muted">{tr('Luz Ambiente:', 'Ambient Light:')}</span>
             <strong>{Math.round((comp.props?.lightLevel ?? 0.5) * 100)}%</strong>
           </div>
           <input
             type="range"
-            aria-label="Luz Ambiente"
+            aria-label={tr('Luz Ambiente', 'Ambient Light')}
             min={0}
             max={1}
             step={0.02}
@@ -293,14 +299,14 @@ export function SelectedComponentCard({
       {comp.type === 'mpu6050' && (
         <div className="flex flex-col gap-1">
           <div className="flex justify-between">
-            <span className="text-text-muted">Inclinação X / Z:</span>
+            <span className="text-text-muted">{tr('Inclinação X / Z:', 'Tilt X / Z:')}</span>
             <strong>
               {Math.round(comp.props?.tiltX ?? 0)}° / {Math.round(comp.props?.tiltZ ?? 0)}°
             </strong>
           </div>
           <input
             type="range"
-            aria-label="Inclinação X"
+            aria-label={tr('Inclinação X', 'Tilt X')}
             min={-60}
             max={60}
             step={2}
@@ -313,7 +319,7 @@ export function SelectedComponentCard({
           />
           <input
             type="range"
-            aria-label="Inclinação Z"
+            aria-label={tr('Inclinação Z', 'Tilt Z')}
             min={-60}
             max={60}
             step={2}
@@ -329,16 +335,18 @@ export function SelectedComponentCard({
 
       {comp.type === 'relay_5v' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Contato Relé:</span>
+          <span className="text-text-muted">{tr('Contato Relé:', 'Relay Contact:')}</span>
           <strong className={telemetry.relayStates[comp.id] ? 'text-green-400' : 'text-text-muted'}>
-            {telemetry.relayStates[comp.id] ? 'Fechado (COM ↔ NO)' : 'Repouso (COM ↔ NC)'}
+            {telemetry.relayStates[comp.id]
+              ? tr('Fechado (COM ↔ NO)', 'Closed (COM ↔ NO)')
+              : tr('Repouso (COM ↔ NC)', 'Idle (COM ↔ NC)')}
           </strong>
         </div>
       )}
 
       {comp.type === 'l298n_module' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Canais A / B:</span>
+          <span className="text-text-muted">{tr('Canais A / B:', 'Channels A / B:')}</span>
           <strong className="text-accent">
             {Math.round((telemetry.l298nMotors[comp.id]?.left ?? 0) * 100)}% /{' '}
             {Math.round((telemetry.l298nMotors[comp.id]?.right ?? 0) * 100)}%
@@ -348,7 +356,7 @@ export function SelectedComponentCard({
 
       {comp.type === 'oled_ssd1306' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Display I2C 0x3C:</span>
+          <span className="text-text-muted">{tr('Display I2C 0x3C:', 'I2C Display 0x3C:')}</span>
           <strong
             className={
               telemetry.i2cBindings.some((b) => b.deviceId === comp.id && b.powered)
@@ -357,24 +365,24 @@ export function SelectedComponentCard({
             }
           >
             {telemetry.i2cBindings.some((b) => b.deviceId === comp.id && b.powered)
-              ? 'Ativo'
-              : 'Aguardando I2C/VCC'}
+              ? tr('Ativo', 'Active')
+              : tr('Aguardando I2C/VCC', 'Waiting for I2C/VCC')}
           </strong>
         </div>
       )}
 
       {comp.type === 'neopixel' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Anel WS2812:</span>
-          <strong className="text-purple-400">8 LEDs Endereçáveis</strong>
+          <span className="text-text-muted">{tr('Anel WS2812:', 'WS2812 Ring:')}</span>
+          <strong className="text-purple-400">{tr('8 LEDs Endereçáveis', '8 Addressable LEDs')}</strong>
         </div>
       )}
 
       {comp.type === 'battery_lipo' && (
         <div className="flex items-center justify-between">
-          <span className="text-text-muted">Pack LiPo:</span>
+          <span className="text-text-muted">{tr('Pack LiPo:', 'LiPo Pack:')}</span>
           <select
-            aria-label="Tensão Pack LiPo"
+            aria-label={tr('Tensão Pack LiPo', 'LiPo Pack Voltage')}
             value={comp.props?.batteryVoltage ?? 7.4}
             onChange={(e) =>
               onUpdateComponent(comp.id, {
@@ -394,8 +402,8 @@ export function SelectedComponentCard({
 
       {comp.type === 'regulator_7805' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Saída Regulada:</span>
-          <strong className="text-green-400">5.0 V (máx 1000 mA)</strong>
+          <span className="text-text-muted">{tr('Saída Regulada:', 'Regulated Output:')}</span>
+          <strong className="text-green-400">{tr('5.0 V (máx 1000 mA)', '5.0 V (max 1000 mA)')}</strong>
         </div>
       )}
 
@@ -410,8 +418,8 @@ export function SelectedComponentCard({
             }
           >
             {telemetry.spiBindings.some((b) => b.deviceId === comp.id && b.powered)
-              ? 'Montado (SPI)'
-              : 'Aguardando SPI/VCC'}
+              ? tr('Montado (SPI)', 'Mounted (SPI)')
+              : tr('Aguardando SPI/VCC', 'Waiting for SPI/VCC')}
           </strong>
         </div>
       )}
@@ -427,8 +435,8 @@ export function SelectedComponentCard({
             }
           >
             {telemetry.spiBindings.some((b) => b.deviceId === comp.id && b.powered)
-              ? `Ativo (${telemetry.rfPacketCount} pkts)`
-              : 'Aguardando SPI/3.3V'}
+              ? `${tr('Ativo', 'Active')} (${telemetry.rfPacketCount} pkts)`
+              : tr('Aguardando SPI/3.3V', 'Waiting for SPI/3.3V')}
           </strong>
         </div>
       )}
@@ -436,14 +444,14 @@ export function SelectedComponentCard({
       {comp.type === 'dht22' && (
         <div className="flex flex-col gap-1">
           <div className="flex justify-between">
-            <span className="text-text-muted">Temp / Umidade:</span>
+            <span className="text-text-muted">{tr('Temp / Umidade:', 'Temp / Humidity:')}</span>
             <strong>
               {(comp.props?.temperatureC ?? 24).toFixed(1)}°C · {Math.round(comp.props?.humidityPct ?? 55)}%
             </strong>
           </div>
           <input
             type="range"
-            aria-label="Temperatura DHT22"
+            aria-label={tr('Temperatura DHT22', 'DHT22 Temperature')}
             min={-20}
             max={60}
             step={0.5}
@@ -456,7 +464,7 @@ export function SelectedComponentCard({
           />
           <input
             type="range"
-            aria-label="Umidade DHT22"
+            aria-label={tr('Umidade DHT22', 'DHT22 Humidity')}
             min={0}
             max={100}
             step={1}
@@ -472,7 +480,7 @@ export function SelectedComponentCard({
 
       {comp.type === 'stepper_nema17' && (
         <div className="flex justify-between">
-          <span className="text-text-muted">Ângulo NEMA 17:</span>
+          <span className="text-text-muted">{tr('Ângulo NEMA 17:', 'NEMA 17 Angle:')}</span>
           <strong className="text-orange-400">{Math.round(telemetry.stepperAngles[comp.id] ?? 0)}°</strong>
         </div>
       )}
@@ -488,8 +496,8 @@ export function SelectedComponentCard({
             }
           >
             {telemetry.i2cBindings.some((b) => b.deviceId === comp.id && b.powered)
-              ? 'Ativo'
-              : 'Aguardando I2C/VCC'}
+              ? tr('Ativo', 'Active')
+              : tr('Aguardando I2C/VCC', 'Waiting for I2C/VCC')}
           </strong>
         </div>
       )}
@@ -497,7 +505,7 @@ export function SelectedComponentCard({
       {comp.type === 'keypad_4x4' && (
         <div className="flex flex-col gap-1">
           <span className="text-text-muted text-[11px]">
-            Tecla: <strong>{comp.props?.pressedKey ?? 'Nenhuma'}</strong>
+            {tr('Tecla:', 'Key:')} <strong>{comp.props?.pressedKey ?? tr('Nenhuma', 'None')}</strong>
           </span>
           <div className="grid grid-cols-4 gap-0.5">
             {KEYPAD_KEYS.map((k) => (
@@ -525,7 +533,7 @@ export function SelectedComponentCard({
 
       {comp.type === 'robot_arm_3dof' && (
         <div className="flex justify-between text-[11px]">
-          <span className="text-text-muted">Juntas (B/O/C/G):</span>
+          <span className="text-text-muted">{tr('Juntas (B/O/C/G):', 'Joints (B/S/E/G):')}</span>
           <strong className="text-accent">
             {Math.round(telemetry.armAngles[comp.id]?.baseDeg ?? 90)}° /{' '}
             {Math.round(telemetry.armAngles[comp.id]?.shoulderDeg ?? 90)}° /{' '}
@@ -537,14 +545,14 @@ export function SelectedComponentCard({
 
       {COMPONENT_CATALOG[comp.type].isMcu && (
         <div className="text-[10.5px] text-text-muted">
-          Placa selecionada para edição na aba Código.
+          {tr('Placa selecionada para edição na aba Código.', 'Board selected for editing in the Code tab.')}
         </div>
       )}
 
       {getThermalParams(comp.type) && (
         <div className="border-t border-border-subtle pt-1.5 flex flex-col gap-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-text-muted">Temperatura:</span>
+            <span className="text-text-muted">{tr('Temperatura:', 'Temperature:')}</span>
             <strong
               className={
                 telemetry.thermalStates?.[comp.id]?.overheating
@@ -574,7 +582,7 @@ export function SelectedComponentCard({
                   })
                 }
               />
-              <span>Dissipador</span>
+              <span>{tr('Dissipador', 'Heatsink')}</span>
             </label>
             <label className="inline-flex items-center gap-1 cursor-pointer">
               <input
@@ -586,7 +594,7 @@ export function SelectedComponentCard({
                   })
                 }
               />
-              <span>Ventilador</span>
+              <span>{tr('Ventilador', 'Fan')}</span>
             </label>
           </div>
         </div>

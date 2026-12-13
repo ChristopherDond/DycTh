@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import {
   buildMqttConnectPacket,
   buildMqttDisconnectPacket,
@@ -41,11 +42,14 @@ export function validateMqttWsUrl(
   try {
     parsed = new URL(trimmed);
   } catch {
-    return { ok: false, error: 'URL WebSocket MQTT inválida.' };
+    return { ok: false, error: tr('URL WebSocket MQTT inválida.', 'Invalid MQTT WebSocket URL.') };
   }
 
   if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
-    return { ok: false, error: 'A URL do broker deve usar wss:// ou ws://.' };
+    return {
+      ok: false,
+      error: tr('A URL do broker deve usar wss:// ou ws://.', 'Broker URL must use wss:// or ws://.'),
+    };
   }
 
   const pageProtocol =
@@ -59,14 +63,20 @@ export function validateMqttWsUrl(
   if (pageProtocol === 'https:' && parsed.protocol !== 'wss:') {
     return {
       ok: false,
-      error: 'Páginas em HTTPS exigem wss:// (ws:// é bloqueado pelo navegador).',
+      error: tr(
+        'Páginas em HTTPS exigem wss:// (ws:// é bloqueado pelo navegador).',
+        'HTTPS pages require wss:// (ws:// is blocked by the browser).',
+      ),
     };
   }
 
   if (parsed.protocol === 'ws:' && !isLocal && !isDev) {
     return {
       ok: false,
-      error: 'ws:// sem criptografia só é permitido em localhost/dev; use wss://.',
+      error: tr(
+        'ws:// sem criptografia só é permitido em localhost/dev; use wss://.',
+        'Unencrypted ws:// is only allowed on localhost/dev; use wss://.',
+      ),
     };
   }
 
@@ -159,17 +169,23 @@ const WS_OPEN = 1;
 function mapConnackError(code: number): string {
   switch (code) {
     case 1:
-      return 'Versão do protocolo MQTT rejeitada pelo broker.';
+      return tr('Versão do protocolo MQTT rejeitada pelo broker.', 'MQTT protocol version rejected by broker.');
     case 2:
-      return 'Identificador de cliente MQTT rejeitado pelo broker.';
+      return tr('Identificador de cliente MQTT rejeitado pelo broker.', 'MQTT client identifier rejected by broker.');
     case 3:
-      return 'Broker MQTT indisponível no momento.';
+      return tr('Broker MQTT indisponível no momento.', 'MQTT broker is currently unavailable.');
     case 4:
-      return 'Falha de autenticação MQTT: usuário ou senha inválidos.';
+      return tr(
+        'Falha de autenticação MQTT: usuário ou senha inválidos.',
+        'MQTT authentication failed: invalid username or password.',
+      );
     case 5:
-      return 'Acesso MQTT não autorizado pelo broker.';
+      return tr('Acesso MQTT não autorizado pelo broker.', 'MQTT access not authorized by broker.');
     default:
-      return `Conexão MQTT recusada pelo broker (código ${code}).`;
+      return tr(
+        `Conexão MQTT recusada pelo broker (código ${code}).`,
+        `MQTT connection refused by broker (code ${code}).`,
+      );
   }
 }
 

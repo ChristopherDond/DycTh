@@ -1,4 +1,6 @@
 import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from 'react';
+import { type Locale, useI18n } from '../i18n';
+import { getLocalizedProjectMeta, localizeTutorial } from '../i18n/content';
 import { daysSinceTimestamp, shouldShowBackupReminder } from '../projects/backup';
 import type { SavedProjectEntry } from '../projects/projectRepository';
 import type { SimProject } from '../projects/projectStore';
@@ -33,14 +35,16 @@ interface StartScreenProps {
   onStartTutorial: (tutorial: TutorialDefinition) => void;
 }
 
-const editedAtFormatter = new Intl.DateTimeFormat('pt-BR', {
-  dateStyle: 'short',
-  timeStyle: 'short',
-});
+const editedAtFormatters: Record<Locale, Intl.DateTimeFormat> = {
+  'pt-BR': new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+  en: new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }),
+};
 
-function formatEditedAt(updatedAt: number): string {
-  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return 'Sem data';
-  return editedAtFormatter.format(new Date(updatedAt));
+function formatEditedAt(updatedAt: number, locale: Locale): string {
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) {
+    return locale === 'en' ? 'No date' : 'Sem data';
+  }
+  return editedAtFormatters[locale].format(new Date(updatedAt));
 }
 
 function normalizeSearch(value: string): string {
@@ -74,6 +78,7 @@ export function StartScreen({
   onImportBackupFile,
   onStartTutorial,
 }: StartScreenProps) {
+  const { locale, isEn, toggleLocale, tr } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState<ProjectSortOrder>('recent');
   const [reminderDismissed, setReminderDismissed] = useState(false);
@@ -104,59 +109,72 @@ export function StartScreen({
       : savedEntries;
     if (sortOrder === 'name') {
       return [...matched].sort((a, b) =>
-        a.project.name.localeCompare(b.project.name, 'pt-BR', { sensitivity: 'base' }),
+        a.project.name.localeCompare(b.project.name, locale, { sensitivity: 'base' }),
       );
     }
     return [...matched].sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [savedEntries, normalizedQuery, sortOrder]);
+  }, [savedEntries, normalizedQuery, sortOrder, locale]);
 
   const exampleItems = useMemo(() => {
     const combined = [
-      ...starterProjects.map((project) => ({ project, tier: 'Inicial' as const })),
-      ...advancedProjects.map((project) => ({ project, tier: 'Avançado' as const })),
+      ...starterProjects.map((project) => ({
+        project,
+        meta: getLocalizedProjectMeta(project, locale),
+        isAdvanced: false,
+      })),
+      ...advancedProjects.map((project) => ({
+        project,
+        meta: getLocalizedProjectMeta(project, locale),
+        isAdvanced: true,
+      })),
     ];
     const matched = normalizedQuery
-      ? combined.filter(({ project }) => normalizeSearch(project.name).includes(normalizedQuery))
+      ? combined.filter(
+          ({ project, meta }) =>
+            normalizeSearch(meta.name).includes(normalizedQuery) ||
+            normalizeSearch(project.name).includes(normalizedQuery),
+        )
       : combined;
     if (sortOrder === 'name') {
       return [...matched].sort((a, b) =>
-        a.project.name.localeCompare(b.project.name, 'pt-BR', { sensitivity: 'base' }),
+        a.meta.name.localeCompare(b.meta.name, locale, { sensitivity: 'base' }),
       );
     }
     return matched;
-  }, [starterProjects, advancedProjects, normalizedQuery, sortOrder]);
+  }, [starterProjects, advancedProjects, normalizedQuery, sortOrder, locale]);
 
   const filteredTutorials = useMemo(() => {
+    const localizedList = TUTORIALS.map((tut) => localizeTutorial(tut, locale));
     const matched = normalizedQuery
-      ? TUTORIALS.filter(
+      ? localizedList.filter(
           (tut) =>
             normalizeSearch(tut.title).includes(normalizedQuery) ||
             normalizeSearch(tut.description).includes(normalizedQuery),
         )
-      : [...TUTORIALS];
+      : localizedList;
     if (sortOrder === 'name') {
       return [...matched].sort((a, b) =>
-        a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' }),
+        a.title.localeCompare(b.title, locale, { sensitivity: 'base' }),
       );
     }
     return matched;
-  }, [normalizedQuery, sortOrder]);
+  }, [normalizedQuery, sortOrder, locale]);
 
   const placeholderById = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of savedEntries) {
       if (!entry.thumbnail) {
-        map.set(entry.project.id, createProjectPlaceholderThumbnail(entry.project));
+        map.set(entry.project.id, createProjectPlaceholderThumbnail(entry.project, locale));
       }
     }
     for (const p of starterProjects) {
-      map.set(p.id, createProjectPlaceholderThumbnail(p));
+      map.set(p.id, createProjectPlaceholderThumbnail(p, locale));
     }
     for (const p of advancedProjects) {
-      map.set(p.id, createProjectPlaceholderThumbnail(p));
+      map.set(p.id, createProjectPlaceholderThumbnail(p, locale));
     }
     return map;
-  }, [savedEntries, starterProjects, advancedProjects]);
+  }, [savedEntries, starterProjects, advancedProjects, locale]);
 
   const handleBackupFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -191,7 +209,9 @@ export function StartScreen({
         <div className="flex items-center gap-3">
           <span className="text-base font-bold text-accent tracking-tight">DycTh 3D</span>
           <span aria-hidden="true" className="text-border-strong">/</span>
-          <h1 className="m-0 text-sm sm:text-base font-semibold text-text-primary">Meus projetos</h1>
+          <h1 className="m-0 text-sm sm:text-base font-semibold text-text-primary">
+            {tr('Meus projetos', 'My projects')}
+          </h1>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -199,9 +219,12 @@ export function StartScreen({
             <Button
               variant="primary"
               onClick={onReturnToBench}
-              title={`Voltar para a bancada atual: ${activeProjectName}`}
+              title={tr(
+                `Voltar para a bancada atual: ${activeProjectName}`,
+                `Return to current workbench: ${activeProjectName}`,
+              )}
             >
-              Voltar à bancada
+              {tr('Voltar à bancada', 'Return to workbench')}
             </Button>
           )}
           <Button
@@ -209,40 +232,59 @@ export function StartScreen({
             disabled={savedEntries.length === 0}
             title={
               savedEntries.length === 0
-                ? 'Salve ao menos um projeto para exportar o backup completo'
-                : 'Exportar todos os projetos e miniaturas em um único arquivo .json'
+                ? tr(
+                    'Salve ao menos um projeto para exportar o backup completo',
+                    'Save at least one project to export a full backup',
+                  )
+                : tr(
+                    'Exportar todos os projetos e miniaturas em um único arquivo .json',
+                    'Export all projects and thumbnails as a single .json file',
+                  )
             }
           >
-            Exportar todos
+            {tr('Exportar todos', 'Export all')}
           </Button>
           <Button
             onClick={() => backupInputRef.current?.click()}
-            title="Restaurar projetos e miniaturas de um arquivo de backup .json"
+            title={tr(
+              'Restaurar projetos e miniaturas de um arquivo de backup .json',
+              'Restore projects and thumbnails from a .json backup file',
+            )}
           >
-            Importar backup
+            {tr('Importar backup', 'Import backup')}
           </Button>
           <input
             ref={backupInputRef}
             type="file"
             accept=".json,application/json"
-            aria-label="Selecionar arquivo de backup"
+            aria-label={tr('Selecionar arquivo de backup', 'Select backup file')}
             onChange={handleBackupFileChange}
             tabIndex={-1}
             className="sr-only"
           />
           <Button
             onClick={onOpenInspector}
-            aria-label="Abrir modo de inspeção 3D de modelos e pinos"
-            title="Inspeção 3D de modelos e pinos (?inspect=1)"
+            aria-label={tr(
+              'Abrir modo de inspeção 3D de modelos e pinos',
+              'Open 3D model and pin inspection mode',
+            )}
+            title={tr('Inspeção 3D de modelos e pinos (?inspect=1)', '3D model & pin inspector (?inspect=1)')}
           >
-            Inspeção 3D
+            {tr('Inspeção 3D', '3D Inspector')}
+          </Button>
+          <Button
+            onClick={toggleLocale}
+            aria-label={tr('Switch language to English', 'Mudar idioma para Português')}
+            title={tr('Switch to English (EN)', 'Mudar para Português (PT-BR)')}
+          >
+            {isEn ? 'PT' : 'EN'}
           </Button>
           <Button
             onClick={onToggleTheme}
-            aria-label="Alternar tema claro ou escuro"
-            title="Alternar tema (Claro / Escuro)"
+            aria-label={tr('Alternar tema claro ou escuro', 'Toggle light or dark theme')}
+            title={tr('Alternar tema (Claro / Escuro)', 'Toggle theme (Light / Dark)')}
           >
-            {theme === 'dark' ? 'Claro' : 'Escuro'}
+            {theme === 'dark' ? tr('Claro', 'Light') : tr('Escuro', 'Dark')}
           </Button>
         </div>
       </header>
@@ -258,21 +300,27 @@ export function StartScreen({
             <Badge tone="warning">Backup</Badge>
             <span>
               {lastBackupExportAt !== null
-                ? `Seu último backup foi há ${daysSinceTimestamp(lastBackupExportAt)} dias. Faça backup para evitar perder projetos salvos localmente.`
-                : 'Seus projetos ficam salvos apenas neste navegador há mais de 30 dias. Faça backup em arquivo .json.'}
+                ? tr(
+                    `Seu último backup foi há ${daysSinceTimestamp(lastBackupExportAt)} dias. Faça backup para evitar perder projetos salvos localmente.`,
+                    `Your last backup was ${daysSinceTimestamp(lastBackupExportAt)} days ago. Back up your projects to avoid losing local data.`,
+                  )
+                : tr(
+                    'Seus projetos ficam salvos apenas neste navegador há mais de 30 dias. Faça backup em arquivo .json.',
+                    'Your projects are stored only in this browser for over 30 days. Export a .json backup.',
+                  )}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
             <Button size="xs" variant="primary" onClick={onExportAllBackup}>
-              Exportar todos
+              {tr('Exportar todos', 'Export all')}
             </Button>
             <Button
               size="xs"
               variant="ghost"
               onClick={() => setReminderDismissed(true)}
-              aria-label="Dispensar lembrete de backup"
+              aria-label={tr('Dispensar lembrete de backup', 'Dismiss backup reminder')}
             >
-              Agora não
+              {tr('Agora não', 'Not now')}
             </Button>
           </div>
         </div>
@@ -287,32 +335,32 @@ export function StartScreen({
               <div className="relative flex-1 max-w-md">
                 <input
                   type="search"
-                  aria-label="Buscar projetos por nome"
+                  aria-label={tr('Buscar projetos por nome', 'Search projects by name')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar por nome..."
+                  placeholder={tr('Buscar por nome...', 'Search by name...')}
                   className="w-full rounded-md border border-border-strong bg-surface-base px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <label htmlFor="home-sort-select" className="text-xs text-text-secondary whitespace-nowrap">
-                  Ordenar por
+                  {tr('Ordenar por', 'Sort by')}
                 </label>
                 <select
                   id="home-sort-select"
-                  aria-label="Ordenar projetos"
+                  aria-label={tr('Ordenar projetos', 'Sort projects')}
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value as ProjectSortOrder)}
                   className="rounded-md border border-border-strong bg-surface-base px-2.5 py-1.5 text-xs text-text-primary"
                 >
-                  <option value="recent">Editado recentemente</option>
-                  <option value="name">Nome (A–Z)</option>
+                  <option value="recent">{tr('Editado recentemente', 'Recently edited')}</option>
+                  <option value="name">{tr('Nome (A–Z)', 'Name (A–Z)')}</option>
                 </select>
               </div>
             </div>
 
             <Button variant="primary" size="md" onClick={onNewProject}>
-              + Novo projeto
+              {tr('+ Novo projeto', '+ New project')}
             </Button>
           </div>
 
@@ -320,7 +368,7 @@ export function StartScreen({
           <section aria-labelledby="heading-my-projects" className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h2 id="heading-my-projects" className="m-0 text-sm font-bold text-text-primary flex items-center gap-2">
-                <span>Meus projetos</span>
+                <span>{tr('Meus projetos', 'My projects')}</span>
                 <Badge tone="neutral">{filteredSaved.length}</Badge>
               </h2>
             </div>
@@ -328,29 +376,37 @@ export function StartScreen({
             {savedEntries.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border-strong bg-surface-panel/70 p-6 text-center flex flex-col items-center gap-3">
                 <p className="m-0 text-xs text-text-secondary max-w-md">
-                  Você ainda não salvou nenhum projeto neste navegador. Crie um novo circuito do zero, abra um exemplo ou importe um backup.
+                  {tr(
+                    'Você ainda não salvou nenhum projeto neste navegador. Crie um novo circuito do zero, abra um exemplo ou importe um backup.',
+                    'You have not saved any projects in this browser yet. Create a new circuit from scratch, open an example, or import a backup.',
+                  )}
                 </p>
                 <div className="flex items-center gap-2 flex-wrap justify-center">
                   <Button variant="primary" onClick={onNewProject}>
-                    Criar primeiro projeto
+                    {tr('Criar primeiro projeto', 'Create first project')}
                   </Button>
-                  <Button onClick={() => backupInputRef.current?.click()}>Importar backup</Button>
+                  <Button onClick={() => backupInputRef.current?.click()}>
+                    {tr('Importar backup', 'Import backup')}
+                  </Button>
                 </div>
               </div>
             ) : filteredSaved.length === 0 ? (
               <div className="rounded-xl border border-border-subtle bg-surface-panel p-5 flex items-center justify-between gap-3 flex-wrap">
                 <p className="m-0 text-xs text-text-secondary">
-                  Nenhum projeto salvo encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+                  {tr(
+                    `Nenhum projeto salvo encontrado para “${searchQuery.trim()}”.`,
+                    `No saved projects found for “${searchQuery.trim()}”.`,
+                  )}
                 </p>
                 <Button size="sm" onClick={() => setSearchQuery('')}>
-                  Limpar busca
+                  {tr('Limpar busca', 'Clear search')}
                 </Button>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {filteredSaved.map((entry) => {
                   const p = entry.project;
-                  const board = getPrimaryBoardInfo(p);
+                  const board = getPrimaryBoardInfo(p, locale);
                   const thumbSrc = entry.thumbnail ?? placeholderById.get(p.id) ?? '';
                   return (
                     <article
@@ -361,7 +417,7 @@ export function StartScreen({
                       <button
                         type="button"
                         onClick={() => onOpenProject(p)}
-                        aria-label={`Abrir projeto ${p.name}`}
+                        aria-label={tr(`Abrir projeto ${p.name}`, `Open project ${p.name}`)}
                         className="group text-left flex flex-col bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
                       >
                         <div className="aspect-[16/10] w-full bg-surface-canvas overflow-hidden border-b border-border-subtle">
@@ -383,11 +439,13 @@ export function StartScreen({
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <Badge tone="info">{board.label}</Badge>
                             <span className="text-[11px] text-text-muted">
-                              {p.components.length} {p.components.length === 1 ? 'peça' : 'peças'}
+                              {isEn
+                                ? `${p.components.length} ${p.components.length === 1 ? 'part' : 'parts'}`
+                                : `${p.components.length} ${p.components.length === 1 ? 'peça' : 'peças'}`}
                             </span>
                           </div>
                           <div className="text-[11px] text-text-muted">
-                            Editado em {formatEditedAt(entry.updatedAt)}
+                            {tr('Editado em', 'Edited')} {formatEditedAt(entry.updatedAt, locale)}
                           </div>
                         </div>
                       </button>
@@ -397,38 +455,38 @@ export function StartScreen({
                           size="xs"
                           variant="primary"
                           onClick={() => onOpenProject(p)}
-                          aria-label={`Abrir ${p.name}`}
+                          aria-label={tr(`Abrir ${p.name}`, `Open ${p.name}`)}
                         >
-                          Abrir
+                          {tr('Abrir', 'Open')}
                         </Button>
                         <Button
                           size="xs"
                           onClick={() => openRename(p)}
-                          aria-label={`Renomear ${p.name}`}
+                          aria-label={tr(`Renomear ${p.name}`, `Rename ${p.name}`)}
                         >
-                          Renomear
+                          {tr('Renomear', 'Rename')}
                         </Button>
                         <Button
                           size="xs"
                           onClick={() => void onDuplicateSavedProject(p.id)}
-                          aria-label={`Duplicar ${p.name}`}
+                          aria-label={tr(`Duplicar ${p.name}`, `Duplicate ${p.name}`)}
                         >
-                          Duplicar
+                          {tr('Duplicar', 'Duplicate')}
                         </Button>
                         <Button
                           size="xs"
                           onClick={() => onExportProject(p)}
-                          aria-label={`Exportar ${p.name}`}
+                          aria-label={tr(`Exportar ${p.name}`, `Export ${p.name}`)}
                         >
-                          Exportar
+                          {tr('Exportar', 'Export')}
                         </Button>
                         <Button
                           size="xs"
                           variant="danger"
                           onClick={() => setDeleteTarget(p)}
-                          aria-label={`Excluir ${p.name}`}
+                          aria-label={tr(`Excluir ${p.name}`, `Delete ${p.name}`)}
                         >
-                          Excluir
+                          {tr('Excluir', 'Delete')}
                         </Button>
                       </div>
                     </article>
@@ -441,34 +499,38 @@ export function StartScreen({
           {/* Section 2: Examples (STARTER + ADVANCED) */}
           <section aria-labelledby="heading-examples" className="flex flex-col gap-3">
             <h2 id="heading-examples" className="m-0 text-sm font-bold text-text-primary flex items-center gap-2">
-              <span>Exemplos</span>
+              <span>{tr('Exemplos', 'Examples')}</span>
               <Badge tone="neutral">{exampleItems.length}</Badge>
             </h2>
 
             {exampleItems.length === 0 ? (
               <div className="rounded-xl border border-border-subtle bg-surface-panel p-5 flex items-center justify-between gap-3 flex-wrap">
                 <p className="m-0 text-xs text-text-secondary">
-                  Nenhum exemplo encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+                  {tr(
+                    `Nenhum exemplo encontrado para “${searchQuery.trim()}”.`,
+                    `No examples found for “${searchQuery.trim()}”.`,
+                  )}
                 </p>
                 <Button size="sm" onClick={() => setSearchQuery('')}>
-                  Limpar busca
+                  {tr('Limpar busca', 'Clear search')}
                 </Button>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {exampleItems.map(({ project: p, tier }) => {
-                  const board = getPrimaryBoardInfo(p);
+                {exampleItems.map(({ project: p, meta, isAdvanced }) => {
+                  const board = getPrimaryBoardInfo(p, locale);
                   const thumbSrc = placeholderById.get(p.id) ?? '';
+                  const tierLabel = isAdvanced ? tr('Avançado', 'Advanced') : tr('Inicial', 'Starter');
                   return (
                     <article
                       key={p.id}
-                      aria-label={p.name}
+                      aria-label={meta.name}
                       className="rounded-xl bg-surface-panel border border-border-subtle hover:border-accent/70 transition-colors overflow-hidden flex flex-col shadow-sm"
                     >
                       <button
                         type="button"
                         onClick={() => onOpenProject(p)}
-                        aria-label={`Abrir exemplo ${p.name}`}
+                        aria-label={tr(`Abrir exemplo ${meta.name}`, `Open example ${meta.name}`)}
                         className="group text-left flex flex-col bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
                       >
                         <div className="aspect-[16/10] w-full bg-surface-canvas overflow-hidden border-b border-border-subtle">
@@ -483,39 +545,39 @@ export function StartScreen({
                         <div className="p-3 flex flex-col gap-1.5">
                           <h3
                             className="m-0 text-sm font-semibold text-text-primary truncate"
-                            title={p.name}
+                            title={meta.name}
                           >
-                            {p.name}
+                            {meta.name}
                           </h3>
                           <p className="m-0 text-[11.5px] text-text-muted line-clamp-2 leading-snug">
-                            {p.description}
+                            {meta.description}
                           </p>
                           <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                             <Badge tone="info">{board.label}</Badge>
-                            <Badge tone={tier === 'Avançado' ? 'warning' : 'neutral'}>{tier}</Badge>
+                            <Badge tone={isAdvanced ? 'warning' : 'neutral'}>{tierLabel}</Badge>
                           </div>
                         </div>
                       </button>
 
                       <div className="mt-auto px-3 py-2 border-t border-border-subtle/80 flex items-center justify-between gap-2 bg-surface-base/40">
                         <span className="text-[11px] text-text-muted">
-                          {p.components.length} peças
+                          {p.components.length} {tr('peças', 'parts')}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <Button
                             size="xs"
                             variant="primary"
                             onClick={() => onOpenProject(p)}
-                            aria-label={`Abrir ${p.name}`}
+                            aria-label={tr(`Abrir ${meta.name}`, `Open ${meta.name}`)}
                           >
-                            Abrir
+                            {tr('Abrir', 'Open')}
                           </Button>
                           <Button
                             size="xs"
                             onClick={() => onExportProject(p)}
-                            aria-label={`Exportar exemplo ${p.name}`}
+                            aria-label={tr(`Exportar exemplo ${meta.name}`, `Export example ${meta.name}`)}
                           >
-                            Exportar
+                            {tr('Exportar', 'Export')}
                           </Button>
                         </div>
                       </div>
@@ -529,19 +591,22 @@ export function StartScreen({
           {/* Section 3: Guided Tutorials (Phase 7 engine) */}
           <section aria-labelledby="heading-tutorials" className="flex flex-col gap-3 pb-4">
             <h2 id="heading-tutorials" className="m-0 text-sm font-bold text-text-primary flex items-center gap-2">
-              <span>Tutoriais</span>
+              <span>{tr('Tutoriais', 'Tutorials')}</span>
               <Badge tone="success">
-                {completedTutorialIds.length}/{TUTORIALS.length} concluídos
+                {completedTutorialIds.length}/{TUTORIALS.length} {tr('concluídos', 'completed')}
               </Badge>
             </h2>
 
             {filteredTutorials.length === 0 ? (
               <div className="rounded-xl border border-border-subtle bg-surface-panel p-5 flex items-center justify-between gap-3 flex-wrap">
                 <p className="m-0 text-xs text-text-secondary">
-                  Nenhum tutorial encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+                  {tr(
+                    `Nenhum tutorial encontrado para “${searchQuery.trim()}”.`,
+                    `No tutorials found for “${searchQuery.trim()}”.`,
+                  )}
                 </p>
                 <Button size="sm" onClick={() => setSearchQuery('')}>
-                  Limpar busca
+                  {tr('Limpar busca', 'Clear search')}
                 </Button>
               </div>
             ) : (
@@ -551,10 +616,10 @@ export function StartScreen({
                   const savedStep = tutorialStepById[tut.id] ?? 0;
                   const started = !done && savedStep > 0;
                   const ctaLabel = done
-                    ? 'Refazer tutorial'
+                    ? tr('Refazer tutorial', 'Restart tutorial')
                     : started
-                      ? 'Continuar tutorial'
-                      : 'Iniciar tutorial';
+                      ? tr('Continuar tutorial', 'Continue tutorial')
+                      : tr('Iniciar tutorial', 'Start tutorial');
                   return (
                     <article
                       key={tut.id}
@@ -567,10 +632,12 @@ export function StartScreen({
                             {tut.title}
                           </h3>
                           {done ? (
-                            <Badge tone="success">Concluído</Badge>
+                            <Badge tone="success">{tr('Concluído', 'Completed')}</Badge>
                           ) : (
                             <Badge tone="neutral">
-                              {tut.difficulty === 'iniciante' ? 'Iniciante' : 'Intermediário'}
+                              {tut.difficulty === 'iniciante'
+                                ? tr('Iniciante', 'Beginner')
+                                : tr('Intermediário', 'Intermediate')}
                             </Badge>
                           )}
                         </div>
@@ -582,10 +649,13 @@ export function StartScreen({
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle/80">
                         <span className="text-[11px] text-text-muted">
                           {done
-                            ? `${tut.steps.length}/${tut.steps.length} passos`
+                            ? `${tut.steps.length}/${tut.steps.length} ${tr('passos', 'steps')}`
                             : started
-                              ? `Passo ${Math.min(savedStep + 1, tut.steps.length)} de ${tut.steps.length}`
-                              : `${tut.steps.length} passos`}
+                              ? tr(
+                                  `Passo ${Math.min(savedStep + 1, tut.steps.length)} de ${tut.steps.length}`,
+                                  `Step ${Math.min(savedStep + 1, tut.steps.length)} of ${tut.steps.length}`,
+                                )
+                              : `${tut.steps.length} ${tr('passos', 'steps')}`}
                         </span>
                         <Button
                           size="sm"
@@ -609,13 +679,13 @@ export function StartScreen({
       <Dialog
         open={Boolean(renameTarget)}
         onClose={() => setRenameTarget(null)}
-        title="Renomear projeto"
+        title={tr('Renomear projeto', 'Rename project')}
       >
         {renameTarget && (
           <form onSubmit={submitRename} className="flex flex-col gap-3 text-xs">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="rename-project-input" className="font-medium text-text-secondary">
-                Novo nome
+                {tr('Novo nome', 'New name')}
               </label>
               <input
                 id="rename-project-input"
@@ -628,9 +698,9 @@ export function StartScreen({
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button onClick={() => setRenameTarget(null)}>Cancelar</Button>
+              <Button onClick={() => setRenameTarget(null)}>{tr('Cancelar', 'Cancel')}</Button>
               <Button type="submit" variant="primary" disabled={!renameValue.trim()}>
-                Salvar nome
+                {tr('Salvar nome', 'Save name')}
               </Button>
             </div>
           </form>
@@ -641,17 +711,25 @@ export function StartScreen({
       <Dialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Excluir projeto?"
+        title={tr('Excluir projeto?', 'Delete project?')}
       >
         {deleteTarget && (
           <div className="flex flex-col gap-3 text-xs">
             <p className="m-0 text-text-secondary">
-              Tem certeza que deseja excluir <strong>{deleteTarget.name}</strong>? O projeto e sua miniatura serão removidos deste navegador.
+              {isEn ? (
+                <>
+                  Are you sure you want to delete <strong>{deleteTarget.name}</strong>? The project and its thumbnail will be removed from this browser.
+                </>
+              ) : (
+                <>
+                  Tem certeza que deseja excluir <strong>{deleteTarget.name}</strong>? O projeto e sua miniatura serão removidos deste navegador.
+                </>
+              )}
             </p>
             <div className="flex justify-end gap-2">
-              <Button onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+              <Button onClick={() => setDeleteTarget(null)}>{tr('Cancelar', 'Cancel')}</Button>
               <Button variant="danger" onClick={() => void confirmDelete()}>
-                Confirmar exclusão
+                {tr('Confirmar exclusão', 'Confirm delete')}
               </Button>
             </div>
           </div>

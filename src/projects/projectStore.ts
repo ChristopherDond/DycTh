@@ -1,6 +1,7 @@
 import { getDefaultProjectRepository } from './projectRepository';
 import { CURRENT_SCHEMA_VERSION } from './projectSchema';
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
+import { tr } from '../i18n';
 import { type ArenaConfig, createDefaultArenaConfig } from '../scene/arenaConfig';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
@@ -607,8 +608,8 @@ export function duplicateProject(project: SimProject, newId: string, newName?: s
     ...structuredClone(project),
     schemaVersion: CURRENT_SCHEMA_VERSION,
     id: newId,
-    name: newName ?? `${project.name} (Cópia)`,
-    description: project.description || 'Cópia de projeto',
+    name: newName ?? `${project.name} (${tr('Cópia', 'Copy')})`,
+    description: project.description || tr('Cópia de projeto', 'Project copy'),
   };
 }
 

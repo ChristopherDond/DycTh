@@ -1,5 +1,7 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
+import { getLocale, tr } from '../i18n';
+import { getLocalizedProjectMeta } from '../i18n/content';
 import {
   parseBackupFile,
   readLastBackupExportAt,
@@ -59,7 +61,7 @@ function triggerJsonDownload(filename: string, content: string): void {
 }
 
 function slugifyFilename(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'projeto';
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || tr('projeto', 'project');
 }
 
 export function useProjectManager({
@@ -74,7 +76,9 @@ export function useProjectManager({
   const [lastBackupExportAt, setLastBackupExportAt] = useState<number | null>(() => readLastBackupExportAt());
   const [alertBanner, setAlertBanner] = useState<AlertBannerState | null>(null);
   const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
-  const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
+  const [projectName, setProjectName] = useState<string>(
+    () => getLocalizedProjectMeta(STARTER_PROJECTS[0]).name,
+  );
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(STARTER_PROJECTS[0].viewMode);
   const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(() =>
     STARTER_PROJECTS[0].arenaConfig
@@ -100,7 +104,10 @@ export function useProjectManager({
       .catch((err) => {
         if (!active) return;
         setAlertBanner({
-          title: 'Não foi possível carregar os projetos salvos',
+          title: tr(
+            'Não foi possível carregar os projetos salvos',
+            'Could not load saved projects',
+          ),
           details: [err instanceof Error ? err.message : String(err)],
         });
       });
@@ -113,7 +120,7 @@ export function useProjectManager({
     (proj: SimProject) => {
       bridge.setRunning(false);
       setCurrentProjectId(proj.id);
-      setProjectName(proj.name);
+      setProjectName(getLocalizedProjectMeta(proj).name);
       setViewMode(proj.viewMode);
       setArenaConfig(proj.arenaConfig ? structuredClone(proj.arenaConfig) : createDefaultArenaConfig());
       const clonedComps = structuredClone(proj.components);
@@ -129,24 +136,26 @@ export function useProjectManager({
   const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
 
   const handleSaveProject = useCallback(async (): Promise<boolean> => {
+    const locale = getLocale();
     const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS].find(
       (p) => p.id === currentProjectId,
     );
+    const builtInLocalized = builtIn ? getLocalizedProjectMeta(builtIn, locale) : null;
     const saveId = builtIn ? uid('proj') : currentProjectId;
     const trimmed = projectName.trim();
     const saveName = builtIn
-      ? trimmed && trimmed !== builtIn.name
+      ? trimmed && trimmed !== builtIn.name && trimmed !== builtInLocalized?.name
         ? trimmed
         : builtIn.id === BLANK_PROJECT.id
-          ? 'Novo Projeto'
-          : `${builtIn.name} (Meu)`
-      : trimmed || 'Projeto sem nome';
+          ? tr('Novo Projeto', 'New Project', locale)
+          : `${builtInLocalized?.name ?? builtIn.name} (${tr('Meu', 'My Copy', locale)})`
+      : trimmed || tr('Projeto sem nome', 'Untitled project', locale);
 
     const proj: SimProject = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: saveId,
       name: saveName,
-      description: 'Projeto salvo no navegador',
+      description: tr('Projeto salvo no navegador', 'Project saved in browser', locale),
       viewMode,
       components: structuredClone(components),
       wires: structuredClone(wires),
@@ -165,7 +174,10 @@ export function useProjectManager({
       return true;
     } catch (err) {
       setAlertBanner({
-        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao salvar projeto',
+        title:
+          err instanceof StorageQuotaError
+            ? tr('Armazenamento do navegador cheio', 'Browser storage full', locale)
+            : tr('Falha ao salvar projeto', 'Failed to save project', locale),
         details: [err instanceof Error ? err.message : String(err)],
         offerExport: err instanceof StorageQuotaError,
       });
@@ -174,11 +186,12 @@ export function useProjectManager({
   }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge, captureThumbnail]);
 
   const handleDuplicateProject = useCallback(async () => {
+    const locale = getLocale();
     const current: SimProject = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
-      name: projectName.trim() || 'Projeto',
-      description: 'Projeto duplicado',
+      name: projectName.trim() || tr('Projeto', 'Project', locale),
+      description: tr('Projeto duplicado', 'Duplicated project', locale),
       viewMode,
       components,
       wires,
@@ -196,7 +209,10 @@ export function useProjectManager({
       setAlertBanner(null);
     } catch (err) {
       setAlertBanner({
-        title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao duplicar projeto',
+        title:
+          err instanceof StorageQuotaError
+            ? tr('Armazenamento do navegador cheio', 'Browser storage full', locale)
+            : tr('Falha ao duplicar projeto', 'Failed to duplicate project', locale),
         details: [err instanceof Error ? err.message : String(err)],
         offerExport: err instanceof StorageQuotaError,
       });
@@ -216,7 +232,7 @@ export function useProjectManager({
         setAlertBanner(null);
       } catch (err) {
         setAlertBanner({
-          title: 'Falha ao excluir projeto',
+          title: tr('Falha ao excluir projeto', 'Failed to delete project'),
           details: [err instanceof Error ? err.message : String(err)],
         });
       }
@@ -252,7 +268,10 @@ export function useProjectManager({
         return true;
       } catch (err) {
         setAlertBanner({
-          title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao renomear projeto',
+          title:
+            err instanceof StorageQuotaError
+              ? tr('Armazenamento do navegador cheio', 'Browser storage full')
+              : tr('Falha ao renomear projeto', 'Failed to rename project'),
           details: [err instanceof Error ? err.message : String(err)],
           offerExport: err instanceof StorageQuotaError,
         });
@@ -276,7 +295,10 @@ export function useProjectManager({
         return copy;
       } catch (err) {
         setAlertBanner({
-          title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao duplicar projeto',
+          title:
+            err instanceof StorageQuotaError
+              ? tr('Armazenamento do navegador cheio', 'Browser storage full')
+              : tr('Falha ao duplicar projeto', 'Failed to duplicate project'),
           details: [err instanceof Error ? err.message : String(err)],
           offerExport: err instanceof StorageQuotaError,
         });
@@ -299,7 +321,7 @@ export function useProjectManager({
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
       name: projectName,
-      description: 'Exportado do DycTh Lab 3D',
+      description: tr('Exportado do DycTh Lab 3D', 'Exported from DycTh Lab 3D'),
       viewMode,
       components,
       wires,
@@ -324,7 +346,10 @@ export function useProjectManager({
       const parsed = parseBackupFile(text, file.size);
       if (!parsed.ok) {
         setAlertBanner({
-          title: `Backup inválido ("${file.name}") — nenhuma alteração foi aplicada`,
+          title: tr(
+            `Backup inválido ("${file.name}") — nenhuma alteração foi aplicada`,
+            `Invalid backup ("${file.name}") — no changes were applied`,
+          ),
           details: parsed.issues.slice(0, 12).map((iss) => `${iss.path}: ${iss.message}`),
         });
         return { ok: false };
@@ -339,8 +364,11 @@ export function useProjectManager({
       setAlertBanner({
         title:
           err instanceof StorageQuotaError
-            ? 'Armazenamento cheio ao importar backup — nenhuma alteração foi aplicada'
-            : `Falha ao importar backup "${file.name}"`,
+            ? tr(
+                'Armazenamento cheio ao importar backup — nenhuma alteração foi aplicada',
+                'Storage full while importing backup — no changes were applied',
+              )
+            : tr(`Falha ao importar backup "${file.name}"`, `Failed to import backup "${file.name}"`),
         details: [err instanceof Error ? err.message : String(err)],
         offerExport: err instanceof StorageQuotaError,
       });
@@ -357,7 +385,7 @@ export function useProjectManager({
       const result = parseProjectFile(text, file.size);
       if (!result.ok) {
         setAlertBanner({
-          title: `Não foi possível importar "${file.name}"`,
+          title: tr(`Não foi possível importar "${file.name}"`, `Could not import "${file.name}"`),
           details: result.issues.slice(0, 8).map((iss) => `${iss.path}: ${iss.message}`),
         });
         return;
@@ -366,7 +394,7 @@ export function useProjectManager({
       loadProject({ ...result.project, id: uid('import') });
     } catch (err) {
       setAlertBanner({
-        title: `Falha ao ler "${file.name}"`,
+        title: tr(`Falha ao ler "${file.name}"`, `Failed to read "${file.name}"`),
         details: [err instanceof Error ? err.message : String(err)],
       });
     }

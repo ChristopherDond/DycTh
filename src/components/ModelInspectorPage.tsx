@@ -10,6 +10,8 @@ import {
   type PlacedComponent,
 } from '../catalog/components';
 import { getCatalogModelMapping } from '../catalog/modelAssets';
+import { useI18n } from '../i18n';
+import { getComponentName } from '../i18n/content';
 import {
   type ComponentInspectionReport,
   INSPECTION_TOLERANCE_MM,
@@ -385,6 +387,7 @@ export interface ModelInspectorPageProps {
 }
 
 export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPageProps) {
+  const { locale, isEn, toggleLocale, tr } = useI18n();
   const [selectedType, setSelectedType] = useState<ComponentType>(
     initialType && COMPONENT_CATALOG[initialType] ? initialType : 'arduino_uno',
   );
@@ -409,9 +412,13 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
     if (!q) return ALL_TYPES;
     return ALL_TYPES.filter((t) => {
       const d = COMPONENT_CATALOG[t];
-      return d.name.toLowerCase().includes(q) || d.type.toLowerCase().includes(q);
+      return (
+        getComponentName(t, locale).toLowerCase().includes(q) ||
+        d.name.toLowerCase().includes(q) ||
+        d.type.toLowerCase().includes(q)
+      );
     });
-  }, [search]);
+  }, [search, locale]);
 
   const handleReport = useCallback((report: ComponentInspectionReport) => {
     setCurrentReport(report);
@@ -477,11 +484,15 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
     <div className="flex flex-col h-screen w-screen bg-surface-canvas text-text-primary overflow-hidden">
       <header className="flex items-center justify-between gap-3 px-3 py-2 bg-surface-base border-b border-border-subtle shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <h1 className="text-sm font-bold text-text-primary m-0">Inspeção 3D de Modelos & Pinos</h1>
-          <Badge tone="info">Tolerância ≤ {INSPECTION_TOLERANCE_MM.toFixed(1)} mm</Badge>
+          <h1 className="text-sm font-bold text-text-primary m-0">
+            {tr('Inspeção 3D de Modelos & Pinos', '3D Model & Pin Inspector')}
+          </h1>
+          <Badge tone="info">
+            {tr('Tolerância', 'Tolerance')} ≤ {INSPECTION_TOLERANCE_MM.toFixed(1)} mm
+          </Badge>
           {auditIndex !== null && (
             <Badge tone="warning">
-              Auditando {auditIndex + 1}/{ALL_TYPES.length}...
+              {tr('Auditando', 'Auditing')} {auditIndex + 1}/{ALL_TYPES.length}...
             </Badge>
           )}
         </div>
@@ -491,42 +502,53 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
             onClick={startBatchAudit}
             disabled={auditIndex !== null}
           >
-            {auditIndex !== null ? 'Auditando...' : `Auditar Todos (${ALL_TYPES.length})`}
+            {auditIndex !== null
+              ? tr('Auditando...', 'Auditing...')
+              : tr(`Auditar Todos (${ALL_TYPES.length})`, `Audit All (${ALL_TYPES.length})`)}
           </Button>
           <Button
             onClick={handleExportReport}
             disabled={auditedList.length === 0}
-            title="Exportar relatório de desvios medidos em JSON"
+            title={tr('Exportar relatório de desvios medidos em JSON', 'Export measured deviation report as JSON')}
           >
-            Exportar JSON ({auditedList.length})
+            {tr(`Exportar JSON (${auditedList.length})`, `Export JSON (${auditedList.length})`)}
           </Button>
-          <Button onClick={onExit}>Voltar à Bancada</Button>
+          <Button
+            onClick={toggleLocale}
+            aria-label={tr('Switch language to English', 'Mudar idioma para Português')}
+            title={tr('Switch to English (EN)', 'Mudar para Português (PT-BR)')}
+          >
+            {isEn ? 'PT' : 'EN'}
+          </Button>
+          <Button onClick={onExit}>{tr('Voltar à Bancada', 'Back to Workbench')}</Button>
         </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Catalog component list */}
         <aside
-          aria-label="Componentes do catálogo"
+          aria-label={tr('Componentes do catálogo', 'Catalog components')}
           className="w-64 shrink-0 bg-surface-base border-r border-border-subtle flex flex-col overflow-hidden"
         >
           <div className="p-2 border-b border-border-subtle flex flex-col gap-1.5">
             <label htmlFor="inspect-search" className="sr-only">
-              Buscar componente para inspeção
+              {tr('Buscar componente para inspeção', 'Search component to inspect')}
             </label>
             <input
               id="inspect-search"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar componente..."
+              placeholder={tr('Buscar componente...', 'Search component...')}
               className="w-full rounded border border-border-strong bg-surface-elevated px-2 py-1 text-xs text-text-primary"
             />
             {auditedList.length > 0 && (
               <div className="text-[11px] text-text-secondary flex items-center justify-between">
-                <span>Auditados: {auditedList.length}/{ALL_TYPES.length}</span>
+                <span>
+                  {tr('Auditados', 'Audited')}: {auditedList.length}/{ALL_TYPES.length}
+                </span>
                 <span className={outOfToleranceCount > 0 ? 'text-red-400 font-semibold' : 'text-green-400 font-semibold'}>
-                  {outOfToleranceCount} fora (&gt; 0,5 mm)
+                  {outOfToleranceCount} {tr('fora (> 0,5 mm)', 'out (> 0.5 mm)')}
                 </span>
               </div>
             )}
@@ -549,9 +571,9 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                   )}
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-text-primary truncate">{def.name}</div>
+                    <div className="font-medium text-text-primary truncate">{getComponentName(type, locale)}</div>
                     <div className="text-[10px] font-mono text-text-muted truncate">
-                      {type} · {def.pins.length} pinos
+                      {type} · {def.pins.length} {tr('pinos', 'pins')}
                     </div>
                   </div>
                   {rep ? (
@@ -581,7 +603,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                   checked={showBoxes}
                   onChange={(e) => setShowBoxes(e.target.checked)}
                 />
-                <span>Box esperado (verde) vs real (ciano)</span>
+                <span>{tr('Box esperado (verde) vs real (ciano)', 'Expected box (green) vs actual (cyan)')}</span>
               </label>
               <label className="inline-flex items-center gap-1 cursor-pointer">
                 <input
@@ -589,7 +611,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                   checked={showPinLabels}
                   onChange={(e) => setShowPinLabels(e.target.checked)}
                 />
-                <span>Rótulos dos pinos</span>
+                <span>{tr('Rótulos dos pinos', 'Pin labels')}</span>
               </label>
               <label className="inline-flex items-center gap-1 cursor-pointer">
                 <input
@@ -601,7 +623,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
               </label>
             </div>
             <Button size="xs" onClick={() => setCameraResetSeq((s) => s + 1)}>
-              Resetar Câmera
+              {tr('Resetar Câmera', 'Reset Camera')}
             </Button>
           </div>
 
@@ -645,36 +667,40 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
 
         {/* Right: Geometric & Pin Deviation Report */}
         <aside
-          aria-label="Relatório de desvios geométricos"
+          aria-label={tr('Relatório de desvios geométricos', 'Geometric deviation report')}
           tabIndex={0}
           className="w-80 shrink-0 bg-surface-base border-l border-border-subtle overflow-y-auto p-3 flex flex-col gap-3 text-xs focus-visible:outline-2 focus-visible:outline-sky-500"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold m-0">{selectedDef.name}</h2>
+              <h2 className="text-sm font-semibold m-0">{getComponentName(selectedDef.type, locale)}</h2>
               <Badge tone={currentReport?.withinTolerance ? 'success' : 'danger'}>
                 {currentReport
                   ? currentReport.withinTolerance
-                    ? 'Dentro de 0,5 mm'
-                    : `${currentReport.deviations.length} desvio(s) > 0,5 mm`
-                  : 'Medindo...'}
+                    ? tr('Dentro de 0,5 mm', 'Within 0.5 mm')
+                    : tr(
+                        `${currentReport.deviations.length} desvio(s) > 0,5 mm`,
+                        `${currentReport.deviations.length} deviation(s) > 0.5 mm`,
+                      )
+                  : tr('Medindo...', 'Measuring...')}
               </Badge>
             </div>
             <div className="mt-1 text-[11px] text-text-secondary flex flex-col gap-0.5 font-mono">
-              <span>tipo: {selectedDef.type}</span>
-              <span>esperado: {mapping.expectedModelUrl}</span>
+              <span>{tr('tipo', 'type')}: {selectedDef.type}</span>
+              <span>{tr('esperado', 'expected')}: {mapping.expectedModelUrl}</span>
               <span>
-                configurado: {mapping.configuredModelUrl ?? 'nenhum (fallback procedural)'}
+                {tr('configurado', 'configured')}:{' '}
+                {mapping.configuredModelUrl ?? tr('nenhum (fallback procedural)', 'none (procedural fallback)')}
               </span>
               <span>
-                renderização:{' '}
+                {tr('renderização', 'rendering')}:{' '}
                 {gltfStatus === 'glb'
-                  ? 'GLB carregado'
+                  ? tr('GLB carregado', 'GLB loaded')
                   : gltfStatus === 'error'
-                    ? 'Fallback procedural (erro ao carregar .glb)'
+                    ? tr('Fallback procedural (erro ao carregar .glb)', 'Procedural fallback (.glb load error)')
                     : gltfStatus === 'loading'
-                      ? 'Carregando .glb (fallback ativo)...'
-                      : 'Procedural padrão'}
+                      ? tr('Carregando .glb (fallback ativo)...', 'Loading .glb (fallback active)...')
+                      : tr('Procedural padrão', 'Default procedural')}
               </span>
             </div>
           </div>
@@ -683,11 +709,11 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
             <>
               <section className="rounded border border-border-subtle bg-surface-elevated/60 p-2 flex flex-col gap-1.5">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary m-0">
-                  Dimensões & Pivô (mm)
+                  {tr('Dimensões & Pivô (mm)', 'Dimensions & Pivot (mm)')}
                 </h3>
                 <div className="grid grid-cols-3 gap-1 text-[11px] font-mono">
-                  <span className="text-text-muted">Eixo</span>
-                  <span className="text-text-muted">Real / Catálogo</span>
+                  <span className="text-text-muted">{tr('Eixo', 'Axis')}</span>
+                  <span className="text-text-muted">{tr('Real / Catálogo', 'Actual / Catalog')}</span>
                   <span className="text-text-muted text-right">Delta</span>
 
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => {
@@ -709,7 +735,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                 </div>
                 <div className="border-t border-border-subtle pt-1.5 mt-1 flex flex-col gap-0.5 text-[11px] font-mono">
                   <div className="flex justify-between">
-                    <span>Centro XZ:</span>
+                    <span>{tr('Centro XZ:', 'XZ Center:')}</span>
                     <span
                       className={
                         currentReport.centerXzDeviationMm > INSPECTION_TOLERANCE_MM
@@ -721,7 +747,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Apoio Base (Y=0):</span>
+                    <span>{tr('Apoio Base (Y=0):', 'Base Rest (Y=0):')}</span>
                     <span
                       className={
                         currentReport.baseYDeviationMm > INSPECTION_TOLERANCE_MM
@@ -733,7 +759,7 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                     </span>
                   </div>
                   <div className="flex justify-between text-text-muted">
-                    <span>Malhas / Triângulos:</span>
+                    <span>{tr('Malhas / Triângulos:', 'Meshes / Triangles:')}</span>
                     <span>
                       {currentReport.meshCount} / {currentReport.triangleCount}
                     </span>
@@ -747,11 +773,14 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
                   className="rounded border border-red-500/70 bg-red-950/60 p-2 flex flex-col gap-1"
                 >
                   <h3 className="text-[11px] font-semibold text-red-200 m-0">
-                    Desvios acima de {INSPECTION_TOLERANCE_MM.toFixed(1)} mm ({currentReport.deviations.length})
+                    {tr(
+                      `Desvios acima de ${INSPECTION_TOLERANCE_MM.toFixed(1)} mm (${currentReport.deviations.length})`,
+                      `Deviations over ${INSPECTION_TOLERANCE_MM.toFixed(1)} mm (${currentReport.deviations.length})`,
+                    )}
                   </h3>
                   <ul
                     tabIndex={0}
-                    aria-label="Lista de desvios acima da tolerância"
+                    aria-label={tr('Lista de desvios acima da tolerância', 'Out-of-tolerance deviations list')}
                     className="m-0 pl-4 text-[11px] text-red-100 flex flex-col gap-0.5 max-h-36 overflow-y-auto"
                   >
                     {currentReport.deviations.map((d, idx) => (
@@ -765,11 +794,11 @@ export function ModelInspectorPage({ initialType, onExit }: ModelInspectorPagePr
 
               <section className="flex flex-col gap-1">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary m-0">
-                  Pinos do Catálogo ({currentReport.pinResults.length})
+                  {tr('Pinos do Catálogo', 'Catalog Pins')} ({currentReport.pinResults.length})
                 </h3>
                 <div
                   tabIndex={0}
-                  aria-label="Lista de pinos do componente"
+                  aria-label={tr('Lista de pinos do componente', 'Component pin list')}
                   className="max-h-64 overflow-y-auto rounded border border-border-subtle divide-y divide-border-subtle"
                 >
                   {currentReport.pinResults.map((p) => (

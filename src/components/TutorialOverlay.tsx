@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useI18n } from '../i18n';
+import { localizeTutorial } from '../i18n/content';
 import type { TutorialDefinition } from '../tutorials/types';
 import { Badge, Button, IconButton, Panel } from '../ui';
 
@@ -23,23 +25,25 @@ export function TutorialOverlay({
   onLoadStarterProject,
   onClose,
 }: TutorialOverlayProps) {
+  const { locale, tr } = useI18n();
   const [showHint, setShowHint] = useState(false);
 
   if (!tutorial) return null;
-  const step = tutorial.steps[stepIndex];
+  const localized = localizeTutorial(tutorial, locale);
+  const step = localized.steps[stepIndex];
   if (!step) return null;
-  const isLast = stepIndex >= tutorial.steps.length - 1;
+  const isLast = stepIndex >= localized.steps.length - 1;
 
   return (
     <aside
-      aria-label="Tutorial guiado"
+      aria-label={tr('Tutorial guiado', 'Guided tutorial')}
       className="absolute bottom-14 left-3 z-20 w-[330px] max-w-[calc(100%-24px)]"
     >
       <Panel className="p-3 bg-surface-deep/95 border border-accent/70 shadow-xl gap-2 text-xs">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="text-[10.5px] font-semibold text-accent uppercase">
-              {tutorial.title} · Passo {stepIndex + 1}/{tutorial.steps.length}
+              {localized.title} · {tr('Passo', 'Step')} {stepIndex + 1}/{localized.steps.length}
             </div>
             <div className="text-[13px] font-bold text-text-primary mt-0.5">{step.title}</div>
           </div>
@@ -47,8 +51,8 @@ export function TutorialOverlay({
             variant="ghost"
             size="xs"
             onClick={onClose}
-            aria-label="Fechar tutorial"
-            title="Fechar tutorial"
+            aria-label={tr('Fechar tutorial', 'Close tutorial')}
+            title={tr('Fechar tutorial', 'Close tutorial')}
           >
             ×
           </IconButton>
@@ -58,20 +62,20 @@ export function TutorialOverlay({
 
         <div className="flex items-center justify-between gap-2">
           <Badge tone={stepSatisfied ? 'success' : 'neutral'}>
-            {stepSatisfied ? 'Passo validado!' : 'Aguardando ação...'}
+            {stepSatisfied ? tr('Passo validado!', 'Step completed!') : tr('Aguardando ação...', 'Waiting for action...')}
           </Badge>
           <div className="flex gap-1">
-            {tutorial.starterProjectId && onLoadStarterProject && (
+            {localized.starterProjectId && onLoadStarterProject && (
               <Button
                 size="xs"
-                onClick={() => onLoadStarterProject(tutorial.starterProjectId!)}
-                title="Carregar circuito base deste tutorial"
+                onClick={() => onLoadStarterProject(localized.starterProjectId!)}
+                title={tr('Carregar circuito base deste tutorial', 'Load starter circuit for this tutorial')}
               >
-                Base
+                {tr('Base', 'Starter')}
               </Button>
             )}
             <Button size="xs" onClick={() => setShowHint((v) => !v)}>
-              {showHint ? 'Ocultar Dica' : 'Dica'}
+              {showHint ? tr('Ocultar Dica', 'Hide Hint') : tr('Dica', 'Hint')}
             </Button>
           </div>
         </div>
@@ -84,18 +88,18 @@ export function TutorialOverlay({
 
         <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-border-subtle">
           <Button size="xs" onClick={onPrevStep} disabled={stepIndex === 0}>
-            Anterior
+            {tr('Anterior', 'Previous')}
           </Button>
           <div className="flex gap-1.5">
             <Button size="xs" onClick={onSkipStep}>
-              Pular
+              {tr('Pular', 'Skip')}
             </Button>
             <Button
               size="xs"
               variant={stepSatisfied ? 'success' : 'primary'}
               onClick={onNextStep}
             >
-              {isLast ? 'Concluir' : 'Próximo'}
+              {isLast ? tr('Concluir', 'Finish') : tr('Próximo', 'Next')}
             </Button>
           </div>
         </div>

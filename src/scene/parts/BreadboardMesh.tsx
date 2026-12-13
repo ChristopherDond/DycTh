@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG } from '../../catalog/components';
+import { tr } from '../../i18n';
 import { getConnectedBreadboardPinIndices } from '../breadboardWireHelper';
 import { getBreadboardTopTexture } from './pcbTextures';
 
@@ -132,7 +133,7 @@ export function BreadboardMesh({
           if (e.instanceId !== undefined && pins[e.instanceId]) {
             const pin = pins[e.instanceId];
             setHoveredIdx(e.instanceId);
-            onHoverPin(`Protoboard: ${pin.label}`);
+            onHoverPin(`${tr('Protoboard:', 'Breadboard:')} ${pin.label}`);
             onHoverHole?.(pin.id);
           }
         }}

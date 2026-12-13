@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useI18n } from '../i18n';
 import type { IotEvent } from '../sim/iot/mqttBridge';
 import type { MqttWsStatus } from '../sim/iot/mqttWsClient';
 import { Badge, Button, Panel, cn } from '../ui';
@@ -21,14 +22,6 @@ interface IotTelemetryPanelProps {
   onPublishMqtt: (topic: string, payload: string) => void;
 }
 
-const MQTT_STATUS_LABEL: Record<MqttWsStatus, string> = {
-  disconnected: 'Virtual Local (1883)',
-  connecting: 'Conectando...',
-  connected: 'Broker WSS Conectado',
-  reconnecting: 'Reconectando...',
-  error: 'Erro de Conexão',
-};
-
 export function IotTelemetryPanel({
   iotLogs,
   wsUrl,
@@ -40,6 +33,14 @@ export function IotTelemetryPanel({
   onDisconnectWs,
   onPublishMqtt,
 }: IotTelemetryPanelProps) {
+  const { tr } = useI18n();
+  const mqttStatusLabel: Record<MqttWsStatus, string> = {
+    disconnected: tr('Virtual Local (1883)', 'Local Virtual (1883)'),
+    connecting: tr('Conectando...', 'Connecting...'),
+    connected: tr('Broker WSS Conectado', 'WSS Broker Connected'),
+    reconnecting: tr('Reconectando...', 'Reconnecting...'),
+    error: tr('Erro de Conexão', 'Connection Error'),
+  };
   const effectiveStatus: MqttWsStatus = wsStatus ?? (wsConnected ? 'connected' : 'disconnected');
   const [urlInput, setUrlInput] = useState(wsUrl);
   const [prefixInput, setPrefixInput] = useState(mqttPrefix);
@@ -70,7 +71,7 @@ export function IotTelemetryPanel({
 
         <div className="flex flex-col gap-1.5">
           <div className="flex justify-between items-center text-[11px] gap-1">
-            <span className="text-text-muted">Broker MQTT:</span>
+            <span className="text-text-muted">{tr('Broker MQTT:', 'MQTT Broker:')}</span>
             <Badge
               tone={
                 effectiveStatus === 'connected'
@@ -82,7 +83,7 @@ export function IotTelemetryPanel({
                       : 'neutral'
               }
             >
-              {MQTT_STATUS_LABEL[effectiveStatus]}
+              {mqttStatusLabel[effectiveStatus]}
             </Badge>
           </div>
 
@@ -90,7 +91,7 @@ export function IotTelemetryPanel({
             <div className="flex gap-1">
               <input
                 type="text"
-                aria-label="URL WebSocket do broker MQTT"
+                aria-label={tr('URL WebSocket do broker MQTT', 'MQTT broker WebSocket URL')}
                 placeholder="wss://broker.hivemq.com:8884/mqtt"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
@@ -104,11 +105,11 @@ export function IotTelemetryPanel({
                   onClick={onDisconnectWs}
                   className="text-[10.5px]"
                 >
-                  Desconectar
+                  {tr('Desconectar', 'Disconnect')}
                 </Button>
               ) : (
                 <Button type="submit" size="xs" variant="primary" className="text-[10.5px]">
-                  Conectar
+                  {tr('Conectar', 'Connect')}
                 </Button>
               )}
             </div>
@@ -116,26 +117,26 @@ export function IotTelemetryPanel({
             <div className="grid grid-cols-3 gap-1">
               <input
                 type="text"
-                aria-label="Prefixo de tópicos MQTT"
-                placeholder="Prefixo (opc.)"
+                aria-label={tr('Prefixo de tópicos MQTT', 'MQTT topic prefix')}
+                placeholder={tr('Prefixo (opc.)', 'Prefix (opt.)')}
                 value={prefixInput}
                 onChange={(e) => setPrefixInput(e.target.value)}
                 className="min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[10.5px]"
               />
               <input
                 type="text"
-                aria-label="Usuário MQTT"
+                aria-label={tr('Usuário MQTT', 'MQTT username')}
                 autoComplete="off"
-                placeholder="Usuário (opc.)"
+                placeholder={tr('Usuário (opc.)', 'User (opt.)')}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[10.5px]"
               />
               <input
                 type="password"
-                aria-label="Senha MQTT"
+                aria-label={tr('Senha MQTT', 'MQTT password')}
                 autoComplete="off"
-                placeholder="Senha (opc.)"
+                placeholder={tr('Senha (opc.)', 'Password (opt.)')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[10.5px]"
@@ -155,15 +156,15 @@ export function IotTelemetryPanel({
           <div className="flex gap-1">
             <input
               type="text"
-              aria-label="Tópico MQTT"
+              aria-label={tr('Tópico MQTT', 'MQTT Topic')}
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="tópico"
+              placeholder={tr('tópico', 'topic')}
               className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[10.5px]"
             />
             <input
               type="text"
-              aria-label="Payload MQTT"
+              aria-label={tr('Payload MQTT', 'MQTT Payload')}
               value={payload}
               onChange={(e) => setPayload(e.target.value)}
               placeholder="payload"
@@ -183,11 +184,11 @@ export function IotTelemetryPanel({
 
           <div
             role="log"
-            aria-label="Mensagens MQTT e HTTP"
+            aria-label={tr('Mensagens MQTT e HTTP', 'MQTT and HTTP messages')}
             className="max-h-[104px] overflow-y-auto p-1.5 rounded bg-surface-deep border border-border-subtle font-mono text-[10.5px] text-text-secondary"
           >
             {iotLogs.length === 0
-              ? 'Aguardando pacotes MQTT/HTTP...'
+              ? tr('Aguardando pacotes MQTT/HTTP...', 'Waiting for MQTT/HTTP packets...')
               : iotLogs.slice(-20).map((ev) => (
                   <div key={ev.id}>
                     <span className={cn(ev.direction === 'tx' ? 'text-green-400' : 'text-amber-400')}>

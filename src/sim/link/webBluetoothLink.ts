@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import type { PhysicalLink, PhysicalLinkStatus } from './types';
 
 export const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
@@ -69,10 +70,16 @@ export function getWebBluetoothUnsupportedReason(
   options: Pick<WebBluetoothLinkOptions, 'bluetooth' | 'isSecureContext'> = {},
 ): string | null {
   if (!resolveSecureContext(options.isSecureContext)) {
-    return 'Web Bluetooth (BLE) exige HTTPS (ou localhost).';
+    return tr(
+      'Web Bluetooth (BLE) exige HTTPS (ou localhost).',
+      'Web Bluetooth (BLE) requires HTTPS (or localhost).',
+    );
   }
   if (!resolveBluetoothApi(options.bluetooth)) {
-    return 'Web Bluetooth (BLE) indisponível neste navegador. Requer Chromium desktop/Android; iOS, Firefox e Bluetooth Classic (SPP/HC-05) não são suportados.';
+    return tr(
+      'Web Bluetooth (BLE) indisponível neste navegador. Requer Chromium desktop/Android; iOS, Firefox e Bluetooth Classic (SPP/HC-05) não são suportados.',
+      'Web Bluetooth (BLE) is unavailable in this browser. Requires Chromium desktop/Android; iOS, Firefox, and Bluetooth Classic (SPP/HC-05) are not supported.',
+    );
   }
   return null;
 }
@@ -82,13 +89,19 @@ function mapBleError(err: unknown, fallback: string): string {
     const name = String((err as { name?: unknown }).name);
     const msg = 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
     if (name === 'NotFoundError' || name === 'AbortError') {
-      return 'Nenhum dispositivo BLE selecionado.';
+      return tr('Nenhum dispositivo BLE selecionado.', 'No BLE device selected.');
     }
     if (name === 'SecurityError') {
-      return 'Permissão Web Bluetooth negada ou exige gesto do usuário em HTTPS.';
+      return tr(
+        'Permissão Web Bluetooth negada ou exige gesto do usuário em HTTPS.',
+        'Web Bluetooth permission denied or requires a direct user gesture over HTTPS.',
+      );
     }
     if (name === 'NetworkError') {
-      return 'Falha GATT ou dispositivo BLE fora de alcance / desconectado.';
+      return tr(
+        'Falha GATT ou dispositivo BLE fora de alcance / desconectado.',
+        'GATT failure or BLE device out of range / disconnected.',
+      );
     }
     if (msg) return msg;
   }

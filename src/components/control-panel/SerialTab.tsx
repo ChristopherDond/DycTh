@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { COMPONENT_CATALOG, type PlacedComponent } from '../../catalog/components';
+import { type PlacedComponent } from '../../catalog/components';
+import { useI18n } from '../../i18n';
+import { getComponentName } from '../../i18n/content';
 import type { PhysicalLinkKind, PhysicalLinkMode, PhysicalLinkStatus } from '../../sim/link/types';
 import {
   getWebBluetoothUnsupportedReason,
@@ -33,13 +35,6 @@ interface SerialTabProps {
 
 type LineEnding = '\n' | '\r\n' | '';
 
-const STATUS_LABEL: Record<PhysicalLinkStatus, string> = {
-  disconnected: 'Desconectado',
-  connecting: 'Conectando...',
-  connected: 'Conectado',
-  error: 'Erro',
-};
-
 export function SerialTab({
   serialLogs,
   activeMcu,
@@ -56,9 +51,17 @@ export function SerialTab({
   onPhysicalModeChange,
   onSendSerial,
 }: SerialTabProps) {
+  const { locale, tr } = useI18n();
   const [baudRate, setBaudRate] = useState<number>(() => loadPreferredBaudRate());
   const [outgoing, setOutgoing] = useState('');
   const [lineEnding, setLineEnding] = useState<LineEnding>('\n');
+
+  const statusLabel: Record<PhysicalLinkStatus, string> = {
+    disconnected: tr('Desconectado', 'Disconnected'),
+    connecting: tr('Conectando...', 'Connecting...'),
+    connected: tr('Conectado', 'Connected'),
+    error: tr('Erro', 'Error'),
+  };
 
   const serialSupported = isWebSerialSupported();
   const unsupportedReason = getWebSerialUnsupportedReason();
@@ -67,8 +70,8 @@ export function SerialTab({
   const isConnected = physicalLinkStatus === 'connected';
   const isConnecting = physicalLinkStatus === 'connecting';
   const mcuName = activeMcu
-    ? activeMcu.label || COMPONENT_CATALOG[activeMcu.type].name
-    : 'Nenhuma placa MCU';
+    ? activeMcu.label || getComponentName(activeMcu.type, locale)
+    : tr('Nenhuma placa MCU', 'No MCU board');
 
   const showSlowWarning =
     isConnected && running && realTimeFactor !== null && Number(realTimeFactor.toFixed(2)) < 1;
@@ -90,7 +93,7 @@ export function SerialTab({
       <div className="flex justify-between items-center">
         <span className="text-xs font-semibold text-text-muted">Serial Monitor</span>
         <Button size="xs" variant="ghost" onClick={onClearSerial}>
-          Limpar
+          {tr('Limpar', 'Clear')}
         </Button>
       </div>
 
@@ -98,7 +101,7 @@ export function SerialTab({
       <div className="p-2 rounded-md bg-surface-panel border border-border-subtle flex flex-col gap-1.5 text-[11px]">
         <div className="flex items-center justify-between gap-1.5">
           <span className="font-semibold text-text-secondary truncate">
-            Hardware USB ({mcuName})
+            {tr('Hardware USB', 'USB Hardware')} ({mcuName})
           </span>
           <Badge
             tone={
@@ -112,24 +115,24 @@ export function SerialTab({
             }
           >
             {isConnected && physicalLinkKind
-              ? `${physicalLinkKind.toUpperCase()} conectado`
-              : STATUS_LABEL[physicalLinkStatus]}
+              ? `${physicalLinkKind.toUpperCase()} ${tr('conectado', 'connected')}`
+              : statusLabel[physicalLinkStatus]}
           </Badge>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           <select
-            aria-label="Modo da conexão física"
+            aria-label={tr('Modo da conexão física', 'Physical connection mode')}
             value={physicalLinkMode}
             onChange={(e) => onPhysicalModeChange(e.target.value as PhysicalLinkMode)}
             className="px-1.5 py-1 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px]"
           >
-            <option value="mirror">Espelhar (TX ↔ RX)</option>
-            <option value="monitor">Monitor (só leitura)</option>
+            <option value="mirror">{tr('Espelhar (TX ↔ RX)', 'Mirror (TX ↔ RX)')}</option>
+            <option value="monitor">{tr('Monitor (só leitura)', 'Monitor (read-only)')}</option>
           </select>
 
           <select
-            aria-label="Baud rate serial"
+            aria-label={tr('Baud rate serial', 'Serial baud rate')}
             value={baudRate}
             disabled={isConnected || isConnecting}
             onChange={(e) => handleBaudChange(Number(e.target.value))}
@@ -144,7 +147,7 @@ export function SerialTab({
 
           {isConnected ? (
             <Button size="xs" variant="danger" onClick={onDisconnectPhysical} className="ml-auto">
-              Desconectar
+              {tr('Desconectar', 'Disconnect')}
             </Button>
           ) : (
             <div className="flex items-center gap-1 ml-auto flex-wrap">
@@ -152,21 +155,24 @@ export function SerialTab({
                 size="xs"
                 variant="primary"
                 disabled={!serialSupported || isConnecting}
-                title={unsupportedReason ?? 'Selecionar porta USB serial no navegador'}
+                title={unsupportedReason ?? tr('Selecionar porta USB serial no navegador', 'Select browser USB serial port')}
                 onClick={() => onConnectSerial(baudRate, physicalLinkMode)}
               >
-                {isConnecting ? 'Conectando...' : 'Conectar placa física'}
+                {isConnecting ? tr('Conectando...', 'Connecting...') : tr('Conectar placa física', 'Connect physical board')}
               </Button>
               <Button
                 size="xs"
                 disabled={!bleSupported || isConnecting}
                 title={
                   bleUnsupportedReason ??
-                  'Conectar periférico BLE via Nordic UART Service (Chromium desktop/Android)'
+                  tr(
+                    'Conectar periférico BLE via Nordic UART Service (Chromium desktop/Android)',
+                    'Connect BLE peripheral via Nordic UART Service (Chromium desktop/Android)',
+                  )
                 }
                 onClick={() => onConnectBle(physicalLinkMode)}
               >
-                Conectar BLE
+                {tr('Conectar BLE', 'Connect BLE')}
               </Button>
             </div>
           )}
@@ -180,7 +186,10 @@ export function SerialTab({
           <p className="m-0 text-[10.5px] text-amber-300 leading-snug">{bleUnsupportedReason}</p>
         ) : (
           <p className="m-0 text-[10px] text-text-muted leading-snug">
-            BLE UART (NUS): funciona só em Chromium desktop/Android; sem iOS nem Bluetooth Classic/SPP.
+            {tr(
+              'BLE UART (NUS): funciona só em Chromium desktop/Android; sem iOS nem Bluetooth Classic/SPP.',
+              'BLE UART (NUS): Chromium desktop/Android only; no iOS or Bluetooth Classic/SPP.',
+            )}
           </p>
         )}
 
@@ -198,7 +207,10 @@ export function SerialTab({
             role="status"
             className="px-2 py-1 rounded bg-amber-950 border border-warning text-amber-200 text-[10.5px]"
           >
-            Simulação em {realTimeFactor.toFixed(2)}× (&lt; 1× tempo real). A placa física executa em 1× e pode ficar adiantada.
+            {tr(
+              `Simulação em ${realTimeFactor.toFixed(2)}× (< 1× tempo real). A placa física executa em 1× e pode ficar adiantada.`,
+              `Simulation at ${realTimeFactor.toFixed(2)}× (< 1× real-time). Physical board runs at 1× and may drift ahead.`,
+            )}
           </div>
         )}
       </div>
@@ -209,31 +221,34 @@ export function SerialTab({
         className="flex-1 min-h-[120px] p-2 rounded-md bg-surface-deep border border-border-subtle font-mono text-[11px] text-green-400 overflow-y-auto whitespace-pre-wrap"
       >
         {serialLogs.length === 0
-          ? 'Nenhuma saída serial ainda. Inicie a simulação ou conecte uma placa física.'
+          ? tr(
+              'Nenhuma saída serial ainda. Inicie a simulação ou conecte uma placa física.',
+              'No serial output yet. Start the simulation or connect a physical board.',
+            )
           : serialLogs.slice(-80).join('\n')}
       </div>
 
       <form onSubmit={handleSendSubmit} className="flex items-center gap-1">
         <input
           type="text"
-          aria-label="Enviar para a serial"
-          placeholder="Enviar para a serial..."
+          aria-label={tr('Enviar para a serial', 'Send to serial')}
+          placeholder={tr('Enviar para a serial...', 'Send to serial...')}
           value={outgoing}
           onChange={(e) => setOutgoing(e.target.value)}
           className="flex-1 min-w-0 px-2 py-1 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px] font-mono"
         />
         <select
-          aria-label="Final de linha serial"
+          aria-label={tr('Final de linha serial', 'Serial line ending')}
           value={lineEnding}
           onChange={(e) => setLineEnding(e.target.value as LineEnding)}
           className="px-1.5 py-1 rounded bg-surface-deep border border-border-strong text-text-primary text-[10.5px]"
         >
           <option value={'\n'}>NL</option>
           <option value={'\r\n'}>CR+NL</option>
-          <option value="">Sem</option>
+          <option value="">{tr('Sem', 'None')}</option>
         </select>
         <Button type="submit" size="xs" variant="primary">
-          Enviar
+          {tr('Enviar', 'Send')}
         </Button>
       </form>
     </div>

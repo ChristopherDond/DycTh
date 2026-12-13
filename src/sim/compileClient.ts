@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import type { McuBoardType } from './mcu/types';
 
 export type CompiledBoardType = Exclude<McuBoardType, 'rpi_sbc'>;
@@ -72,11 +73,20 @@ export async function probeCompileCapabilities(
   options: ProbeCapabilitiesOptions = {},
 ): Promise<CapabilitiesProbeResult> {
   if (isCompilerUnconfiguredInProd(options.isProd, options.configuredUrl)) {
-    return { status: 'unreachable', reason: UNCONFIGURED_PROD_REASON };
+    return {
+      status: 'unreachable',
+      reason: tr(
+        UNCONFIGURED_PROD_REASON,
+        'VITE_COMPILE_API_URL is not configured for the production build.',
+      ),
+    };
   }
 
   if (options.signal?.aborted) {
-    return { status: 'unreachable', reason: 'Consulta de capacidades cancelada.' };
+    return {
+      status: 'unreachable',
+      reason: tr('Consulta de capacidades cancelada.', 'Capabilities probe cancelled.'),
+    };
   }
 
   const compileUrl = options.compileUrl ?? getCompileApiUrl(options.configuredUrl);
@@ -100,7 +110,10 @@ export async function probeCompileCapabilities(
     if (!res.ok) {
       return {
         status: 'unreachable',
-        reason: `Serviço de compilação respondeu com HTTP ${res.status}.`,
+        reason: tr(
+          `Serviço de compilação respondeu com HTTP ${res.status}.`,
+          `Compile service responded with HTTP ${res.status}.`,
+        ),
       };
     }
 
@@ -110,14 +123,20 @@ export async function probeCompileCapabilities(
     } catch {
       return {
         status: 'unreachable',
-        reason: 'Resposta inválida ao consultar o serviço de compilação.',
+        reason: tr(
+          'Resposta inválida ao consultar o serviço de compilação.',
+          'Invalid response when querying the compile service.',
+        ),
       };
     }
 
     if (!data || typeof data !== 'object' || !data.boards || typeof data.boards !== 'object') {
       return {
         status: 'unreachable',
-        reason: 'Resposta inválida ao consultar o serviço de compilação.',
+        reason: tr(
+          'Resposta inválida ao consultar o serviço de compilação.',
+          'Invalid response when querying the compile service.',
+        ),
       };
     }
 
@@ -130,17 +149,27 @@ export async function probeCompileCapabilities(
     };
   } catch {
     if (timedOut) {
+      const secs = Math.max(1, Math.round(timeoutMs / 1000));
       return {
         status: 'unreachable',
-        reason: `Tempo limite (${Math.max(1, Math.round(timeoutMs / 1000))} s) ao consultar o serviço de compilação.`,
+        reason: tr(
+          `Tempo limite (${secs} s) ao consultar o serviço de compilação.`,
+          `Timed out (${secs} s) querying the compile service.`,
+        ),
       };
     }
     if (options.signal?.aborted) {
-      return { status: 'unreachable', reason: 'Consulta de capacidades cancelada.' };
+      return {
+        status: 'unreachable',
+        reason: tr('Consulta de capacidades cancelada.', 'Capabilities probe cancelled.'),
+      };
     }
     return {
       status: 'unreachable',
-      reason: 'Não foi possível conectar ao serviço de compilação.',
+      reason: tr(
+        'Não foi possível conectar ao serviço de compilação.',
+        'Could not connect to the compile service.',
+      ),
     };
   } finally {
     clearTimeout(timer);
@@ -161,7 +190,14 @@ export function getInitialCapabilitiesSnapshot(
   configuredUrl = import.meta.env.VITE_COMPILE_API_URL as string | undefined,
 ): { status: CapabilitiesStatus; capabilities: CompileCapabilities | null; reason: string | null } {
   if (isCompilerUnconfiguredInProd(isProd, configuredUrl)) {
-    return { status: 'unreachable', capabilities: null, reason: UNCONFIGURED_PROD_REASON };
+    return {
+      status: 'unreachable',
+      capabilities: null,
+      reason: tr(
+        UNCONFIGURED_PROD_REASON,
+        'VITE_COMPILE_API_URL is not configured for the production build.',
+      ),
+    };
   }
   if (cachedProbe?.status === 'ready') {
     return { status: 'ready', capabilities: cachedProbe.capabilities, reason: null };
@@ -209,15 +245,39 @@ export async function fetchCapabilities(
 export function mapHttpCompileError(status: number, serverError?: string): string {
   switch (status) {
     case 413:
-      return serverError ?? 'Código muito grande (limite de 256 KB). Reduza o tamanho do sketch ou dos arquivos extras.';
+      return (
+        serverError ??
+        tr(
+          'Código muito grande (limite de 256 KB). Reduza o tamanho do sketch ou dos arquivos extras.',
+          'Code too large (256 KB limit). Reduce sketch or extra files size.',
+        )
+      );
     case 429:
-      return serverError ?? 'Muitas compilações em sequência. Aguarde alguns segundos e tente novamente.';
+      return (
+        serverError ??
+        tr(
+          'Muitas compilações em sequência. Aguarde alguns segundos e tente novamente.',
+          'Too many compilations in a row. Wait a few seconds and try again.',
+        )
+      );
     case 503:
-      return serverError ?? 'Servidor de compilação ocupado ou indisponível no momento. Tente novamente em instantes.';
+      return (
+        serverError ??
+        tr(
+          'Servidor de compilação ocupado ou indisponível no momento. Tente novamente em instantes.',
+          'Compile server is busy or unavailable right now. Please try again shortly.',
+        )
+      );
     case 504:
-      return serverError ?? 'A compilação excedeu o tempo limite. Verifique se o código é muito grande e tente novamente.';
+      return (
+        serverError ??
+        tr(
+          'A compilação excedeu o tempo limite. Verifique se o código é muito grande e tente novamente.',
+          'Compilation timed out. Check if the code is too large and try again.',
+        )
+      );
     default:
-      return serverError ?? `Erro HTTP ${status} ao compilar.`;
+      return serverError ?? tr(`Erro HTTP ${status} ao compilar.`, `HTTP ${status} error while compiling.`);
   }
 }
 
@@ -259,11 +319,14 @@ export async function compileSketchRemote(
     };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      return { ok: false, aborted: true, message: 'Compilação cancelada.' };
+      return { ok: false, aborted: true, message: tr('Compilação cancelada.', 'Compilation cancelled.') };
     }
     return {
       ok: false,
-      message: 'Não foi possível conectar ao serviço de compilação. Verifique sua rede ou use um preset pronto.',
+      message: tr(
+        'Não foi possível conectar ao serviço de compilação. Verifique sua rede ou use um preset pronto.',
+        'Could not connect to the compile service. Check your network or use a built-in preset.',
+      ),
     };
   }
 }

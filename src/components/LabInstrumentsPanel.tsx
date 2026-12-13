@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
+import { useI18n } from '../i18n';
 import { measureCircuitNodes } from '../sim/circuitSolver';
 import type { SimTelemetry } from '../sim/simBridge';
 import { getThermalParams } from '../sim/thermal';
@@ -31,6 +32,7 @@ export function LabInstrumentsPanel({
   onProbeBChange,
   onRequestProbeCapture,
 }: LabInstrumentsPanelProps) {
+  const { isEn, tr } = useI18n();
   const mcuPins = useMemo(() => {
     const out: Array<{ key: string; label: string }> = [];
     for (const c of components) {
@@ -148,7 +150,7 @@ export function LabInstrumentsPanel({
   const handleExportLogicCsv = () => {
     if (logicBuffer.length === 0) return;
     const t0 = logicBuffer[0].tMs;
-    const header = ['tempo_ms', ...effectiveChannels];
+    const header = [isEn ? 'time_ms' : 'tempo_ms', ...effectiveChannels];
     const rows = logicBuffer.map((row) => [
       String(row.tMs - t0),
       ...effectiveChannels.map((ch) => (row.voltages[ch] ?? 0).toFixed(2)),
@@ -158,7 +160,7 @@ export function LabInstrumentsPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'analisador-logico.csv';
+    a.download = isEn ? 'logic-analyzer.csv' : 'analisador-logico.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -204,16 +206,16 @@ export function LabInstrumentsPanel({
     <Panel className="p-2.5 text-[11.5px]">
       <details open>
         <summary className="cursor-pointer font-semibold text-accent mb-2">
-          Instrumentos de Lab (Osciloscópio & Multímetro)
+          {tr('Instrumentos de Lab (Osciloscópio & Multímetro)', 'Lab Instruments (Oscilloscope & Multimeter)')}
         </summary>
 
         <div className="flex flex-col gap-2.5">
           {/* Mini Oscilloscope / PWM Analyzer */}
           <div className="flex flex-col gap-1">
             <div className="flex justify-between items-center gap-1.5">
-              <span className="text-text-muted font-semibold">Osciloscópio PWM</span>
+              <span className="text-text-muted font-semibold">{tr('Osciloscópio PWM', 'PWM Oscilloscope')}</span>
               <select
-                aria-label="Pino do osciloscópio"
+                aria-label={tr('Pino do osciloscópio', 'Oscilloscope pin')}
                 value={effectiveScopeKey}
                 onChange={(e) => setScopePinKey(e.target.value)}
                 className="px-1.5 py-0.5 rounded bg-surface-elevated text-text-primary border border-border-strong text-[11px] max-w-[165px]"
@@ -230,7 +232,7 @@ export function LabInstrumentsPanel({
               height="48"
               viewBox="0 0 284 48"
               role="img"
-              aria-label="Forma de onda PWM"
+              aria-label={tr('Forma de onda PWM', 'PWM waveform')}
               className="bg-surface-deep rounded border border-border-subtle"
             >
               <line x1="0" y1="24" x2="284" y2="24" stroke="#1e293b" strokeDasharray="3 3" />
@@ -239,18 +241,18 @@ export function LabInstrumentsPanel({
             <div className="flex justify-between text-text-secondary font-mono text-[10.5px]">
               <span>Freq: {Math.round(scopeDrive?.freqHz ?? 0)} Hz</span>
               <span>Duty: {Math.round((scopeDrive?.duty ?? 0) * 100)}%</span>
-              <span>Pulso: {Math.round(scopeDrive?.pulseWidthUs ?? 0)} µs</span>
+              <span>{tr('Pulso:', 'Pulse:')} {Math.round(scopeDrive?.pulseWidthUs ?? 0)} µs</span>
               <span>{(scopeDrive?.voltage ?? 0).toFixed(1)}V</span>
             </div>
           </div>
 
           {/* Virtual Multimeter */}
           <div className="border-t border-border-subtle pt-2 flex flex-col gap-1">
-            <span className="text-text-muted font-semibold">Multímetro Virtual</span>
+            <span className="text-text-muted font-semibold">{tr('Multímetro Virtual', 'Virtual Multimeter')}</span>
             <div className="flex gap-1 items-center">
               <span className="text-danger font-bold w-3.5">+</span>
               <select
-                aria-label="Ponta de prova positiva"
+                aria-label={tr('Ponta de prova positiva', 'Positive probe')}
                 value={nodeA}
                 onChange={(e) => onProbeAChange(e.target.value)}
                 className="flex-1 min-w-0 px-1 py-0.5 rounded bg-surface-elevated text-text-primary border border-border-strong text-[11px]"
@@ -264,7 +266,7 @@ export function LabInstrumentsPanel({
               <Button
                 size="xs"
                 variant={probeCaptureSlot === 'A' ? 'danger' : 'default'}
-                aria-label="Capturar ponta positiva na cena 3D"
+                aria-label={tr('Capturar ponta positiva na cena 3D', 'Pick positive probe in 3D scene')}
                 aria-pressed={probeCaptureSlot === 'A'}
                 onClick={() => onRequestProbeCapture(probeCaptureSlot === 'A' ? null : 'A')}
                 className="text-[10px]"
@@ -275,7 +277,7 @@ export function LabInstrumentsPanel({
             <div className="flex gap-1 items-center">
               <span className="text-text-muted font-bold w-3.5">-</span>
               <select
-                aria-label="Ponta de prova negativa"
+                aria-label={tr('Ponta de prova negativa', 'Negative probe')}
                 value={nodeB}
                 onChange={(e) => onProbeBChange(e.target.value)}
                 className="flex-1 min-w-0 px-1 py-0.5 rounded bg-surface-elevated text-text-primary border border-border-strong text-[11px]"
@@ -289,7 +291,7 @@ export function LabInstrumentsPanel({
               <Button
                 size="xs"
                 variant={probeCaptureSlot === 'B' ? 'primary' : 'default'}
-                aria-label="Capturar ponta negativa na cena 3D"
+                aria-label={tr('Capturar ponta negativa na cena 3D', 'Pick negative probe in 3D scene')}
                 aria-pressed={probeCaptureSlot === 'B'}
                 onClick={() => onRequestProbeCapture(probeCaptureSlot === 'B' ? null : 'B')}
                 className="text-[10px]"
@@ -303,7 +305,7 @@ export function LabInstrumentsPanel({
                   {meter.voltageDiff !== null ? `${meter.voltageDiff.toFixed(2)} V` : '--- V'}
                 </strong>
                 <span className={cn(meter.continuity ? 'text-green-400' : 'text-text-muted')}>
-                  {meter.continuity ? 'BIP (Curto)' : 'Aberto'}
+                  {meter.continuity ? tr('BIP (Curto)', 'BEEP (Short)') : tr('Aberto', 'Open')}
                 </span>
                 <span className="text-accent">
                   {meter.resistanceOhm !== null ? `${meter.resistanceOhm} Ω` : '∞ Ω'}
@@ -318,7 +320,7 @@ export function LabInstrumentsPanel({
             onToggle={(e) => setAnalyzerOpen(e.currentTarget.open)}
           >
             <summary className="cursor-pointer font-semibold text-text-muted">
-              Analisador Lógico ({effectiveChannels.length}/8 canais)
+              {tr(`Analisador Lógico (${effectiveChannels.length}/8 canais)`, `Logic Analyzer (${effectiveChannels.length}/8 channels)`)}
             </summary>
             <div className="mt-2 flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-1 flex-wrap">
@@ -342,7 +344,7 @@ export function LabInstrumentsPanel({
                     onClick={() => setAnalyzerPaused((p) => !p)}
                     className="text-[10px]"
                   >
-                    {analyzerPaused ? 'Retomar' : 'Pausar'}
+                    {analyzerPaused ? tr('Retomar', 'Resume') : tr('Pausar', 'Pause')}
                   </Button>
                   <Button
                     size="xs"
@@ -350,7 +352,7 @@ export function LabInstrumentsPanel({
                     disabled={logicBuffer.length === 0}
                     className="text-[10px]"
                   >
-                    Exportar CSV
+                    {tr('Exportar CSV', 'Export CSV')}
                   </Button>
                 </div>
               </div>
@@ -383,7 +385,7 @@ export function LabInstrumentsPanel({
                 height={Math.max(40, effectiveChannels.length * 18)}
                 viewBox={`0 0 284 ${Math.max(40, effectiveChannels.length * 18)}`}
                 role="img"
-                aria-label="Analisador lógico multicanal"
+                aria-label={tr('Analisador lógico multicanal', 'Multi-channel logic analyzer')}
                 className="bg-surface-deep rounded border border-border-subtle"
               >
                 {effectiveChannels.map((ch, rowIdx) => {
@@ -419,16 +421,18 @@ export function LabInstrumentsPanel({
             onToggle={(e) => setThermalOpen(e.currentTarget.open)}
           >
             <summary className="cursor-pointer font-semibold text-text-muted">
-              Monitor Térmico (°C)
+              {tr('Monitor Térmico (°C)', 'Thermal Monitor (°C)')}
             </summary>
             <div className="mt-2 flex flex-col gap-1.5">
               {thermalTargets.length === 0 ? (
-                <div className="text-[11px] text-text-muted">Nenhum componente dissipador na bancada.</div>
+                <div className="text-[11px] text-text-muted">
+                  {tr('Nenhum componente dissipador na bancada.', 'No heat-dissipating components on the workbench.')}
+                </div>
               ) : (
                 <>
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[10.5px] text-text-muted">
-                      Escala: 0–{thermalMaxScale} °C · T_amb {(telemetry.ambientTempC ?? 25).toFixed(0)} °C
+                      {tr('Escala:', 'Scale:')} 0–{thermalMaxScale} °C · T_amb {(telemetry.ambientTempC ?? 25).toFixed(0)} °C
                     </span>
                     <div className="flex gap-1">
                       <Button
@@ -437,7 +441,7 @@ export function LabInstrumentsPanel({
                         onClick={() => setThermalPaused((p) => !p)}
                         className="text-[10px]"
                       >
-                        {thermalPaused ? 'Retomar' : 'Pausar'}
+                        {thermalPaused ? tr('Retomar', 'Resume') : tr('Pausar', 'Pause')}
                       </Button>
                       <Button
                         size="xs"
@@ -445,7 +449,7 @@ export function LabInstrumentsPanel({
                         disabled={thermalHistory.length === 0}
                         className="text-[10px]"
                       >
-                        Limpar
+                        {tr('Limpar', 'Clear')}
                       </Button>
                     </div>
                   </div>
@@ -455,7 +459,7 @@ export function LabInstrumentsPanel({
                     height="68"
                     viewBox="0 0 284 68"
                     role="img"
-                    aria-label="Gráfico de temperatura dos componentes"
+                    aria-label={tr('Gráfico de temperatura dos componentes', 'Component temperature chart')}
                     className="bg-surface-deep rounded border border-border-subtle"
                   >
                     {thermalTargets.map((comp, idx) => {

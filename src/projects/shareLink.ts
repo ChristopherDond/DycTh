@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { validateProject } from './projectSchema';
 import type { SimProject } from './projectStore';
 
@@ -71,7 +72,10 @@ export async function encodeProjectShareFragment(
   if (fragment.length > MAX_SHARE_PAYLOAD_CHARS) {
     return {
       ok: false,
-      error: `Projeto muito grande para link (${fragment.length} > ${MAX_SHARE_PAYLOAD_CHARS} caracteres). Use "Exportar .json".`,
+      error: tr(
+        `Projeto muito grande para link (${fragment.length} > ${MAX_SHARE_PAYLOAD_CHARS} caracteres). Use "Exportar .json".`,
+        `Project too large for a share link (${fragment.length} > ${MAX_SHARE_PAYLOAD_CHARS} chars). Use "Export .json".`,
+      ),
     };
   }
   return { ok: true, fragment };
@@ -81,11 +85,17 @@ export async function decodeProjectShareFragment(
   hash: string,
 ): Promise<{ ok: true; project: SimProject } | { ok: false; error: string }> {
   if (!hash.startsWith(SHARE_HASH_PREFIX)) {
-    return { ok: false, error: 'Fragmento de compartilhamento inválido.' };
+    return { ok: false, error: tr('Fragmento de compartilhamento inválido.', 'Invalid share fragment.') };
   }
   const body = hash.slice(SHARE_HASH_PREFIX.length);
   if (body.length > MAX_SHARE_PAYLOAD_CHARS) {
-    return { ok: false, error: 'Link compartilhável excede o limite máximo permitido.' };
+    return {
+      ok: false,
+      error: tr(
+        'Link compartilhável excede o limite máximo permitido.',
+        'Shareable link exceeds the maximum allowed length.',
+      ),
+    };
   }
   try {
     let rawBytes: Uint8Array;
@@ -100,13 +110,19 @@ export async function decodeProjectShareFragment(
     const parsed: unknown = JSON.parse(jsonText);
     const validated = validateProject(parsed);
     if (!validated.ok) {
-      return { ok: false, error: validated.issues[0]?.message ?? 'Projeto inválido no link.' };
+      return {
+        ok: false,
+        error: validated.issues[0]?.message ?? tr('Projeto inválido no link.', 'Invalid project in link.'),
+      };
     }
     return { ok: true, project: validated.project };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Não foi possível decodificar o link do projeto.',
+      error:
+        err instanceof Error
+          ? err.message
+          : tr('Não foi possível decodificar o link do projeto.', 'Could not decode the project link.'),
     };
   }
 }

@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import type { PhysicalLink, PhysicalLinkStatus } from './types';
 
 export const SERIAL_BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600] as const;
@@ -70,10 +71,16 @@ export function getWebSerialUnsupportedReason(
   options: Pick<WebSerialLinkOptions, 'serial' | 'isSecureContext'> = {},
 ): string | null {
   if (!resolveSecureContext(options.isSecureContext)) {
-    return 'Web Serial exige conexão HTTPS (ou localhost) para acessar a porta USB.';
+    return tr(
+      'Web Serial exige conexão HTTPS (ou localhost) para acessar a porta USB.',
+      'Web Serial requires an HTTPS connection (or localhost) to access the USB port.',
+    );
   }
   if (!resolveSerialApi(options.serial)) {
-    return 'Web Serial indisponível neste navegador (Firefox, Safari e iOS não oferecem suporte). Use Chrome ou Edge no desktop.';
+    return tr(
+      'Web Serial indisponível neste navegador (Firefox, Safari e iOS não oferecem suporte). Use Chrome ou Edge no desktop.',
+      'Web Serial is unavailable in this browser (Firefox, Safari, and iOS are not supported). Use Chrome or Edge on desktop.',
+    );
   }
   return null;
 }
@@ -83,15 +90,21 @@ function mapSerialError(err: unknown, fallback: string): string {
     const name = String((err as { name?: unknown }).name);
     const msg = 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
     if (name === 'NotFoundError' || name === 'AbortError') {
-      return 'Nenhuma porta serial selecionada.';
+      return tr('Nenhuma porta serial selecionada.', 'No serial port selected.');
     }
     if (name === 'InvalidStateError' || name === 'NetworkError' || /open|busy|access|lost|disconnect/i.test(msg)) {
       return /lost|disconnect|remove/i.test(msg)
-        ? 'Cabo serial desconectado.'
-        : 'Porta serial ocupada ou indisponível (feche o Arduino IDE / monitor externo e tente novamente).';
+        ? tr('Cabo serial desconectado.', 'Serial cable disconnected.')
+        : tr(
+            'Porta serial ocupada ou indisponível (feche o Arduino IDE / monitor externo e tente novamente).',
+            'Serial port busy or unavailable (close Arduino IDE / external monitor and try again).',
+          );
     }
     if (name === 'SecurityError') {
-      return 'Permissão Web Serial negada ou exige gesto direto do usuário em HTTPS.';
+      return tr(
+        'Permissão Web Serial negada ou exige gesto direto do usuário em HTTPS.',
+        'Web Serial permission denied or requires a direct user gesture over HTTPS.',
+      );
     }
     if (msg) return msg;
   }

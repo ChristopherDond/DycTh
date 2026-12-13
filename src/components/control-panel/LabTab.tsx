@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { PlacedComponent, WireConnection } from '../../catalog/components';
+import { useI18n } from '../../i18n';
 import type { ArenaConfig } from '../../scene/arenaConfig';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { ArenaEditorPanel } from '../ArenaEditorPanel';
@@ -49,6 +50,7 @@ export function LabTab({
   onArenaConfigChange,
   onToggleWorkbenchPhysics,
 }: LabTabProps) {
+  const { tr } = useI18n();
   const hasIotBoard = components.some(
     (c) =>
       c.type === 'esp32_devkit' ||
@@ -58,7 +60,7 @@ export function LabTab({
   );
 
   return (
-    <Suspense fallback={<div className="text-xs text-text-muted">Carregando instrumentos...</div>}>
+    <Suspense fallback={<div className="text-xs text-text-muted">{tr('Carregando instrumentos...', 'Loading instruments...')}</div>}>
       <LabInstrumentsPanel
         components={components}
         wires={wires}
@@ -84,7 +86,10 @@ export function LabTab({
         />
       ) : (
         <div className="p-2.5 rounded-lg bg-surface-panel border border-border-subtle text-text-muted text-[11.5px]">
-          Adicione um ESP32, ESP32-S3, Pico W ou Raspberry Pi SBC na bancada para habilitar o broker MQTT / HTTP virtual.
+          {tr(
+            'Adicione um ESP32, ESP32-S3, Pico W ou Raspberry Pi SBC na bancada para habilitar o broker MQTT / HTTP virtual.',
+            'Add an ESP32, ESP32-S3, Pico W, or Raspberry Pi SBC to the workbench to enable the virtual MQTT / HTTP broker.',
+          )}
         </div>
       )}
       <ArenaEditorPanel

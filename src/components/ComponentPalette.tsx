@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { COMPONENT_CATALOG, ComponentType, type WireRouteStyle } from '../catalog/components';
+import { useI18n } from '../i18n';
+import { getComponentDescription, getComponentName } from '../i18n/content';
 import { Button, IconButton, cn } from '../ui';
 import { ComponentIcon } from './ComponentIcon';
 
@@ -12,17 +14,19 @@ interface ComponentPaletteProps {
 }
 
 const WIRE_COLORS = [
-  { name: 'Vermelho (VCC)', hex: '#ef4444', bg: 'bg-red-500' },
-  { name: 'Preto (GND)', hex: '#111827', bg: 'bg-gray-900' },
-  { name: 'Azul', hex: '#3b82f6', bg: 'bg-blue-500' },
-  { name: 'Verde', hex: '#22c55e', bg: 'bg-green-500' },
-  { name: 'Amarelo', hex: '#eab308', bg: 'bg-yellow-500' },
-  { name: 'Roxo', hex: '#a855f7', bg: 'bg-purple-500' },
+  { namePt: 'Vermelho (VCC)', nameEn: 'Red (VCC)', hex: '#ef4444', bg: 'bg-red-500' },
+  { namePt: 'Preto (GND)', nameEn: 'Black (GND)', hex: '#111827', bg: 'bg-gray-900' },
+  { namePt: 'Azul', nameEn: 'Blue', hex: '#3b82f6', bg: 'bg-blue-500' },
+  { namePt: 'Verde', nameEn: 'Green', hex: '#22c55e', bg: 'bg-green-500' },
+  { namePt: 'Amarelo', nameEn: 'Yellow', hex: '#eab308', bg: 'bg-yellow-500' },
+  { namePt: 'Roxo', nameEn: 'Purple', hex: '#a855f7', bg: 'bg-purple-500' },
 ] as const;
 
-const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
+const GROUPS: Array<{ id: string; titlePt: string; titleEn: string; types: ComponentType[] }> = [
   {
-    title: 'Placas (MCU & SBC)',
+    id: 'boards',
+    titlePt: 'Placas (MCU & SBC)',
+    titleEn: 'Boards (MCU & SBC)',
     types: [
       'arduino_uno',
       'arduino_nano',
@@ -35,16 +39,35 @@ const GROUPS: Array<{ title: string; types: ComponentType[] }> = [
     ],
   },
   {
-    title: 'Protoboard & Energia',
+    id: 'power',
+    titlePt: 'Protoboard & Energia',
+    titleEn: 'Breadboard & Power',
     types: ['breadboard', 'resistor', 'battery_5v', 'battery_lipo', 'regulator_7805'],
   },
   {
-    title: 'Comunicação & Armazenamento',
+    id: 'comms',
+    titlePt: 'Comunicação & Armazenamento',
+    titleEn: 'Comms & Storage',
     types: ['microsd_module', 'nrf24_radio'],
   },
-  { title: 'Entradas & Sensores', types: ['button', 'keypad_4x4', 'potentiometer', 'ldr', 'dht22', 'mpu6050', 'hcsr04', 'ir_sensor'] },
-  { title: 'Saídas & Displays', types: ['led', 'neopixel', 'oled_ssd1306', 'lcd_16x2', 'relay_5v', 'servo', 'stepper_nema17', 'buzzer'] },
-  { title: 'Robótica & Drivers', types: ['robot_chassis', 'robot_arm_3dof', 'l298n_module', 'a4988'] },
+  {
+    id: 'inputs',
+    titlePt: 'Entradas & Sensores',
+    titleEn: 'Inputs & Sensors',
+    types: ['button', 'keypad_4x4', 'potentiometer', 'ldr', 'dht22', 'mpu6050', 'hcsr04', 'ir_sensor'],
+  },
+  {
+    id: 'outputs',
+    titlePt: 'Saídas & Displays',
+    titleEn: 'Outputs & Displays',
+    types: ['led', 'neopixel', 'oled_ssd1306', 'lcd_16x2', 'relay_5v', 'servo', 'stepper_nema17', 'buzzer'],
+  },
+  {
+    id: 'robotics',
+    titlePt: 'Robótica & Drivers',
+    titleEn: 'Robotics & Drivers',
+    types: ['robot_chassis', 'robot_arm_3dof', 'l298n_module', 'a4988'],
+  },
 ];
 
 function normalizeText(value: string): string {
@@ -61,6 +84,7 @@ export function ComponentPalette({
   onWireRouteStyleChange,
   onAddComponent,
 }: ComponentPaletteProps) {
+  const { locale, tr } = useI18n();
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -69,34 +93,39 @@ export function ComponentPalette({
   const filteredGroups = useMemo(() => {
     if (!normalizedQuery) return GROUPS;
     return GROUPS.map((g) => {
-      const groupMatch = normalizeText(g.title).includes(normalizedQuery);
+      const groupMatch =
+        normalizeText(g.titlePt).includes(normalizedQuery) ||
+        normalizeText(g.titleEn).includes(normalizedQuery);
       const types = groupMatch
         ? g.types
         : g.types.filter((type) => {
             const def = COMPONENT_CATALOG[type];
+            const locName = getComponentName(type, locale);
+            const locDesc = getComponentDescription(type, locale);
             return (
+              normalizeText(locName).includes(normalizedQuery) ||
+              normalizeText(locDesc).includes(normalizedQuery) ||
               normalizeText(def.name).includes(normalizedQuery) ||
-              normalizeText(def.description).includes(normalizedQuery) ||
               normalizeText(type).includes(normalizedQuery)
             );
           });
       return { ...g, types };
     }).filter((g) => g.types.length > 0);
-  }, [normalizedQuery]);
+  }, [normalizedQuery, locale]);
 
-  const toggleGroup = (title: string) => {
-    setCollapsed((prev) => ({ ...prev, [title]: !prev[title] }));
+  const toggleGroup = (id: string) => {
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
     <aside
-      aria-label="Paleta de peças 3D"
+      aria-label={tr('Paleta de peças 3D', '3D parts palette')}
       className="w-[224px] h-full bg-surface-base border-r border-border-subtle p-3 box-border flex flex-col gap-2.5 overflow-y-auto"
     >
       <div>
-        <div className="text-[13px] font-bold text-text-primary">Peças 3D</div>
+        <div className="text-[13px] font-bold text-text-primary">{tr('Peças 3D', '3D Parts')}</div>
         <div className="text-[11px] text-text-muted mt-0.5">
-          Clique para adicionar na bancada
+          {tr('Clique para adicionar na bancada', 'Click to add to workbench')}
         </div>
       </div>
 
@@ -106,8 +135,8 @@ export function ComponentPalette({
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar peça..."
-          aria-label="Buscar peça"
+          placeholder={tr('Buscar peça...', 'Search part...')}
+          aria-label={tr('Buscar peça', 'Search part')}
           className="w-full box-border py-1.5 pl-2 pr-6 rounded-md bg-surface-deep border border-border-strong text-text-primary text-xs"
         />
         {query && (
@@ -115,8 +144,8 @@ export function ComponentPalette({
             variant="ghost"
             size="xs"
             onClick={() => setQuery('')}
-            title="Limpar busca"
-            aria-label="Limpar busca"
+            title={tr('Limpar busca', 'Clear search')}
+            aria-label={tr('Limpar busca', 'Clear search')}
             className="absolute right-1 top-1/2 -translate-y-1/2 text-[13px] text-text-muted px-1 py-0"
           >
             ×
@@ -127,30 +156,35 @@ export function ComponentPalette({
       {/* Wire color & routing style picker */}
       <div className="p-2 rounded-md bg-surface-panel border border-border-subtle flex flex-col gap-1.5">
         <div>
-          <div className="text-[11px] text-text-muted mb-1.5">Cor do Fio (Jumper 3D)</div>
-          <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Cor do fio">
-            {WIRE_COLORS.map((c) => (
-              <button
-                key={c.hex}
-                type="button"
-                title={c.name}
-                aria-label={c.name}
-                aria-pressed={wireColor === c.hex}
-                onClick={() => onWireColorChange(c.hex)}
-                className={cn(
-                  'w-[22px] h-[22px] rounded-full cursor-pointer',
-                  c.bg,
-                  wireColor === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
-                )}
-              />
-            ))}
+          <div className="text-[11px] text-text-muted mb-1.5">
+            {tr('Cor do Fio (Jumper 3D)', 'Wire Color (3D Jumper)')}
+          </div>
+          <div className="flex gap-1.5 flex-wrap" role="group" aria-label={tr('Cor do fio', 'Wire color')}>
+            {WIRE_COLORS.map((c) => {
+              const label = tr(c.namePt, c.nameEn);
+              return (
+                <button
+                  key={c.hex}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={wireColor === c.hex}
+                  onClick={() => onWireColorChange(c.hex)}
+                  className={cn(
+                    'w-[22px] h-[22px] rounded-full cursor-pointer',
+                    c.bg,
+                    wireColor === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
+                  )}
+                />
+              );
+            })}
           </div>
         </div>
         <div className="flex gap-1">
           {(
             [
-              ['curved', 'Curvo'],
-              ['orthogonal', 'Ortogonal 90°'],
+              ['curved', tr('Curvo', 'Curved')],
+              ['orthogonal', tr('Ortogonal 90°', 'Orthogonal 90°')],
             ] as const
           ).map(([st, lbl]) => (
             <Button
@@ -171,37 +205,39 @@ export function ComponentPalette({
 
       {filteredGroups.length === 0 ? (
         <div className="text-xs text-text-muted text-center py-3 px-1">
-          Nenhuma peça encontrada.
+          {tr('Nenhuma peça encontrada.', 'No parts found.')}
         </div>
       ) : (
         filteredGroups.map((g) => {
-          const isCollapsed = !normalizedQuery && Boolean(collapsed[g.title]);
+          const isCollapsed = !normalizedQuery && Boolean(collapsed[g.id]);
+          const groupTitle = tr(g.titlePt, g.titleEn);
           return (
-            <div key={g.title} className="flex flex-col gap-1">
+            <div key={g.id} className="flex flex-col gap-1">
               <button
                 type="button"
                 aria-expanded={!isCollapsed}
-                onClick={() => toggleGroup(g.title)}
+                onClick={() => toggleGroup(g.id)}
                 className="flex justify-between items-center bg-transparent border-0 py-0.5 text-[11px] font-semibold text-text-muted uppercase cursor-pointer text-left"
               >
                 <span>
-                  {isCollapsed ? '▸' : '▾'} {g.title}
+                  {isCollapsed ? '▸' : '▾'} {groupTitle}
                 </span>
                 <span className="text-[10px] text-text-muted">{g.types.length}</span>
               </button>
               {!isCollapsed &&
                 g.types.map((type) => {
-                  const def = COMPONENT_CATALOG[type];
+                  const name = getComponentName(type, locale);
+                  const desc = getComponentDescription(type, locale);
                   return (
                     <button
                       key={type}
                       type="button"
-                      title={def.description}
+                      title={desc}
                       onClick={() => onAddComponent(type)}
                       className="flex items-center gap-1.5 text-left px-2 py-1.5 rounded-md border border-border-subtle bg-surface-elevated hover:bg-slate-700/70 text-slate-200 text-[11.5px] cursor-pointer"
                     >
                       <ComponentIcon type={type} />
-                      <span className="truncate">{def.name}</span>
+                      <span className="truncate">{name}</span>
                     </button>
                   );
                 })}

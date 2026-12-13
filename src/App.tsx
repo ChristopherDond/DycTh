@@ -46,6 +46,8 @@ import {
 import { evaluateTutorialStep, loadTutorialProgress, saveTutorialProgress } from './tutorials/engine';
 import { TUTORIALS } from './tutorials/tutorials';
 import type { TutorialDefinition } from './tutorials/types';
+import { useI18n } from './i18n';
+import { getComponentName, getLocalizedProjectMeta, localizeFault } from './i18n/content';
 import { Button, cn, Dialog, Toast } from './ui';
 
 const SceneCanvas = lazy(() =>
@@ -67,6 +69,7 @@ function readInspectParam(): { open: boolean; type?: ComponentType } {
 }
 
 export function App() {
+  const { locale, isEn, toggleLocale, tr } = useI18n();
   const {
     components,
     wires,
@@ -209,7 +212,10 @@ export function App() {
       if (res.ok) {
         setPendingShareProject(res.project);
       } else {
-        setAlertBanner({ title: 'Link compartilhado inválido', details: [res.error] });
+        setAlertBanner({
+          title: tr('Link compartilhado inválido', 'Invalid share link'),
+          details: [res.error],
+        });
       }
     };
     void checkHash();
@@ -294,15 +300,21 @@ export function App() {
   const handleSaveWithFeedback = useCallback(async () => {
     const ok = await handleSaveProject();
     if (ok) {
-      setShareToast({ tone: 'success', title: 'Projeto salvo com sucesso!' });
+      setShareToast({
+        tone: 'success',
+        title: tr('Projeto salvo com sucesso!', 'Project saved successfully!'),
+      });
     }
-  }, [handleSaveProject]);
+  }, [handleSaveProject, tr]);
 
   const handleExportBackupWithFeedback = useCallback(() => {
     if (handleExportAllBackup()) {
-      setShareToast({ tone: 'success', title: 'Backup completo exportado!' });
+      setShareToast({
+        tone: 'success',
+        title: tr('Backup completo exportado!', 'Full backup exported!'),
+      });
     }
-  }, [handleExportAllBackup]);
+  }, [handleExportAllBackup, tr]);
 
   const handleImportBackupWithFeedback = useCallback(
     async (file: File) => {
@@ -313,12 +325,15 @@ export function App() {
           tone: 'success',
           title:
             count === 1
-              ? 'Backup importado: 1 projeto restaurado.'
-              : `Backup importado: ${count} projetos restaurados.`,
+              ? tr('Backup importado: 1 projeto restaurado.', 'Backup imported: 1 project restored.')
+              : tr(
+                  `Backup importado: ${count} projetos restaurados.`,
+                  `Backup imported: ${count} projects restored.`,
+                ),
         });
       }
     },
-    [handleImportBackupFile],
+    [handleImportBackupFile, tr],
   );
 
   // Keep selection valid after undo/redo or clear
@@ -417,8 +432,13 @@ export function App() {
     (id: string) => {
       if (activeChallenge?.lockedComponentIds.includes(id)) {
         setAlertBanner({
-          title: 'Peça travada no desafio',
-          details: ['Esta peça faz parte da base do desafio e não pode ser removida.'],
+          title: tr('Peça travada no desafio', 'Part locked by challenge'),
+          details: [
+            tr(
+              'Esta peça faz parte da base do desafio e não pode ser removida.',
+              'This part belongs to the challenge template and cannot be removed.',
+            ),
+          ],
         });
         return;
       }
@@ -474,7 +494,6 @@ export function App() {
   });
 
   const handleAddComponent = (type: ComponentType) => {
-    const def = COMPONENT_CATALOG[type];
     const id = uid(type);
     let props: PlacedComponent['props'] = {};
     if (type === 'arduino_uno' || type === 'arduino_nano' || type === 'arduino_mega') {
@@ -514,7 +533,7 @@ export function App() {
       const comp: PlacedComponent = {
         id,
         type,
-        label: def.name.split(' ')[0],
+        label: getComponentName(type, locale).split(' ')[0],
         position: [x, 0, z],
         rotationY: 0,
         props,
@@ -595,7 +614,7 @@ export function App() {
     const cur: SimProject = {
       id: currentProjectId,
       name: projectName,
-      description: 'Compartilhado via link',
+      description: tr('Compartilhado via link', 'Shared via link'),
       viewMode,
       components,
       wires,
@@ -603,16 +622,26 @@ export function App() {
     };
     const encoded = await encodeProjectShareFragment(cur);
     if (!encoded.ok) {
-      setAlertBanner({ title: 'Link muito grande', details: [encoded.error], offerExport: true });
+      setAlertBanner({
+        title: tr('Link muito grande', 'Link too large'),
+        details: [encoded.error],
+        offerExport: true,
+      });
       return;
     }
     const url = `${window.location.origin}${window.location.pathname}${encoded.fragment}`;
     try {
       await navigator.clipboard.writeText(url);
-      setShareToast({ tone: 'info', title: 'Link compartilhável copiado!' });
+      setShareToast({
+        tone: 'info',
+        title: tr('Link compartilhável copiado!', 'Shareable link copied!'),
+      });
     } catch {
       window.location.hash = encoded.fragment;
-      setShareToast({ tone: 'info', title: 'Link aplicado na barra de endereço!' });
+      setShareToast({
+        tone: 'info',
+        title: tr('Link aplicado na barra de endereço!', 'Link applied to address bar!'),
+      });
     }
   };
 
@@ -625,7 +654,10 @@ export function App() {
       const parsed: unknown = JSON.parse(text);
       const res = validateChallengeFile(parsed);
       if (!res.ok) {
-        setAlertBanner({ title: 'Desafio inválido', details: [res.error] });
+        setAlertBanner({
+          title: tr('Desafio inválido', 'Invalid challenge'),
+          details: [res.error],
+        });
         return;
       }
       setHasOpenedBench(true);
@@ -634,8 +666,8 @@ export function App() {
       loadProject(res.challenge.project);
     } catch (err) {
       setAlertBanner({
-        title: 'Erro ao abrir desafio',
-        details: [err instanceof Error ? err.message : 'Arquivo JSON inválido.'],
+        title: tr('Erro ao abrir desafio', 'Error opening challenge'),
+        details: [err instanceof Error ? err.message : tr('Arquivo JSON inválido.', 'Invalid JSON file.')],
       });
     }
   };
@@ -676,7 +708,7 @@ export function App() {
       <Suspense
         fallback={
           <div className="flex h-screen w-screen items-center justify-center bg-surface-canvas text-text-muted text-sm">
-            Carregando inspetor 3D...
+            {tr('Carregando inspetor 3D...', 'Loading 3D inspector...')}
           </div>
         }
       >
@@ -702,7 +734,7 @@ export function App() {
           tone="error"
           title={alertBanner.title}
           details={alertBanner.details}
-          actionLabel={alertBanner.offerExport ? 'Exportar .json' : undefined}
+          actionLabel={alertBanner.offerExport ? tr('Exportar .json', 'Export .json') : undefined}
           onAction={alertBanner.offerExport ? handleExportJson : undefined}
           onDismiss={() => setAlertBanner(null)}
         />
@@ -746,11 +778,11 @@ export function App() {
           <header className="min-h-11 bg-surface-deep border-b border-border-subtle px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
               <strong className="text-[15px] text-accent mr-0.5">DycTh 3D</strong>
-              <Button onClick={() => void handleGoHome()} title="Voltar para Meus projetos">
-                Início
+              <Button onClick={() => void handleGoHome()} title={tr('Voltar para Meus projetos', 'Back to My projects')}>
+                {tr('Início', 'Home')}
               </Button>
           <select
-            aria-label="Selecionar projeto"
+            aria-label={tr('Selecionar projeto', 'Select project')}
             value={currentProjectId}
             onChange={(e) => {
               const found = allProjects.find((p) => p.id === e.target.value);
@@ -758,25 +790,25 @@ export function App() {
             }}
             className="px-1.5 py-1 rounded-md bg-surface-base text-text-primary border border-border-strong text-[11.5px] max-w-[230px]"
           >
-            <optgroup label="Novo">
-              <option value={BLANK_PROJECT.id}>{BLANK_PROJECT.name}</option>
+            <optgroup label={tr('Novo', 'New')}>
+              <option value={BLANK_PROJECT.id}>{getLocalizedProjectMeta(BLANK_PROJECT, locale).name}</option>
             </optgroup>
-            <optgroup label="Exemplos Prontos (Arduino / Pico / ESP32)">
+            <optgroup label={tr('Exemplos Prontos (Arduino / Pico / ESP32)', 'Starter Examples (Arduino / Pico / ESP32)')}>
               {STARTER_PROJECTS.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {getLocalizedProjectMeta(p, locale).name}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Projetos Avançados Multi-Placa (E8)">
+            <optgroup label={tr('Projetos Avançados Multi-Placa (E8)', 'Advanced Multi-Board Projects (E8)')}>
               {ADVANCED_PROJECTS.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {getLocalizedProjectMeta(p, locale).name}
                 </option>
               ))}
             </optgroup>
             {savedProjects.length > 0 && (
-              <optgroup label="Meus Projetos Salvos">
+              <optgroup label={tr('Meus Projetos Salvos', 'My Saved Projects')}>
                 {savedProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -788,10 +820,10 @@ export function App() {
 
           <input
             type="text"
-            aria-label="Nome do projeto"
+            aria-label={tr('Nome do projeto', 'Project name')}
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
-            placeholder="Nome do projeto"
+            placeholder={tr('Nome do projeto', 'Project name')}
             className="px-2 py-1 rounded-[5px] bg-surface-base text-text-primary border border-border-strong text-[11.5px] w-[150px]"
           />
 
@@ -800,61 +832,64 @@ export function App() {
             onClick={() => {
               loadProject(BLANK_PROJECT);
             }}
-            title="Abrir Bancada Vazia"
+            title={tr('Abrir Bancada Vazia', 'Open Empty Workbench')}
           >
-            + Nova Bancada
+            {tr('+ Nova Bancada', '+ New Workbench')}
           </Button>
           <Button
             onClick={handleClearWorkbench}
             disabled={components.length === 0 && wires.length === 0}
-            title="Limpar peças e fios da bancada (desfazível com Ctrl+Z)"
+            title={tr(
+              'Limpar peças e fios da bancada (desfazível com Ctrl+Z)',
+              'Clear all parts and wires from workbench (undo with Ctrl+Z)',
+            )}
           >
-            Limpar Bancada
+            {tr('Limpar Bancada', 'Clear Workbench')}
           </Button>
-          <Button onClick={handleDuplicateProject} title="Duplicar projeto atual">
-            Duplicar
+          <Button onClick={handleDuplicateProject} title={tr('Duplicar projeto atual', 'Duplicate current project')}>
+            {tr('Duplicar', 'Duplicate')}
           </Button>
-          <Button onClick={() => void handleSaveWithFeedback()} title="Salvar projeto no navegador">
-            Salvar
+          <Button onClick={() => void handleSaveWithFeedback()} title={tr('Salvar projeto no navegador', 'Save project in browser')}>
+            {tr('Salvar', 'Save')}
           </Button>
           {isSavedProject && (
             <Button
               variant="danger"
               onClick={handleDeleteSavedProject}
-              title="Excluir projeto salvo"
+              title={tr('Excluir projeto salvo', 'Delete saved project')}
             >
-              Excluir Projeto
+              {tr('Excluir Projeto', 'Delete Project')}
             </Button>
           )}
           <Button
             onClick={undo}
             disabled={!canUndo}
-            aria-label="Desfazer"
-            title="Desfazer (Ctrl+Z)"
+            aria-label={tr('Desfazer', 'Undo')}
+            title={tr('Desfazer (Ctrl+Z)', 'Undo (Ctrl+Z)')}
           >
             ↶
           </Button>
           <Button
             onClick={redo}
             disabled={!canRedo}
-            aria-label="Refazer"
-            title="Refazer (Ctrl+Y)"
+            aria-label={tr('Refazer', 'Redo')}
+            title={tr('Refazer (Ctrl+Y)', 'Redo (Ctrl+Y)')}
           >
             ↷
           </Button>
-          <Button onClick={handleExportJson}>Exportar .json</Button>
-          <Button onClick={handleCopyShareLink} title="Copiar link compartilhável do projeto">
-            Copiar link
+          <Button onClick={handleExportJson}>{tr('Exportar .json', 'Export .json')}</Button>
+          <Button onClick={handleCopyShareLink} title={tr('Copiar link compartilhável do projeto', 'Copy shareable project link')}>
+            {tr('Copiar link', 'Copy link')}
           </Button>
           <label className="inline-flex items-center justify-center gap-1 rounded-[5px] border border-border-strong bg-surface-elevated px-2 py-1 text-[11px] text-text-primary whitespace-nowrap cursor-pointer hover:bg-slate-700">
-            Importar
+            {tr('Importar', 'Import')}
             <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
           </label>
           <label
-            title="Carregar arquivo .dycth-challenge.json"
+            title={tr('Carregar arquivo .dycth-challenge.json', 'Load .dycth-challenge.json file')}
             className="inline-flex items-center justify-center gap-1 rounded-[5px] border border-warning/60 bg-surface-elevated px-2 py-1 text-[11px] text-amber-200 whitespace-nowrap cursor-pointer hover:bg-slate-700"
           >
-            Desafio
+            {tr('Desafio', 'Challenge')}
             <input type="file" accept=".json" onChange={handleImportChallenge} className="hidden" />
           </label>
         </div>
@@ -868,10 +903,10 @@ export function App() {
                 setMobilePanelOpen(false);
               }}
               aria-expanded={mobilePaletteOpen}
-              aria-label="Alternar paleta de peças"
+              aria-label={tr('Alternar paleta de peças', 'Toggle parts palette')}
               className="xl:hidden"
             >
-              Peças
+              {tr('Peças', 'Parts')}
             </Button>
           )}
           <Button
@@ -880,16 +915,16 @@ export function App() {
               setMobilePaletteOpen(false);
             }}
             aria-expanded={mobilePanelOpen}
-            aria-label="Alternar painel de controle"
+            aria-label={tr('Alternar painel de controle', 'Toggle control panel')}
             className="xl:hidden"
           >
-            Painel
+            {tr('Painel', 'Panel')}
           </Button>
           {(
             [
-              ['workbench', 'Bancada 3D'],
-              ['obstacles', 'Arena Obstáculos'],
-              ['line-track', 'Seguidor de Linha'],
+              ['workbench', tr('Bancada 3D', '3D Workbench')],
+              ['obstacles', tr('Arena Obstáculos', 'Obstacle Arena')],
+              ['line-track', tr('Seguidor de Linha', 'Line Follower')],
             ] as const
           ).map(([mode, label]) => (
             <Button
@@ -905,22 +940,29 @@ export function App() {
           ))}
           <Button
             onClick={() => setInspectorState({ open: true })}
-            aria-label="Abrir modo de inspeção 3D de modelos e pinos"
-            title="Inspeção 3D de modelos e pinos (?inspect=1)"
+            aria-label={tr('Abrir modo de inspeção 3D de modelos e pinos', 'Open 3D model and pin inspection mode')}
+            title={tr('Inspeção 3D de modelos e pinos (?inspect=1)', '3D model & pin inspector (?inspect=1)')}
           >
-            Inspeção 3D
+            {tr('Inspeção 3D', '3D Inspector')}
+          </Button>
+          <Button
+            onClick={toggleLocale}
+            aria-label={tr('Switch language to English', 'Mudar idioma para Português')}
+            title={tr('Switch to English (EN)', 'Mudar para Português (PT-BR)')}
+          >
+            {isEn ? 'PT' : 'EN'}
           </Button>
           <Button
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            aria-label="Alternar tema claro ou escuro"
-            title="Alternar tema (Claro / Escuro)"
+            aria-label={tr('Alternar tema claro ou escuro', 'Toggle light or dark theme')}
+            title={tr('Alternar tema (Claro / Escuro)', 'Toggle theme (Light / Dark)')}
           >
-            {theme === 'dark' ? 'Claro' : 'Escuro'}
+            {theme === 'dark' ? tr('Claro', 'Light') : tr('Escuro', 'Dark')}
           </Button>
           <Button
             onClick={() => setShortcutsOpen(true)}
-            aria-label="Atalhos de teclado"
-            title="Atalhos de teclado (?)"
+            aria-label={tr('Atalhos de teclado', 'Keyboard shortcuts')}
+            title={tr('Atalhos de teclado (?)', 'Keyboard shortcuts (?)')}
             className="font-semibold"
           >
             ?
@@ -953,7 +995,7 @@ export function App() {
           <Suspense
             fallback={
               <div className="flex-1 flex items-center justify-center bg-surface-canvas text-text-muted text-[13px]">
-                Carregando motor 3D...
+                {tr('Carregando motor 3D...', 'Loading 3D engine...')}
               </div>
             }
           >
@@ -1085,7 +1127,12 @@ export function App() {
 
             {pendingWireStart && (
               <div className="bg-accent-solid/90 text-white px-2.5 py-1.5 rounded-md text-xs pointer-events-auto flex items-center gap-2">
-                <span>Ligando fio de {pendingWireStart.pinId}... Clique ou solte no pino destino.</span>
+                <span>
+                  {tr(
+                    `Ligando fio de ${pendingWireStart.pinId}... Clique ou solte no pino destino.`,
+                    `Routing wire from ${pendingWireStart.pinId}... Click or drop on target pin.`,
+                  )}
+                </span>
                 <Button size="xs" onClick={() => setPendingWireStart(null)}>
                   Esc
                 </Button>
@@ -1094,23 +1141,29 @@ export function App() {
 
             {viewMode !== 'workbench' && !hasRobot && (
               <div className="bg-amber-700/90 text-amber-100 px-2.5 py-1.5 rounded-md text-xs">
-                Adicione e conecte um Chassi Robô + L298N na Bancada 3D (ou abra um exemplo de Robô 3D) para dirigir na Arena!
+                {tr(
+                  'Adicione e conecte um Chassi Robô + L298N na Bancada 3D (ou abra um exemplo de Robô 3D) para dirigir na Arena!',
+                  'Add and wire a Robot Chassis + L298N on the 3D Workbench (or open a 3D Robot example) to drive in the Arena!',
+                )}
               </div>
             )}
 
-            {telemetry.faults.map((f) => (
-              <div
-                key={f.id}
-                role="alert"
-                className={
-                  f.severity === 'error'
-                    ? 'bg-red-800/95 border border-danger text-red-50 px-2.5 py-1.5 rounded-md text-xs'
-                    : 'bg-amber-800/90 border border-warning text-red-50 px-2.5 py-1.5 rounded-md text-xs'
-                }
-              >
-                {f.message}
-              </div>
-            ))}
+            {telemetry.faults.map((rawFault) => {
+              const f = localizeFault(rawFault, locale);
+              return (
+                <div
+                  key={f.id}
+                  role="alert"
+                  className={
+                    f.severity === 'error'
+                      ? 'bg-red-800/95 border border-danger text-red-50 px-2.5 py-1.5 rounded-md text-xs'
+                      : 'bg-amber-800/90 border border-warning text-red-50 px-2.5 py-1.5 rounded-md text-xs'
+                  }
+                >
+                  {f.message}
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -1191,15 +1244,23 @@ export function App() {
       <Dialog
         open={Boolean(pendingShareProject)}
         onClose={() => setPendingShareProject(null)}
-        title="Abrir projeto compartilhado?"
+        title={tr('Abrir projeto compartilhado?', 'Open shared project?')}
       >
         {pendingShareProject && (
           <div className="flex flex-col gap-3 text-xs">
             <p className="text-text-secondary m-0">
-              O link contém o projeto <strong>{pendingShareProject.name}</strong> ({pendingShareProject.components.length} peças, {pendingShareProject.wires.length} fios). Abrir irá substituir a bancada atual.
+              {isEn ? (
+                <>
+                  This link contains the project <strong>{pendingShareProject.name}</strong> ({pendingShareProject.components.length} parts, {pendingShareProject.wires.length} wires). Opening it will replace the current workbench.
+                </>
+              ) : (
+                <>
+                  O link contém o projeto <strong>{pendingShareProject.name}</strong> ({pendingShareProject.components.length} peças, {pendingShareProject.wires.length} fios). Abrir irá substituir a bancada atual.
+                </>
+              )}
             </p>
             <div className="flex justify-end gap-2">
-              <Button onClick={() => setPendingShareProject(null)}>Cancelar</Button>
+              <Button onClick={() => setPendingShareProject(null)}>{tr('Cancelar', 'Cancel')}</Button>
               <Button
                 variant="primary"
                 onClick={() => {
@@ -1210,7 +1271,7 @@ export function App() {
                   window.history.replaceState(null, '', window.location.pathname + window.location.search);
                 }}
               >
-                Abrir Projeto
+                {tr('Abrir Projeto', 'Open Project')}
               </Button>
             </div>
           </div>

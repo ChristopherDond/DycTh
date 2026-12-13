@@ -468,4 +468,56 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('(k) i18n: auto-detects English for en-US browsers, passes axe WCAG 2.1 AA, and toggles EN <-> PT', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ locale: 'en-US' });
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    try {
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(page).toHaveTitle('DycTh — 3D Robotics & IoT Simulator');
+      await expect(page.getByRole('heading', { name: 'My projects', level: 1 })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: '+ New project' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Examples' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Tutorials' })).toBeVisible();
+
+      const homeEnScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(homeEnScan.violations).toEqual([]);
+
+      // Open example in English and verify workbench UI + axe accessibility
+      await page.getByRole('button', { name: 'Open Arduino Uno: LED + Resistor on Breadboard' }).click();
+      await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: '3D Workbench' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Obstacle Arena' })).toBeVisible();
+      await expect(page.getByText('3D Parts')).toBeVisible();
+      await expect(page.getByRole('tab', { name: 'Code' })).toBeVisible();
+      await expect(page.getByRole('tab', { name: 'Inspector' })).toBeVisible();
+
+      const benchEnScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(benchEnScan.violations).toEqual([]);
+
+      // Switch to Portuguese via header button and verify persistence across reload
+      await page.getByRole('button', { name: 'Mudar idioma para Português' }).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
+      await expect(page.getByRole('button', { name: 'Bancada 3D' })).toBeVisible();
+
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
+      await expect(page.getByRole('heading', { name: 'Meus projetos', level: 1 })).toBeVisible();
+
+      // Switch back to English
+      await page.getByRole('button', { name: 'Switch language to English' }).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(page.getByRole('heading', { name: 'My projects', level: 1 })).toBeVisible();
+
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -7,6 +7,7 @@ import {
   type TerrainKind,
   type TerrainZone,
 } from '../scene/arenaConfig';
+import { useI18n } from '../i18n';
 import { Button, Panel } from '../ui';
 
 interface ArenaEditorPanelProps {
@@ -28,6 +29,7 @@ export function ArenaEditorPanel({
   onChange,
   onToggleWorkbenchPhysics,
 }: ArenaEditorPanelProps) {
+  const { tr } = useI18n();
   const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 6)}`;
 
   const addObstacle = () => {
@@ -90,15 +92,17 @@ export function ArenaEditorPanel({
   return (
     <Panel className="p-2.5 flex flex-col gap-2 text-[11.5px]">
       <div className="flex justify-between items-center">
-        <strong className="text-accent">Editor de Arena 3D</strong>
+        <strong className="text-accent">{tr('Editor de Arena 3D', '3D Arena Editor')}</strong>
         <Button size="xs" onClick={() => onChange(createDefaultArenaConfig())} className="text-[10.5px]">
-          Restaurar Padrão
+          {tr('Restaurar Padrão', 'Reset Default')}
         </Button>
       </div>
 
       {/* Experimental Workbench Physics Toggle */}
       <label className="flex items-center justify-between px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle cursor-pointer">
-        <span className="text-text-secondary text-[11px]">Física na Bancada (Experimental)</span>
+        <span className="text-text-secondary text-[11px]">
+          {tr('Física na Bancada (Experimental)', 'Workbench Physics (Experimental)')}
+        </span>
         <input
           type="checkbox"
           checked={workbenchPhysics}
@@ -108,17 +112,19 @@ export function ArenaEditorPanel({
 
       {/* Quick add buttons */}
       <div className="flex flex-wrap gap-1">
-        <Button size="xs" onClick={addObstacle} className="text-[10.5px]">+ Obstáculo</Button>
-        <Button size="xs" onClick={addRamp} className="text-[10.5px]">+ Rampa 10°</Button>
-        <Button size="xs" onClick={() => addTerrain('ice')} className="text-[10.5px]">+ Gelo</Button>
-        <Button size="xs" onClick={() => addTerrain('grass')} className="text-[10.5px]">+ Grama</Button>
-        <Button size="xs" onClick={() => addGrabbable('cube')} className="text-[10.5px]">+ Cubo</Button>
-        <Button size="xs" onClick={() => addGrabbable('sphere')} className="text-[10.5px]">+ Esfera</Button>
+        <Button size="xs" onClick={addObstacle} className="text-[10.5px]">{tr('+ Obstáculo', '+ Obstacle')}</Button>
+        <Button size="xs" onClick={addRamp} className="text-[10.5px]">{tr('+ Rampa 10°', '+ 10° Ramp')}</Button>
+        <Button size="xs" onClick={() => addTerrain('ice')} className="text-[10.5px]">{tr('+ Gelo', '+ Ice')}</Button>
+        <Button size="xs" onClick={() => addTerrain('grass')} className="text-[10.5px]">{tr('+ Grama', '+ Grass')}</Button>
+        <Button size="xs" onClick={() => addGrabbable('cube')} className="text-[10.5px]">{tr('+ Cubo', '+ Cube')}</Button>
+        <Button size="xs" onClick={() => addGrabbable('sphere')} className="text-[10.5px]">{tr('+ Esfera', '+ Sphere')}</Button>
       </div>
 
       {/* Editable obstacles */}
       <div className="flex flex-col gap-1">
-        <span className="text-text-muted text-[11px]">Obstáculos ({editableObstacles.length})</span>
+        <span className="text-text-muted text-[11px]">
+          {tr('Obstáculos', 'Obstacles')} ({editableObstacles.length})
+        </span>
         {editableObstacles.map((o) => (
           <div
             key={o.id}
@@ -128,10 +134,10 @@ export function ArenaEditorPanel({
               {o.id} ({o.position[0].toFixed(1)}, {o.position[2].toFixed(1)})
             </span>
             <div className="flex gap-0.5">
-              <Button size="xs" onClick={() => nudgeObstacle(o.id, -0.2, 0)} title="Mover -X" aria-label={`Mover ${o.id} para -X`} className="px-1.5 py-0.5 text-[10.5px]">←</Button>
-              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0.2, 0)} title="Mover +X" aria-label={`Mover ${o.id} para +X`} className="px-1.5 py-0.5 text-[10.5px]">→</Button>
-              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, 0.2)} title="Mover +Z" aria-label={`Mover ${o.id} para +Z`} className="px-1.5 py-0.5 text-[10.5px]">↑</Button>
-              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, -0.2)} title="Mover -Z" aria-label={`Mover ${o.id} para -Z`} className="px-1.5 py-0.5 text-[10.5px]">↓</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, -0.2, 0)} title={tr('Mover -X', 'Move -X')} aria-label={tr(`Mover ${o.id} para -X`, `Move ${o.id} to -X`)} className="px-1.5 py-0.5 text-[10.5px]">←</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0.2, 0)} title={tr('Mover +X', 'Move +X')} aria-label={tr(`Mover ${o.id} para +X`, `Move ${o.id} to +X`)} className="px-1.5 py-0.5 text-[10.5px]">→</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, 0.2)} title={tr('Mover +Z', 'Move +Z')} aria-label={tr(`Mover ${o.id} para +Z`, `Move ${o.id} to +Z`)} className="px-1.5 py-0.5 text-[10.5px]">↑</Button>
+              <Button size="xs" onClick={() => nudgeObstacle(o.id, 0, -0.2)} title={tr('Mover -Z', 'Move -Z')} aria-label={tr(`Mover ${o.id} para -Z`, `Move ${o.id} to -Z`)} className="px-1.5 py-0.5 text-[10.5px]">↓</Button>
               <Button
                 size="xs"
                 onClick={() =>
@@ -140,8 +146,8 @@ export function ArenaEditorPanel({
                     obstacles: arenaConfig.obstacles.filter((x) => x.id !== o.id),
                   })
                 }
-                title="Remover obstáculo"
-                aria-label={`Remover obstáculo ${o.id}`}
+                title={tr('Remover obstáculo', 'Remove obstacle')}
+                aria-label={tr(`Remover obstáculo ${o.id}`, `Remove obstacle ${o.id}`)}
                 className="px-1.5 py-0.5 text-[10.5px] text-red-400"
               >
                 ×
@@ -154,7 +160,10 @@ export function ArenaEditorPanel({
       {/* Editable grabbables */}
       <div className="flex flex-col gap-1">
         <span className="text-text-muted text-[11px]">
-          Blocos Pegáveis ({arenaConfig.grabbables.length}) · Rampas ({arenaConfig.ramps.length}) · Terrenos ({arenaConfig.terrains.length})
+          {tr(
+            `Blocos Pegáveis (${arenaConfig.grabbables.length}) · Rampas (${arenaConfig.ramps.length}) · Terrenos (${arenaConfig.terrains.length})`,
+            `Grabbables (${arenaConfig.grabbables.length}) · Ramps (${arenaConfig.ramps.length}) · Terrains (${arenaConfig.terrains.length})`,
+          )}
         </span>
         {arenaConfig.grabbables.map((g) => (
           <div
@@ -162,7 +171,7 @@ export function ArenaEditorPanel({
             className="flex items-center justify-between px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]"
           >
             <span className="text-slate-200">
-              {g.shape === 'cube' ? 'Cubo' : 'Esfera'} {g.id}
+              {g.shape === 'cube' ? tr('Cubo', 'Cube') : tr('Esfera', 'Sphere')} {g.id}
             </span>
             <Button
               size="xs"
@@ -172,7 +181,10 @@ export function ArenaEditorPanel({
                   grabbables: arenaConfig.grabbables.filter((x) => x.id !== g.id),
                 })
               }
-              aria-label={`Remover ${g.shape === 'cube' ? 'cubo' : 'esfera'} ${g.id}`}
+              aria-label={tr(
+                `Remover ${g.shape === 'cube' ? 'cubo' : 'esfera'} ${g.id}`,
+                `Remove ${g.shape === 'cube' ? 'cube' : 'sphere'} ${g.id}`,
+              )}
               className="px-1.5 py-0.5 text-[10.5px] text-red-400"
             >
               ×

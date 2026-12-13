@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG, type ComponentType, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
+import { tr } from '../i18n';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
 import {
@@ -169,7 +170,9 @@ export function WorkbenchScene({
             })
             .filter((m): m is [number, number, number] => m !== null);
           setSnapHoleMarkers(markers);
-          onHoverPin(`Encaixe Protoboard: ${snap.contacts.map((c) => c.breadboardPinId).join(' ↔ ')}`);
+          onHoverPin(
+            `${tr('Encaixe Protoboard:', 'Breadboard Snap:')} ${snap.contacts.map((c) => c.breadboardPinId).join(' ↔ ')}`,
+          );
           return;
         }
         setSnapHoleMarkers([]);

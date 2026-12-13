@@ -5,6 +5,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
+import { useI18n } from '../i18n';
 import type { WorkspaceViewMode } from '../projects/projectStore';
 import { resizeCanvasToThumbnail } from '../projects/thumbnail';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
@@ -135,6 +136,7 @@ export function SceneCanvas({
   onHoverPin,
   captureThumbnailRef,
 }: SceneCanvasProps) {
+  const { tr } = useI18n();
   const [dragging, setDragging] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('perspective');
   const [cameraPresetSeq, setCameraPresetSeq] = useState(0);
@@ -424,8 +426,8 @@ export function SceneCanvas({
         >
           {(
             [
-              ['perspective', 'Perspectiva'],
-              ['top', 'Topo 2D'],
+              ['perspective', tr('Perspectiva', 'Perspective')],
+              ['top', tr('Topo 2D', 'Top 2D')],
             ] as const
           ).map(([preset, label]) => (
             <button

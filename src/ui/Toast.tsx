@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { Button } from './Button';
 import { cn } from './cn';
 
@@ -29,6 +30,7 @@ export function Toast({
   onDismiss,
   className,
 }: ToastProps) {
+  const { tr } = useI18n();
   const role = tone === 'error' ? 'alert' : 'status';
   return (
     <div
@@ -57,8 +59,8 @@ export function Toast({
           </Button>
         )}
         {onDismiss && (
-          <Button size="xs" variant="default" aria-label="Fechar aviso" onClick={onDismiss}>
-            Fechar
+          <Button size="xs" variant="default" aria-label={tr('Fechar aviso', 'Dismiss notification')} onClick={onDismiss}>
+            {tr('Fechar', 'Close')}
           </Button>
         )}
       </div>

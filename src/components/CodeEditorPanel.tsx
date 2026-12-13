@@ -1,4 +1,5 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { getLocale, type Locale, tr, useI18n } from '../i18n';
 import {
   type CapabilitiesStatus,
   type CompileCapabilities,
@@ -27,6 +28,7 @@ export function deriveEditorCompileState(
   capabilitiesState: CapabilitiesStatus,
   capabilities: CompileCapabilities | null,
   capabilitiesReason: string | null,
+  locale: Locale = getLocale(),
 ): EditorCompileState {
   const isRpi = board === 'rpi_sbc';
   const isEsp32 = board === 'esp32_devkit' || board === 'esp32_s3';
@@ -51,7 +53,11 @@ export function deriveEditorCompileState(
       compileUnavailable: true,
       boardUnavailable: false,
       allowExtraFiles: !isEsp32,
-      unavailableMessage: 'Verificando disponibilidade do compilador...',
+      unavailableMessage: tr(
+        'Verificando disponibilidade do compilador...',
+        'Checking compiler availability...',
+        locale,
+      ),
       unavailableReason: null,
     };
   }
@@ -64,7 +70,11 @@ export function deriveEditorCompileState(
       compileUnavailable: true,
       boardUnavailable: false,
       allowExtraFiles: !isEsp32,
-      unavailableMessage: 'Compilador não configurado ou indisponível neste ambiente',
+      unavailableMessage: tr(
+        'Compilador não configurado ou indisponível neste ambiente',
+        'Compiler not configured or unavailable in this environment',
+        locale,
+      ),
       unavailableReason: capabilitiesReason,
     };
   }
@@ -79,7 +89,12 @@ export function deriveEditorCompileState(
     boardUnavailable,
     allowExtraFiles: !isEsp32 && (boardCap?.supportsExtraFiles ?? true),
     unavailableMessage: boardUnavailable
-      ? (boardCap?.reason ?? 'Compilação indisponível para esta placa neste servidor.')
+      ? (boardCap?.reason ??
+        tr(
+          'Compilação indisponível para esta placa neste servidor.',
+          'Compilation unavailable for this board on this server.',
+          locale,
+        ))
       : null,
     unavailableReason: null,
   };
@@ -107,7 +122,7 @@ interface CodeEditorPanelProps {
   ) => void;
 }
 
-const BOARD_LABELS: Record<McuBoardType, string> = {
+const BOARD_LABELS_PT: Record<McuBoardType, string> = {
   arduino_uno: 'Código Arduino Uno (.ino → .hex)',
   arduino_nano: 'Código Arduino Nano (.ino → .hex)',
   arduino_mega: 'Código Arduino Mega 2560 (.ino → .hex)',
@@ -116,6 +131,17 @@ const BOARD_LABELS: Record<McuBoardType, string> = {
   esp32_devkit: 'Código ESP32 (.ino → .wasm)',
   esp32_s3: 'Código ESP32-S3 (.ino → .wasm)',
   rpi_sbc: 'Script Python Raspberry Pi (offline)',
+};
+
+const BOARD_LABELS_EN: Record<McuBoardType, string> = {
+  arduino_uno: 'Arduino Uno Code (.ino → .hex)',
+  arduino_nano: 'Arduino Nano Code (.ino → .hex)',
+  arduino_mega: 'Arduino Mega 2560 Code (.ino → .hex)',
+  rpi_pico: 'Raspberry Pi Pico Code (.ino → .uf2)',
+  rpi_pico_w: 'Raspberry Pi Pico W Code (.ino → .uf2)',
+  esp32_devkit: 'ESP32 Code (.ino → .wasm)',
+  esp32_s3: 'ESP32-S3 Code (.ino → .wasm)',
+  rpi_sbc: 'Raspberry Pi Python Script (offline)',
 };
 
 export function CodeEditorPanel({
@@ -134,6 +160,7 @@ export function CodeEditorPanel({
   onFilesChange,
   onCompiledBinary,
 }: CodeEditorPanelProps) {
+  const { locale, isEn, tr: t } = useI18n();
   const mainFileName = board === 'rpi_sbc' ? 'main.py' : 'sketch.ino';
   const extraNames = Object.keys(files);
   const [activeFile, setActiveFile] = useState<string>(mainFileName);
@@ -180,7 +207,7 @@ export function CodeEditorPanel({
     allowExtraFiles,
     unavailableMessage,
     unavailableReason,
-  } = deriveEditorCompileState(board, capabilitiesState, capabilities, capabilitiesReason);
+  } = deriveEditorCompileState(board, capabilitiesState, capabilities, capabilitiesReason, locale);
 
   const handleRetryCapabilities = useCallback(() => {
     setCapsSnapshot({ status: 'loading', capabilities: null, reason: null });
@@ -237,15 +264,15 @@ export function CodeEditorPanel({
         ok: false,
         text:
           board === 'rpi_sbc'
-            ? 'Nome inválido. Use ex: helpers.py'
-            : 'Nome inválido. Use ex: config.h ou sensors.cpp',
+            ? t('Nome inválido. Use ex: helpers.py', 'Invalid filename. E.g.: helpers.py')
+            : t('Nome inválido. Use ex: config.h ou sensors.cpp', 'Invalid filename. E.g.: config.h or sensors.cpp'),
       });
       return;
     }
     const starter =
       board === 'rpi_sbc'
-        ? `# Módulo auxiliar ${fname}\ndef helper(x):\n    return x\n`
-        : `#pragma once\n// Header auxiliar ${fname}\n`;
+        ? t(`# Módulo auxiliar ${fname}\ndef helper(x):\n    return x\n`, `# Helper module ${fname}\ndef helper(x):\n    return x\n`)
+        : t(`#pragma once\n// Header auxiliar ${fname}\n`, `#pragma once\n// Helper header ${fname}\n`);
     onFilesChange({ ...files, [fname]: files[fname] ?? starter });
     setActiveFile(fname);
     setNewFileName('');
@@ -269,13 +296,19 @@ export function CodeEditorPanel({
     if (board === 'rpi_sbc') {
       const [srcHash, binHash] = await Promise.all([computeSourceHash(code, files), sha256Hex(code)]);
       onCompiledBinary(code, 'py', srcHash, binHash);
-      setStatus({ ok: true, text: 'Script Python (+ módulos) carregado na Raspberry Pi SBC' });
+      setStatus({
+        ok: true,
+        text: tr('Script Python (+ módulos) carregado na Raspberry Pi SBC', 'Python script (+ modules) loaded on Raspberry Pi SBC'),
+      });
       return true;
     }
     if (capabilitiesState !== 'ready' || compileUnavailable) {
       setStatus({
         ok: false,
-        text: unavailableReason ?? unavailableMessage ?? 'Compilação indisponível neste servidor.',
+        text:
+          unavailableReason ??
+          unavailableMessage ??
+          tr('Compilação indisponível neste servidor.', 'Compilation unavailable on this server.'),
       });
       return false;
     }
@@ -302,8 +335,8 @@ export function CodeEditorPanel({
       setStatus({
         ok: true,
         text: result.cached
-          ? `Carregado do cache SHA-256 em ${ms} ms`
-          : `Compilado (${result.format.toUpperCase()}) em ${ms} ms`,
+          ? tr(`Carregado do cache SHA-256 em ${ms} ms`, `Loaded from SHA-256 cache in ${ms} ms`)
+          : tr(`Compilado (${result.format.toUpperCase()}) em ${ms} ms`, `Compiled (${result.format.toUpperCase()}) in ${ms} ms`),
       });
       return true;
     } finally {
@@ -325,7 +358,7 @@ export function CodeEditorPanel({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex justify-between items-center gap-1.5">
-        <span className="text-[11px] text-text-muted">{BOARD_LABELS[board]}</span>
+        <span className="text-[11px] text-text-muted">{(isEn ? BOARD_LABELS_EN : BOARD_LABELS_PT)[board]}</span>
         <div className="flex gap-1">
           {compiling && (
             <Button
@@ -333,7 +366,7 @@ export function CodeEditorPanel({
               onClick={handleCancelCompile}
               className="border-danger bg-red-950 text-red-200 text-[11px]"
             >
-              Cancelar
+              {t('Cancelar', 'Cancel')}
             </Button>
           )}
           <Button
@@ -352,7 +385,11 @@ export function CodeEditorPanel({
               !isRpi && (compiling || compileUnavailable) && 'bg-border-strong text-text-muted border-transparent',
             )}
           >
-            {compiling ? 'Compilando...' : board === 'rpi_sbc' ? 'Aplicar Python' : 'Compilar & Carregar'}
+            {compiling
+              ? t('Compilando...', 'Compiling...')
+              : board === 'rpi_sbc'
+                ? t('Aplicar Python', 'Apply Python')
+                : t('Compilar & Carregar', 'Compile & Upload')}
           </Button>
         </div>
       </div>
@@ -362,7 +399,7 @@ export function CodeEditorPanel({
           role="status"
           className="px-2 py-1 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary"
         >
-          Verificando disponibilidade do compilador...
+          {t('Verificando disponibilidade do compilador...', 'Checking compiler availability...')}
         </div>
       )}
 
@@ -372,17 +409,23 @@ export function CodeEditorPanel({
           className="px-2 py-1.5 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary flex flex-col gap-1"
         >
           <div className="font-medium text-text-primary">
-            Compilador não configurado ou indisponível neste ambiente
+            {t(
+              'Compilador não configurado ou indisponível neste ambiente',
+              'Compiler not configured or unavailable in this environment',
+            )}
           </div>
           {capabilitiesReason && (
             <div className="text-[10.5px] text-text-muted">{capabilitiesReason}</div>
           )}
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-[10.5px] text-text-muted">
-              Presets e carregamento manual continuam disponíveis.
+              {t(
+                'Presets e carregamento manual continuam disponíveis.',
+                'Presets and manual binary upload remain available.',
+              )}
             </span>
             <Button size="xs" onClick={handleRetryCapabilities}>
-              Tentar novamente
+              {t('Tentar novamente', 'Retry')}
             </Button>
           </div>
         </div>
@@ -399,7 +442,10 @@ export function CodeEditorPanel({
 
       {binarySource === 'handwritten' && !isDirty && (
         <div className="px-2 py-1 rounded text-[11px] bg-blue-950 border border-blue-700 text-blue-200">
-          Preset com binário manual (equivalente didático ao código abaixo).
+          {t(
+            'Preset com binário manual (equivalente didático ao código abaixo).',
+            'Preset with handwritten binary (didactic equivalent of the code below).',
+          )}
         </div>
       )}
 
@@ -408,7 +454,10 @@ export function CodeEditorPanel({
           role="status"
           className="px-2 py-1.5 rounded text-[11px] bg-amber-950 border border-warning text-amber-200"
         >
-          Você editou o código. Compile para executar a versão nova.
+          {t(
+            'Você editou o código. Compile para executar a versão nova.',
+            'You edited the code. Compile to run the new version.',
+          )}
         </div>
       )}
 
@@ -453,8 +502,8 @@ export function CodeEditorPanel({
                   variant="ghost"
                   size="xs"
                   onClick={() => handleRemoveExtraFile(fname)}
-                  title={`Remover ${fname}`}
-                  aria-label={`Remover ${fname}`}
+                  title={t(`Remover ${fname}`, `Remove ${fname}`)}
+                  aria-label={t(`Remover ${fname}`, `Remove ${fname}`)}
                   className="text-red-400 text-[10px] px-0.5 py-0"
                 >
                   ×
@@ -467,10 +516,10 @@ export function CodeEditorPanel({
           <button
             type="button"
             onClick={() => setAddingFile(true)}
-            title={board === 'rpi_sbc' ? 'Adicionar módulo .py' : 'Adicionar arquivo .h / .cpp'}
+            title={board === 'rpi_sbc' ? t('Adicionar módulo .py', 'Add .py module') : t('Adicionar arquivo .h / .cpp', 'Add .h / .cpp file')}
             className="px-1.5 py-0.5 rounded border border-dashed border-slate-600 bg-transparent text-text-muted text-[10.5px] cursor-pointer"
           >
-            + Arquivo
+            {t('+ Arquivo', '+ File')}
           </button>
         )}
       </div>
@@ -479,7 +528,7 @@ export function CodeEditorPanel({
         <div className="flex gap-1">
           <input
             type="text"
-            aria-label="Nome do novo arquivo"
+            aria-label={t('Nome do novo arquivo', 'New filename')}
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             onKeyDown={(e) => {
@@ -490,12 +539,12 @@ export function CodeEditorPanel({
             className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-surface-deep border border-accent text-text-primary text-[11px] font-mono"
           />
           <Button variant="primary" size="xs" onClick={handleCreateExtraFile} className="text-[10.5px]">
-            Criar
+            {t('Criar', 'Create')}
           </Button>
           <IconButton
             size="xs"
             onClick={() => setAddingFile(false)}
-            aria-label="Cancelar novo arquivo"
+            aria-label={t('Cancelar novo arquivo', 'Cancel new file')}
             className="text-[10.5px] text-text-muted"
           >
             ×
@@ -504,7 +553,7 @@ export function CodeEditorPanel({
       )}
 
       <textarea
-        aria-label={`Editor de código (${activeFile})`}
+        aria-label={t(`Editor de código (${activeFile})`, `Code editor (${activeFile})`)}
         value={activeContent}
         onChange={(e) => handleEditorChange(e.target.value)}
         spellCheck={false}
@@ -524,7 +573,7 @@ export function CodeEditorPanel({
             disabled={compileUnavailable}
             onChange={(e) => onAutoCompileOnRunChange(e.target.checked)}
           />
-          Compilar automaticamente ao rodar
+          {t('Compilar automaticamente ao rodar', 'Auto-compile on Play')}
         </label>
       )}
       {status && (

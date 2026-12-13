@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import type { ChallengeDefinition, ChallengeEvaluation } from '../tutorials/challenge';
 import { Badge, Button, IconButton, Panel, cn } from '../ui';
 
@@ -14,18 +15,20 @@ export function ChallengeOverlay({
   onExportResult,
   onClose,
 }: ChallengeOverlayProps) {
+  const { tr } = useI18n();
   if (!challenge || !evaluation) return null;
 
   return (
     <aside
-      aria-label="Modo Desafio"
+      aria-label={tr('Modo Desafio', 'Challenge Mode')}
       className="absolute bottom-14 right-3 z-20 w-[330px] max-w-[calc(100%-24px)]"
     >
       <Panel className="p-3 bg-surface-deep/95 border border-warning/70 shadow-xl gap-2 text-xs">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="text-[10.5px] font-semibold text-warning uppercase">
-              Modo Desafio · {evaluation.passedCount}/{evaluation.totalCount} critérios
+              {tr('Modo Desafio', 'Challenge Mode')} · {evaluation.passedCount}/{evaluation.totalCount}{' '}
+              {tr('critérios', 'criteria')}
             </div>
             <div className="text-[13px] font-bold text-text-primary mt-0.5">{challenge.title}</div>
           </div>
@@ -33,8 +36,8 @@ export function ChallengeOverlay({
             variant="ghost"
             size="xs"
             onClick={onClose}
-            aria-label="Fechar desafio"
-            title="Fechar desafio"
+            aria-label={tr('Fechar desafio', 'Close challenge')}
+            title={tr('Fechar desafio', 'Close challenge')}
           >
             ×
           </IconButton>
@@ -61,10 +64,10 @@ export function ChallengeOverlay({
 
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle">
           <Badge tone={evaluation.allPassed ? 'success' : 'warning'}>
-            {evaluation.allPassed ? 'Desafio Completo!' : 'Em progresso'}
+            {evaluation.allPassed ? tr('Desafio Completo!', 'Challenge Complete!') : tr('Em progresso', 'In progress')}
           </Badge>
           <Button size="xs" variant="primary" onClick={onExportResult}>
-            Exportar Resultado (.json)
+            {tr('Exportar Resultado (.json)', 'Export Result (.json)')}
           </Button>
         </div>
       </Panel>

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId } from 'react';
+import { useI18n } from '../i18n';
 import { cn } from './cn';
 import { IconButton } from './IconButton';
 
@@ -11,6 +12,7 @@ export interface DialogProps {
 }
 
 export function Dialog({ open, onClose, title, children, className }: DialogProps) {
+  const { tr } = useI18n();
   const titleId = useId();
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function Dialog({ open, onClose, title, children, className }: DialogProp
           <h2 id={titleId} className="m-0 text-sm font-semibold text-accent">
             {title}
           </h2>
-          <IconButton aria-label="Fechar janela" onClick={onClose}>
+          <IconButton aria-label={tr('Fechar janela', 'Close dialog')} onClick={onClose}>
             ✕
           </IconButton>
         </div>
