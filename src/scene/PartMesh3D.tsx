@@ -5,6 +5,7 @@ import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/c
 import type { SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { GltfPart } from './parts/GltfPart';
+import { getGlbSilkOverlay } from './parts/pcbTextures';
 import { SmokePuff } from './parts/PassiveMeshes';
 import { ProceduralPartBody } from './parts/ProceduralPartBody';
 
@@ -74,6 +75,10 @@ export function PartMesh3D({
     () => (highlighted ? '#f59e0b' : selected ? '#38bdf8' : undefined),
     [highlighted, selected],
   );
+  const glbSilk = useMemo(
+    () => (def.modelUrl ? getGlbSilkOverlay(def) : null),
+    [def],
+  );
 
   return (
     <group
@@ -119,6 +124,26 @@ export function PartMesh3D({
             onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null)
           }
         />
+      )}
+
+      {/* Crisp PCB silkscreen pin/port labels aligned to catalog coordinates */}
+      {glbSilk && (
+        <mesh
+          position={[0, glbSilk.yM, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          raycast={() => null}
+          userData={{ ignoreInspection: true }}
+        >
+          <planeGeometry args={[glbSilk.widthM, glbSilk.depthM]} />
+          <meshBasicMaterial
+            map={glbSilk.texture}
+            transparent
+            alphaTest={0.05}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+          />
+        </mesh>
       )}
 
       {heatRatio > 0.04 && (

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ComponentDefinition, ComponentType } from '../../catalog/components';
 
 const cache = new Map<string, THREE.CanvasTexture>();
 
@@ -392,4 +393,190 @@ export function getRpiSbcSilkTexture(): THREE.CanvasTexture {
     ctx.fillText('USB-C', 110, 610);
     ctx.fillText('HDMI', 300, 610);
   });
+}
+
+const GLB_SILK_Y_BY_TYPE: Partial<Record<ComponentType, number>> = {
+  arduino_uno: 0.00634,
+  arduino_nano: 0.00524,
+  arduino_mega: 0.00634,
+  rpi_pico: 0.00444,
+  rpi_pico_w: 0.00444,
+  esp32_devkit: 0.00484,
+  esp32_s3: 0.00484,
+  rpi_sbc: 0.00484,
+  breadboard: 0.00604,
+};
+
+function shortPinLabel(id: string, label: string): string {
+  if (id === 'GND_TOP' || id === 'GND_R') return 'GND';
+  if (label.startsWith('VBUS')) return 'VBUS';
+  if (label.startsWith('VIN')) return 'VIN';
+  const paren = /^([A-Za-z0-9_+]+)\s*\(/.exec(label);
+  return paren ? paren[1] : label;
+}
+
+export interface GlbSilkOverlaySpec {
+  texture: THREE.CanvasTexture;
+  widthM: number;
+  depthM: number;
+  yM: number;
+}
+
+/**
+ * Generates a transparent CanvasTexture PCB silkscreen aligned 1:1 with `def.pins`
+ * so every port, pin name (GND, 5V, D0..D13, A0..A5, GP0..28, + / -, 1..30)
+ * stays crisp and readable on top of `.glb` hardware models at zero extra triangle cost.
+ */
+export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec | null {
+  const yM = GLB_SILK_Y_BY_TYPE[def.type];
+  if (yM === undefined) return null;
+
+  const [wM, , dM] = def.size;
+  const pxPerM = 12000; // ~12 px/mm
+  const widthPx = Math.max(512, Math.round(wM * pxPerM));
+  const heightPx = Math.max(256, Math.round(dM * pxPerM));
+
+  const texture = makeTexture(`glb-silk-${def.type}`, widthPx, heightPx, (ctx, w, h) => {
+    const toPx = (xM: number, zM: number): [number, number] => [
+      ((xM + wM / 2) / wM) * w,
+      ((zM + dM / 2) / dM) * h,
+    ];
+
+    if (def.type === 'breadboard') {
+      ctx.font = 'bold 16px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#1e293b';
+      for (let c = 1; c <= 30; c++) {
+        const xM = -0.0725 + (c - 1) * 0.005;
+        const [px, pyTop] = toPx(xM, -0.0174);
+        const [, pyBot] = toPx(xM, 0.0205);
+        if (c === 1 || c % 5 === 0) {
+          ctx.fillText(String(c), px, pyTop);
+          ctx.fillText(String(c), px, pyBot);
+        }
+      }
+      const rows = [
+        { l: 'a', z: -0.0144 },
+        { l: 'b', z: -0.0112 },
+        { l: 'c', z: -0.008 },
+        { l: 'd', z: -0.0048 },
+        { l: 'e', z: -0.0016 },
+        { l: 'f', z: 0.0048 },
+        { l: 'g', z: 0.008 },
+        { l: 'h', z: 0.0112 },
+        { l: 'i', z: 0.0144 },
+        { l: 'j', z: 0.0176 },
+      ];
+      ctx.font = 'bold 12px monospace';
+      rows.forEach((r) => {
+        const [lx, ly] = toPx(-0.0768, r.z);
+        const [rx] = toPx(0.0768, r.z);
+        ctx.fillText(r.l, lx, ly);
+        ctx.fillText(r.l, rx, ly);
+      });
+      ctx.font = 'bold 16px monospace';
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText('+', ...toPx(-0.0772, -0.028));
+      ctx.fillText('+', ...toPx(-0.0772, 0.023));
+      ctx.fillStyle = '#2563eb';
+      ctx.fillText('-', ...toPx(-0.0772, -0.023));
+      ctx.fillText('-', ...toPx(-0.0772, 0.028));
+      return;
+    }
+
+    // Subtle silkscreen border
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+
+    const compact = dM < 0.034;
+    ctx.font = compact ? 'bold 12px monospace' : 'bold 17px monospace';
+    ctx.textBaseline = 'middle';
+
+    // Draw every pin label aligned to its exact catalog header position
+    for (const pin of def.pins) {
+      const [px, py] = toPx(pin.localPos[0], pin.localPos[2]);
+      const lbl = shortPinLabel(pin.id, pin.label);
+      ctx.fillStyle =
+        pin.role === 'power_5v' || pin.role === 'power_3v3' || pin.role === 'power_vbat'
+          ? '#fca5a5'
+          : pin.role === 'gnd'
+            ? '#cbd5e1'
+            : pin.role === 'pwm'
+              ? '#fde047'
+              : '#f8fafc';
+
+      const isRightHeader = def.type === 'arduino_mega' && pin.localPos[0] > 0.04;
+      if (isRightHeader) {
+        ctx.textAlign = 'right';
+        ctx.fillText(lbl, px - 26, py);
+        continue;
+      }
+
+      const isTopEdge = pin.localPos[2] < 0;
+      const isShieldBoard = def.type === 'esp32_devkit' || def.type === 'esp32_s3';
+      const inwardOffsetPx =
+        def.type === 'rpi_sbc'
+          ? pin.localPos[2] < -0.022
+            ? -24
+            : 26
+          : isShieldBoard
+            ? isTopEdge
+              ? 24
+              : -24
+            : isTopEdge
+              ? 34
+              : -34;
+      if (def.type === 'rpi_sbc' && pin.localPos[2] < -0.022) {
+        // Outer row of 40-pin RPi header sits near top border
+        ctx.save();
+        ctx.translate(px, py - 18);
+        ctx.rotate(-Math.PI / 2);
+        ctx.textAlign = 'left';
+        ctx.fillText(lbl, 0, 0);
+        ctx.restore();
+        continue;
+      }
+
+      ctx.save();
+      ctx.translate(px, py + inwardOffsetPx);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = isTopEdge ? 'right' : 'left';
+      ctx.fillText(lbl, 0, 0);
+      ctx.restore();
+    }
+
+    // Board section & port captions
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 14px monospace';
+    if (def.type === 'arduino_uno') {
+      ctx.fillText('DIGITAL (PWM~)', ...toPx(-0.008, -0.0135));
+      ctx.fillText('POWER', ...toPx(-0.018, 0.0125));
+      ctx.fillText('ANALOG IN', ...toPx(0.017, 0.0125));
+      ctx.fillText('USB', ...toPx(-0.0345, -0.001));
+      ctx.fillText('RST', ...toPx(-0.037, -0.0145));
+      ctx.fillText('ON', ...toPx(0.030, 0.0115));
+    } else if (def.type === 'arduino_mega') {
+      ctx.fillText('DIGITAL / PWM~ / COMM', ...toPx(-0.008, -0.0135));
+      ctx.fillText('POWER', ...toPx(-0.038, 0.0125));
+      ctx.fillText('ANALOG IN', ...toPx(0.008, 0.0125));
+      ctx.fillText('RST', ...toPx(-0.047, -0.014));
+    } else if (def.type === 'rpi_sbc') {
+      ctx.fillText('GPIO 40-PIN', ...toPx(-0.005, -0.012));
+      ctx.fillText('ETH', ...toPx(0.037, -0.008));
+      ctx.fillText('USB-A', ...toPx(0.037, 0.010));
+      ctx.fillText('USB-C', ...toPx(-0.034, 0.0235));
+      ctx.fillText('HDMI', ...toPx(-0.008, 0.0235));
+    } else if (def.type === 'rpi_pico' || def.type === 'rpi_pico_w') {
+      ctx.fillText('BOOTSEL', ...toPx(-0.017, -0.006));
+      ctx.fillText('USB', ...toPx(-0.031, 0.0));
+    } else if (def.type === 'esp32_devkit' || def.type === 'esp32_s3') {
+      ctx.fillText('EN', ...toPx(-0.025, -0.003));
+      ctx.fillText('BOOT', ...toPx(-0.025, 0.003));
+    }
+  });
+
+  return { texture, widthM: wM, depthM: dM, yM };
 }
