@@ -112,6 +112,17 @@ export class VirtualMqttBroker {
     return copy;
   }
 
+  getAllSubscriptions(): string[] {
+    const filters = new Set<string>();
+    for (const s of this.sessions) {
+      for (const f of s.subs) filters.add(f);
+    }
+    for (const c of this.localClients) {
+      for (const f of c.subs) filters.add(f);
+    }
+    return Array.from(filters);
+  }
+
   handleSocket(socket: Esp32Socket) {
     socket.accept();
     const session: ClientSession = { socket, buffer: [], subs: new Set() };
