@@ -208,16 +208,39 @@ export function PartMesh3D({
                 <sphereGeometry args={[hitRadius, 8, 8]} />
                 <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
-              <mesh raycast={() => null}>
-                <sphereGeometry args={[visualRadius, 10, 10]} />
-                <meshStandardMaterial
-                  color={color}
-                  metalness={0.65}
-                  roughness={0.25}
-                  emissive={isWireOrigin ? '#22c55e' : isPinHighlighted ? '#f59e0b' : isHov ? '#38bdf8' : '#000000'}
-                  emissiveIntensity={isWireOrigin || isPinHighlighted ? 1.4 : 0.8}
-                />
-              </mesh>
+              {def.modelUrl ? (
+                (isHov || isPinHighlighted || isWireOrigin || wiringActive || isCoarsePointer) && (
+                  <mesh
+                    position={[0, 0.0005, 0]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    raycast={() => null}
+                  >
+                    <ringGeometry
+                      args={[
+                        isHov || isPinHighlighted || isWireOrigin ? 0.0011 : 0.0008,
+                        isHov || isPinHighlighted || isWireOrigin ? 0.0021 : 0.0014,
+                        16,
+                      ]}
+                    />
+                    <meshBasicMaterial
+                      color={color}
+                      transparent
+                      opacity={isHov || isPinHighlighted || isWireOrigin ? 0.95 : 0.45}
+                    />
+                  </mesh>
+                )
+              ) : (
+                <mesh raycast={() => null}>
+                  <sphereGeometry args={[visualRadius, 10, 10]} />
+                  <meshStandardMaterial
+                    color={color}
+                    metalness={0.65}
+                    roughness={0.25}
+                    emissive={isWireOrigin ? '#22c55e' : isPinHighlighted ? '#f59e0b' : isHov ? '#38bdf8' : '#000000'}
+                    emissiveIntensity={isWireOrigin || isPinHighlighted ? 1.4 : 0.8}
+                  />
+                </mesh>
+              )}
             </group>
           );
         })}
