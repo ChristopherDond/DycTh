@@ -443,14 +443,14 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
     ];
 
     if (def.type === 'breadboard') {
-      ctx.font = 'bold 16px monospace';
+      ctx.font = 'bold 20px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#0f172a';
       for (let c = 1; c <= 30; c++) {
         const xM = -0.0725 + (c - 1) * 0.005;
-        const [px, pyTop] = toPx(xM, -0.0174);
-        const [, pyBot] = toPx(xM, 0.0205);
+        const [px, pyTop] = toPx(xM, -0.0176);
+        const [, pyBot] = toPx(xM, 0.0204);
         if (c === 1 || c % 5 === 0) {
           ctx.fillText(String(c), px, pyTop);
           ctx.fillText(String(c), px, pyBot);
@@ -468,14 +468,14 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
         { l: 'i', z: 0.0144 },
         { l: 'j', z: 0.0176 },
       ];
-      ctx.font = 'bold 12px monospace';
+      ctx.font = 'bold 16px monospace';
       rows.forEach((r) => {
         const [lx, ly] = toPx(-0.0768, r.z);
         const [rx] = toPx(0.0768, r.z);
         ctx.fillText(r.l, lx, ly);
         ctx.fillText(r.l, rx, ly);
       });
-      ctx.font = 'bold 16px monospace';
+      ctx.font = 'bold 24px monospace';
       ctx.fillStyle = '#dc2626';
       ctx.fillText('+', ...toPx(-0.0772, -0.028));
       ctx.fillText('+', ...toPx(-0.0772, 0.023));
@@ -486,12 +486,12 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
     }
 
     // Subtle silkscreen border
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+    ctx.lineWidth = 2.5;
     ctx.strokeRect(8, 8, w - 16, h - 16);
 
     const compact = dM < 0.034;
-    ctx.font = compact ? 'bold 12px monospace' : 'bold 17px monospace';
+    ctx.font = compact ? 'bold 16px monospace' : 'bold 21px monospace';
     ctx.textBaseline = 'middle';
 
     // Draw every pin label aligned to its exact catalog header position
@@ -548,9 +548,9 @@ export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec 
     }
 
     // Board section & port captions
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
-    ctx.font = 'bold 14px monospace';
+    ctx.font = 'bold 18px monospace';
     if (def.type === 'arduino_uno') {
       ctx.fillText('DIGITAL (PWM~)', ...toPx(-0.008, -0.0135));
       ctx.fillText('POWER', ...toPx(-0.018, 0.0125));
