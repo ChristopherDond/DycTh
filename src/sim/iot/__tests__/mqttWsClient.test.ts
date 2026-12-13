@@ -107,6 +107,8 @@ function makeSnapshot(partial: Partial<SimTickSnapshot> = {}): SimTickSnapshot {
     iotEvents: [],
     serialLines: [],
     diagnostics: [],
+    thermalStates: {},
+    ambientTempC: 25,
     ...partial,
   };
 }

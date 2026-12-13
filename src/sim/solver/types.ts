@@ -16,7 +16,8 @@ export interface CircuitFault {
     | 'led_overcurrent'
     | 'pin_overcurrent'
     | 'reverse_polarity'
-    | 'power_overload';
+    | 'power_overload'
+    | 'overheating';
   componentId?: string;
   message: string;
   explanation?: string;
@@ -150,6 +151,8 @@ export interface SolvedCircuit {
   >;
   /** Estimated total load vs available supply current in mA */
   powerBudget: PowerBudget;
+  /** Estimated instantaneous power dissipation (W) per componentId (Etapa D) */
+  componentPowerW: Record<string, number>;
 }
 
 export interface NodeMeasurement {

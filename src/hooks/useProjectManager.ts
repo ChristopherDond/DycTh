@@ -15,6 +15,7 @@ import {
 } from '../projects/projectStore';
 import { type ArenaConfig, createDefaultArenaConfig } from '../scene/arenaConfig';
 import type { SimBridge } from '../sim/simBridge';
+import { DEFAULT_AMBIENT_TEMP_C } from '../sim/thermal';
 
 export interface AlertBannerState {
   title: string;
@@ -87,6 +88,7 @@ export function useProjectManager({
       const clonedWires = structuredClone(proj.wires);
       resetHistory({ components: clonedComps, wires: clonedWires });
       onProjectLoaded(clonedComps[0]?.id ?? null);
+      bridge.setAmbientTempC(proj.ambientTempC ?? DEFAULT_AMBIENT_TEMP_C);
       bridge.syncCircuit(clonedComps, clonedWires, true);
     },
     [bridge, resetHistory, onProjectLoaded],
@@ -117,6 +119,7 @@ export function useProjectManager({
       components: structuredClone(components),
       wires: structuredClone(wires),
       arenaConfig: structuredClone(arenaConfig),
+      ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     try {
       const next = await saveProjectToStorage(proj);
@@ -143,6 +146,7 @@ export function useProjectManager({
       components,
       wires,
       arenaConfig,
+      ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     const copy = duplicateProject(current, uid('proj'));
     try {
@@ -184,6 +188,7 @@ export function useProjectManager({
       components,
       wires,
       arenaConfig,
+      ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
