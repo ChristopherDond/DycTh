@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
 import type { WorkspaceViewMode } from '../projects/projectStore';
+import { resizeCanvasToThumbnail } from '../projects/thumbnail';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import {
   type ArenaConfig,
@@ -51,6 +52,7 @@ interface SceneCanvasProps {
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
+  captureThumbnailRef?: React.MutableRefObject<(() => string | null) | null>;
 }
 
 const WORKBENCH_TEST_BLOCKS: ArenaGrabbable[] = [
@@ -85,6 +87,28 @@ function WorkbenchCameraRig({
   return null;
 }
 
+function ThumbnailCaptureBridge({
+  captureRef,
+}: {
+  captureRef: React.MutableRefObject<(() => string | null) | null>;
+}) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    captureRef.current = () => {
+      try {
+        gl.render(scene, camera);
+        return resizeCanvasToThumbnail(gl.domElement);
+      } catch {
+        return null;
+      }
+    };
+    return () => {
+      captureRef.current = null;
+    };
+  }, [gl, scene, camera, captureRef]);
+  return null;
+}
+
 export function SceneCanvas({
   viewMode,
   components,
@@ -109,6 +133,7 @@ export function SceneCanvas({
   onButtonPress,
   onKeypadPress,
   onHoverPin,
+  captureThumbnailRef,
 }: SceneCanvasProps) {
   const [dragging, setDragging] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('perspective');
@@ -188,6 +213,7 @@ export function SceneCanvas({
         camera={{ position: cameraPos, fov: 48, near: 0.01, far: 40 }}
       >
         <color attach="background" args={['#0b1120']} />
+        {captureThumbnailRef && <ThumbnailCaptureBridge captureRef={captureThumbnailRef} />}
         <ambientLight intensity={0.45} />
         <directionalLight
           position={viewMode === 'workbench' ? [0.4, 0.85, 0.5] : [4, 6, 3]}

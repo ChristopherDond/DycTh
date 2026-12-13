@@ -9,8 +9,9 @@ import type { SimProject } from './projectStore';
 export const LEGACY_STORAGE_KEY = 'dycth_saved_projects_v1';
 const FALLBACK_PROJECTS_KEY = 'dycth_saved_projects_v2';
 const FALLBACK_BINARIES_KEY = 'dycth_binary_cache_v1';
+const FALLBACK_THUMBNAILS_KEY = 'dycth_thumbnails_v1';
 const IDB_NAME = 'dycth_db';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 
 export class StorageQuotaError extends Error {
   constructor(cause?: unknown) {
@@ -20,20 +21,61 @@ export class StorageQuotaError extends Error {
   }
 }
 
+export type StoredProjectRow = SimProject & { _savedOrder?: number; _updatedAt?: number };
+
+export interface SavedProjectEntry {
+  project: SimProject;
+  updatedAt: number;
+  thumbnail: string | null;
+}
+
+export interface SaveProjectOptions {
+  thumbnail?: string | null;
+  updatedAt?: number;
+}
+
+export interface ImportProjectEntry {
+  project: SimProject;
+  thumbnail?: string | null;
+  updatedAt?: number;
+}
+
 export interface ProjectStorageBackend {
   getAllProjects(): Promise<unknown[]>;
-  putProject(project: SimProject & { _savedOrder?: number }): Promise<void>;
+  putProject(project: StoredProjectRow): Promise<void>;
   deleteProject(id: string): Promise<void>;
   getBinary(hash: string): Promise<string | null>;
   putBinary(hash: string, content: string): Promise<void>;
+  getThumbnail(id: string): Promise<string | null>;
+  putThumbnail(id: string, dataUrl: string): Promise<void>;
+  deleteThumbnail(id: string): Promise<void>;
+  getAllThumbnails(): Promise<Record<string, string>>;
+}
+
+export interface ProjectRepositoryOptions {
+  requestPersist?: () => Promise<boolean> | boolean;
+  now?: () => number;
 }
 
 export interface ProjectRepository {
   list(): Promise<SimProject[]>;
-  save(project: SimProject): Promise<SimProject[]>;
+  listEntries(): Promise<SavedProjectEntry[]>;
+  save(project: SimProject, options?: SaveProjectOptions): Promise<SimProject[]>;
   remove(id: string): Promise<SimProject[]>;
   getBinary(hash: string): Promise<string | null>;
   putBinary(hash: string, content: string): Promise<void>;
+  getThumbnail(id: string): Promise<string | null>;
+  putThumbnail(id: string, dataUrl: string): Promise<void>;
+  deleteThumbnail(id: string): Promise<void>;
+  getAllThumbnails(): Promise<Record<string, string>>;
+  importEntries(entries: ImportProjectEntry[]): Promise<SavedProjectEntry[]>;
+}
+
+function defaultRequestStoragePersist(): Promise<boolean> {
+  if (typeof navigator === 'undefined') return Promise.resolve(false);
+  const persist = navigator.storage?.persist;
+  if (typeof persist !== 'function') return Promise.resolve(false);
+  return persist.call(navigator.storage).catch(() => false);
 }
 
 function isQuotaError(err: unknown): boolean {
@@ -66,6 +108,7 @@ export function createIndexedDbBackend(factory: IDBFactory = globalThis.indexedD
           const db = req.result;
           if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('binaries')) db.createObjectStore('binaries', { keyPath: 'hash' });
+          if (!db.objectStoreNames.contains('thumbnails')) db.createObjectStore('thumbnails', { keyPath: 'id' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => {
@@ -76,8 +119,11 @@ export function createIndexedDbBackend(factory: IDBFactory = globalThis.indexedD
     }
     return dbPromise;
   };
-  const tx = async <T>(store: 'projects' | 'binaries', mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>) =>
-    wrapQuota(async () => idbReq(run((await open()).transaction(store, mode).objectStore(store))));
+  const tx = async <T>(
+    store: 'projects' | 'binaries' | 'thumbnails',
+    mode: IDBTransactionMode,
+    run: (s: IDBObjectStore) => IDBRequest<T>,
+  ) => wrapQuota(async () => idbReq(run((await open()).transaction(store, mode).objectStore(store))));
 
   return {
     getAllProjects: () => tx('projects', 'readonly', (s) => s.getAll()),
@@ -88,6 +134,22 @@ export function createIndexedDbBackend(factory: IDBFactory = globalThis.indexedD
       return row?.content ?? null;
     },
     putBinary: async (hash, content) => { await tx('binaries', 'readwrite', (s) => s.put({ hash, content })); },
+    getThumbnail: async (id) => {
+      const row = await tx<{ id: string; dataUrl: string } | undefined>('thumbnails', 'readonly', (s) => s.get(id));
+      return row?.dataUrl ?? null;
+    },
+    putThumbnail: async (id, dataUrl) => { await tx('thumbnails', 'readwrite', (s) => s.put({ id, dataUrl })); },
+    deleteThumbnail: async (id) => { await tx('thumbnails', 'readwrite', (s) => s.delete(id)); },
+    getAllThumbnails: async () => {
+      const rows = await tx<Array<{ id: string; dataUrl: string }>>('thumbnails', 'readonly', (s) => s.getAll());
+      const out: Record<string, string> = {};
+      for (const row of rows) {
+        if (row && typeof row.id === 'string' && typeof row.dataUrl === 'string') {
+          out[row.id] = row.dataUrl;
+        }
+      }
+      return out;
+    },
   };
 }
 
@@ -108,12 +170,12 @@ export function createLocalStorageBackend(storage: Storage): ProjectStorageBacke
   return {
     getAllProjects: async () => Object.values(readMap<unknown>(FALLBACK_PROJECTS_KEY)),
     putProject: async (project) => {
-      const map = readMap<SimProject & { _savedOrder?: number }>(FALLBACK_PROJECTS_KEY);
+      const map = readMap<StoredProjectRow>(FALLBACK_PROJECTS_KEY);
       map[project.id] = project;
       await writeMap(FALLBACK_PROJECTS_KEY, map);
     },
     deleteProject: async (id) => {
-      const map = readMap<SimProject & { _savedOrder?: number }>(FALLBACK_PROJECTS_KEY);
+      const map = readMap<StoredProjectRow>(FALLBACK_PROJECTS_KEY);
       delete map[id];
       await writeMap(FALLBACK_PROJECTS_KEY, map);
     },
@@ -123,6 +185,19 @@ export function createLocalStorageBackend(storage: Storage): ProjectStorageBacke
       map[hash] = content;
       await writeMap(FALLBACK_BINARIES_KEY, map);
     },
+    getThumbnail: async (id) => readMap<string>(FALLBACK_THUMBNAILS_KEY)[id] ?? null,
+    putThumbnail: async (id, dataUrl) => {
+      const map = readMap<string>(FALLBACK_THUMBNAILS_KEY);
+      map[id] = dataUrl;
+      await writeMap(FALLBACK_THUMBNAILS_KEY, map);
+    },
+    deleteThumbnail: async (id) => {
+      const map = readMap<string>(FALLBACK_THUMBNAILS_KEY);
+      if (!(id in map)) return;
+      delete map[id];
+      await writeMap(FALLBACK_THUMBNAILS_KEY, map);
+    },
+    getAllThumbnails: async () => readMap<string>(FALLBACK_THUMBNAILS_KEY),
   };
 }
 
@@ -170,8 +245,22 @@ let orderSeq = 0;
 export function createProjectRepository(
   backend: ProjectStorageBackend,
   legacyStorage?: Storage | null,
+  options?: ProjectRepositoryOptions,
 ): ProjectRepository {
   let migrated = false;
+  let persistRequested = false;
+  const now = options?.now ?? (() => Date.now());
+
+  const requestPersistOnce = () => {
+    if (persistRequested) return;
+    persistRequested = true;
+    const fn = options?.requestPersist ?? defaultRequestStoragePersist;
+    try {
+      void Promise.resolve(fn()).catch(() => {});
+    } catch {
+      /* Ignore persistence prompt failures */
+    }
+  };
 
   const migrateLegacyOnce = async () => {
     if (migrated) return;
@@ -189,11 +278,13 @@ export function createProjectRepository(
     if (!Array.isArray(parsed)) return;
 
     const validIds: string[] = [];
+    const migratedAt = now();
     for (let i = parsed.length - 1; i >= 0; i--) {
       const res = validateProject(parsed[i]);
       if (!res.ok) continue;
+      requestPersistOnce();
       const stripped = await stripBinaries(res.project, backend);
-      await backend.putProject({ ...stripped, _savedOrder: ++orderSeq });
+      await backend.putProject({ ...stripped, _savedOrder: ++orderSeq, _updatedAt: migratedAt });
       validIds.push(stripped.id);
     }
 
@@ -206,37 +297,108 @@ export function createProjectRepository(
     }
   };
 
-  const list = async (): Promise<SimProject[]> => {
+  const listEntries = async (): Promise<SavedProjectEntry[]> => {
     await migrateLegacyOnce();
-    const rows = await backend.getAllProjects();
-    const items: Array<{ order: number; project: SimProject }> = [];
+    const [rows, thumbs] = await Promise.all([backend.getAllProjects(), backend.getAllThumbnails()]);
+    const items: Array<{ order: number; updatedAt: number; project: SimProject }> = [];
     for (const row of rows) {
       const order =
         row && typeof row === 'object' && '_savedOrder' in row && typeof (row as { _savedOrder?: unknown })._savedOrder === 'number'
           ? (row as { _savedOrder: number })._savedOrder
           : 0;
+      const updatedAt =
+        row && typeof row === 'object' && '_updatedAt' in row && typeof (row as { _updatedAt?: unknown })._updatedAt === 'number'
+          ? (row as { _updatedAt: number })._updatedAt
+          : 0;
       const res = validateProject(row);
-      if (res.ok) items.push({ order, project: await rehydrateBinaries(res.project, backend) });
+      if (res.ok) items.push({ order, updatedAt, project: await rehydrateBinaries(res.project, backend) });
     }
-    items.sort((a, b) => b.order - a.order);
-    return items.map((x) => x.project);
+    items.sort((a, b) => b.updatedAt - a.updatedAt || b.order - a.order);
+    return items.map((x) => ({
+      project: x.project,
+      updatedAt: x.updatedAt,
+      thumbnail: thumbs[x.project.id] ?? null,
+    }));
   };
+
+  const list = async (): Promise<SimProject[]> => (await listEntries()).map((e) => e.project);
 
   return {
     list,
-    save: async (project) => {
+    listEntries,
+    save: async (project, saveOptions) => {
       await migrateLegacyOnce();
+      requestPersistOnce();
       const stripped = await stripBinaries(project, backend);
-      await backend.putProject({ ...stripped, _savedOrder: ++orderSeq });
+      const updatedAt = saveOptions?.updatedAt ?? now();
+      await backend.putProject({ ...stripped, _savedOrder: ++orderSeq, _updatedAt: updatedAt });
+      if (saveOptions?.thumbnail) {
+        await backend.putThumbnail(project.id, saveOptions.thumbnail);
+      } else if (saveOptions?.thumbnail === null) {
+        await backend.deleteThumbnail(project.id);
+      }
       return list();
     },
     remove: async (id) => {
       await migrateLegacyOnce();
       await backend.deleteProject(id);
+      await backend.deleteThumbnail(id);
       return list();
     },
     getBinary: (hash) => backend.getBinary(hash),
     putBinary: (hash, content) => backend.putBinary(hash, content),
+    getThumbnail: (id) => backend.getThumbnail(id),
+    putThumbnail: async (id, dataUrl) => {
+      requestPersistOnce();
+      await backend.putThumbnail(id, dataUrl);
+    },
+    deleteThumbnail: (id) => backend.deleteThumbnail(id),
+    getAllThumbnails: () => backend.getAllThumbnails(),
+    importEntries: async (entries) => {
+      await migrateLegacyOnce();
+      if (entries.length === 0) return listEntries();
+      requestPersistOnce();
+
+      // Snapshot existing entries for atomic rollback if any write fails mid-import
+      const before = await listEntries();
+      const beforeById = new Map(before.map((e) => [e.project.id, e]));
+      const touchedIds: string[] = [];
+
+      try {
+        for (const entry of entries) {
+          touchedIds.push(entry.project.id);
+          const stripped = await stripBinaries(entry.project, backend);
+          const updatedAt = entry.updatedAt ?? now();
+          await backend.putProject({ ...stripped, _savedOrder: ++orderSeq, _updatedAt: updatedAt });
+          if (entry.thumbnail) {
+            await backend.putThumbnail(entry.project.id, entry.thumbnail);
+          } else {
+            await backend.deleteThumbnail(entry.project.id);
+          }
+        }
+      } catch (err) {
+        // Best-effort rollback so no partial state persists
+        for (const id of touchedIds) {
+          const prev = beforeById.get(id);
+          try {
+            if (prev) {
+              const restored = await stripBinaries(prev.project, backend);
+              await backend.putProject({ ...restored, _savedOrder: ++orderSeq, _updatedAt: prev.updatedAt });
+              if (prev.thumbnail) await backend.putThumbnail(id, prev.thumbnail);
+              else await backend.deleteThumbnail(id);
+            } else {
+              await backend.deleteProject(id);
+              await backend.deleteThumbnail(id);
+            }
+          } catch {
+            /* Ignore secondary rollback failure */
+          }
+        }
+        throw err;
+      }
+
+      return listEntries();
+    },
   };
 }
 
@@ -270,20 +432,35 @@ export function getDefaultProjectRepository(): ProjectRepository {
               if (err instanceof StorageQuotaError) throw err;
               return createLocalStorageBackend(ls).putBinary(h, c);
             }),
+          getThumbnail: (id) => idb.getThumbnail(id).catch(() => createLocalStorageBackend(ls).getThumbnail(id)),
+          putThumbnail: (id, dataUrl) =>
+            idb.putThumbnail(id, dataUrl).catch((err) => {
+              if (err instanceof StorageQuotaError) throw err;
+              return createLocalStorageBackend(ls).putThumbnail(id, dataUrl);
+            }),
+          deleteThumbnail: (id) =>
+            idb.deleteThumbnail(id).catch(() => createLocalStorageBackend(ls).deleteThumbnail(id)),
+          getAllThumbnails: () =>
+            idb.getAllThumbnails().catch(() => createLocalStorageBackend(ls).getAllThumbnails()),
         }
       : idb;
     defaultRepo = createProjectRepository(safeBackend, ls);
   } else if (ls) {
     defaultRepo = createProjectRepository(createLocalStorageBackend(ls), ls);
   } else {
-    const projects = new Map<string, SimProject & { _savedOrder?: number }>();
+    const projects = new Map<string, StoredProjectRow>();
     const binaries = new Map<string, string>();
+    const thumbnails = new Map<string, string>();
     defaultRepo = createProjectRepository({
       getAllProjects: async () => [...projects.values()],
       putProject: async (p) => { projects.set(p.id, p); },
       deleteProject: async (id) => { projects.delete(id); },
       getBinary: async (h) => binaries.get(h) ?? null,
       putBinary: async (h, c) => { binaries.set(h, c); },
+      getThumbnail: async (id) => thumbnails.get(id) ?? null,
+      putThumbnail: async (id, dataUrl) => { thumbnails.set(id, dataUrl); },
+      deleteThumbnail: async (id) => { thumbnails.delete(id); },
+      getAllThumbnails: async () => Object.fromEntries(thumbnails.entries()),
     });
   }
   return defaultRepo;

@@ -7,6 +7,7 @@ export function isEditableElement(target: EventTarget | null): boolean {
 }
 
 interface UseGlobalShortcutsOptions {
+  enabled?: boolean;
   selectedComponentId: string | null;
   selectedWireId: string | null;
   undo: () => void;
@@ -20,6 +21,7 @@ interface UseGlobalShortcutsOptions {
 }
 
 export function useGlobalShortcuts({
+  enabled = true,
   selectedComponentId,
   selectedWireId,
   undo,
@@ -32,6 +34,7 @@ export function useGlobalShortcuts({
   onToggleShortcutsHelp,
 }: UseGlobalShortcutsOptions) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onEscape();
@@ -83,6 +86,7 @@ export function useGlobalShortcuts({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    enabled,
     selectedComponentId,
     selectedWireId,
     undo,

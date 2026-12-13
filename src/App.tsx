@@ -1,4 +1,4 @@
-import { type ChangeEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMPONENT_CATALOG,
   ComponentType,
@@ -118,11 +118,14 @@ export function App() {
       /* Ignore storage write failure in private mode */
     }
   }, [theme]);
-  const [showStartScreen, setShowStartScreen] = useState(true);
+  const [view, setView] = useState<'home' | 'bench'>('home');
+  const [hasOpenedBench, setHasOpenedBench] = useState(false);
+  const captureThumbnailRef = useRef<(() => string | null) | null>(null);
+  const captureThumbnail = useCallback(() => captureThumbnailRef.current?.() ?? null, []);
   const [tutorialProgress, setTutorialProgress] = useState(() => loadTutorialProgress());
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
   const [pendingShareProject, setPendingShareProject] = useState<SimProject | null>(null);
-  const [shareToast, setShareToast] = useState<{ tone: 'info' | 'error'; title: string } | null>(null);
+  const [shareToast, setShareToast] = useState<{ tone: 'info' | 'success' | 'error'; title: string } | null>(null);
   const [activeChallenge, setActiveChallenge] = useState<ChallengeDefinition | null>(null);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
@@ -146,8 +149,10 @@ export function App() {
   );
 
   const {
+    savedEntries,
     savedProjects,
     allProjects,
+    lastBackupExportAt,
     alertBanner,
     setAlertBanner,
     currentProjectId,
@@ -164,7 +169,13 @@ export function App() {
     handleSaveProject,
     handleDuplicateProject,
     handleDeleteSavedProject,
+    handleDeleteSavedProjectById,
+    handleRenameSavedProject,
+    handleDuplicateSavedProject,
+    exportProjectJson,
     handleExportJson,
+    handleExportAllBackup,
+    handleImportBackupFile,
     handleImportJson,
   } = useProjectManager({
     bridge,
@@ -172,6 +183,7 @@ export function App() {
     wires,
     resetHistory,
     onProjectLoaded: handleProjectLoaded,
+    captureThumbnail,
   });
 
   // Clear 3D fault highlight after 3.5s
@@ -234,15 +246,79 @@ export function App() {
 
   const handleStartTutorial = useCallback(
     (tut: TutorialDefinition) => {
-      setShowStartScreen(false);
+      setHasOpenedBench(true);
+      setView('bench');
       setViewMode('workbench');
-      updateTutorialProgress((prev) => ({
-        ...prev,
-        activeTutorialId: tut.id,
-        stepByTutorial: { ...prev.stepByTutorial, [tut.id]: prev.stepByTutorial[tut.id] ?? 0 },
-      }));
+      updateTutorialProgress((prev) => {
+        const alreadyCompleted = prev.completedIds.includes(tut.id);
+        return {
+          ...prev,
+          activeTutorialId: tut.id,
+          stepByTutorial: {
+            ...prev.stepByTutorial,
+            [tut.id]: alreadyCompleted ? 0 : (prev.stepByTutorial[tut.id] ?? 0),
+          },
+        };
+      });
     },
     [setViewMode, updateTutorialProgress],
+  );
+
+  const handleOpenProjectFromHome = useCallback(
+    (proj: SimProject) => {
+      if (hasOpenedBench && proj.id === currentProjectId) {
+        setView('bench');
+        return;
+      }
+      loadProject(proj);
+      setHasOpenedBench(true);
+      setView('bench');
+    },
+    [hasOpenedBench, currentProjectId, loadProject],
+  );
+
+  const handleNewProjectFromHome = useCallback(() => {
+    loadProject(BLANK_PROJECT);
+    setHasOpenedBench(true);
+    setView('bench');
+  }, [loadProject]);
+
+  const handleGoHome = useCallback(async () => {
+    bridge.setRunning(false);
+    if (isSavedProject) {
+      await handleSaveProject();
+    }
+    setView('home');
+  }, [bridge, isSavedProject, handleSaveProject]);
+
+  const handleSaveWithFeedback = useCallback(async () => {
+    const ok = await handleSaveProject();
+    if (ok) {
+      setShareToast({ tone: 'success', title: 'Projeto salvo com sucesso!' });
+    }
+  }, [handleSaveProject]);
+
+  const handleExportBackupWithFeedback = useCallback(() => {
+    if (handleExportAllBackup()) {
+      setShareToast({ tone: 'success', title: 'Backup completo exportado!' });
+    }
+  }, [handleExportAllBackup]);
+
+  const handleImportBackupWithFeedback = useCallback(
+    async (file: File) => {
+      const outcome = await handleImportBackupFile(file);
+      if (outcome.ok) {
+        const count = outcome.importedCount ?? 0;
+        setShareToast({
+          tone: 'success',
+          title:
+            count === 1
+              ? 'Backup importado: 1 projeto restaurado.'
+              : `Backup importado: ${count} projetos restaurados.`,
+        });
+      }
+    },
+    [handleImportBackupFile],
   );
 
   // Keep selection valid after undo/redo or clear
@@ -384,6 +460,7 @@ export function App() {
   }, [setProbeCaptureSlot]);
 
   useGlobalShortcuts({
+    enabled: view === 'bench' && !inspectorState.open,
     selectedComponentId,
     selectedWireId,
     undo,
@@ -551,7 +628,8 @@ export function App() {
         setAlertBanner({ title: 'Desafio inválido', details: [res.error] });
         return;
       }
-      setShowStartScreen(false);
+      setHasOpenedBench(true);
+      setView('bench');
       setActiveChallenge(res.challenge);
       loadProject(res.challenge.project);
     } catch (err) {
@@ -619,13 +697,58 @@ export function App() {
 
   return (
     <div className="flex flex-col w-screen h-screen overflow-hidden bg-surface-base text-text-primary">
-      {/* Top Studio Bar */}
-      <header className="min-h-11 bg-surface-deep border-b border-border-subtle px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <strong className="text-[15px] text-accent mr-0.5">DycTh 3D</strong>
-          <Button onClick={() => setShowStartScreen((v) => !v)} title="Abrir tela inicial">
-            Início
-          </Button>
+      {alertBanner && (
+        <Toast
+          tone="error"
+          title={alertBanner.title}
+          details={alertBanner.details}
+          actionLabel={alertBanner.offerExport ? 'Exportar .json' : undefined}
+          onAction={alertBanner.offerExport ? handleExportJson : undefined}
+          onDismiss={() => setAlertBanner(null)}
+        />
+      )}
+
+      {shareToast && (
+        <Toast
+          tone={shareToast.tone}
+          title={shareToast.title}
+          onDismiss={() => setShareToast(null)}
+        />
+      )}
+
+      {view === 'home' ? (
+        <StartScreen
+          savedEntries={savedEntries}
+          starterProjects={STARTER_PROJECTS}
+          advancedProjects={ADVANCED_PROJECTS}
+          completedTutorialIds={tutorialProgress.completedIds}
+          tutorialStepById={tutorialProgress.stepByTutorial}
+          hasActiveBench={hasOpenedBench}
+          activeProjectName={projectName}
+          lastBackupExportAt={lastBackupExportAt}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onOpenInspector={() => setInspectorState({ open: true })}
+          onReturnToBench={() => setView('bench')}
+          onNewProject={handleNewProjectFromHome}
+          onOpenProject={handleOpenProjectFromHome}
+          onRenameSavedProject={handleRenameSavedProject}
+          onDuplicateSavedProject={handleDuplicateSavedProject}
+          onDeleteSavedProject={handleDeleteSavedProjectById}
+          onExportProject={exportProjectJson}
+          onExportAllBackup={handleExportBackupWithFeedback}
+          onImportBackupFile={handleImportBackupWithFeedback}
+          onStartTutorial={handleStartTutorial}
+        />
+      ) : (
+        <>
+          {/* Top Studio Bar */}
+          <header className="min-h-11 bg-surface-deep border-b border-border-subtle px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <strong className="text-[15px] text-accent mr-0.5">DycTh 3D</strong>
+              <Button onClick={() => void handleGoHome()} title="Voltar para Meus projetos">
+                Início
+              </Button>
           <select
             aria-label="Selecionar projeto"
             value={currentProjectId}
@@ -675,7 +798,6 @@ export function App() {
           <Button
             variant="primary"
             onClick={() => {
-              setShowStartScreen(false);
               loadProject(BLANK_PROJECT);
             }}
             title="Abrir Bancada Vazia"
@@ -692,7 +814,7 @@ export function App() {
           <Button onClick={handleDuplicateProject} title="Duplicar projeto atual">
             Duplicar
           </Button>
-          <Button onClick={handleSaveProject} title="Salvar projeto no navegador">
+          <Button onClick={() => void handleSaveWithFeedback()} title="Salvar projeto no navegador">
             Salvar
           </Button>
           {isSavedProject && (
@@ -774,7 +896,6 @@ export function App() {
               key={mode}
               variant={viewMode === mode ? 'primary' : 'default'}
               onClick={() => {
-                setShowStartScreen(false);
                 setViewMode(mode);
               }}
               className={viewMode === mode ? 'font-semibold' : 'bg-surface-base'}
@@ -806,25 +927,6 @@ export function App() {
           </Button>
         </div>
       </header>
-
-      {alertBanner && (
-        <Toast
-          tone="error"
-          title={alertBanner.title}
-          details={alertBanner.details}
-          actionLabel={alertBanner.offerExport ? 'Exportar .json' : undefined}
-          onAction={alertBanner.offerExport ? handleExportJson : undefined}
-          onDismiss={() => setAlertBanner(null)}
-        />
-      )}
-
-      {shareToast && (
-        <Toast
-          tone={shareToast.tone}
-          title={shareToast.title}
-          onDismiss={() => setShareToast(null)}
-        />
-      )}
 
       {/* Main Workspace */}
       <div className="flex flex-1 overflow-hidden relative">
@@ -893,6 +995,7 @@ export function App() {
                 }))
               }
               onHoverPin={setHoverPin}
+              captureThumbnailRef={captureThumbnailRef}
             />
           </Suspense>
 
@@ -908,23 +1011,6 @@ export function App() {
               onDeleteWire={handleDeleteWire}
             />
           )}
-
-          <StartScreen
-            open={showStartScreen}
-            starterProjects={STARTER_PROJECTS}
-            savedProjects={savedProjects}
-            completedTutorialIds={tutorialProgress.completedIds}
-            onClose={() => setShowStartScreen(false)}
-            onOpenExample={(proj) => {
-              setShowStartScreen(false);
-              loadProject(proj);
-            }}
-            onBlankWorkbench={() => {
-              setShowStartScreen(false);
-              loadProject(BLANK_PROJECT);
-            }}
-            onStartTutorial={handleStartTutorial}
-          />
 
           <TutorialOverlay
             tutorial={activeTutorial}
@@ -1099,6 +1185,8 @@ export function App() {
       </div>
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </>
+      )}
 
       <Dialog
         open={Boolean(pendingShareProject)}
@@ -1115,8 +1203,9 @@ export function App() {
               <Button
                 variant="primary"
                 onClick={() => {
-                  setShowStartScreen(false);
                   loadProject(pendingShareProject);
+                  setHasOpenedBench(true);
+                  setView('bench');
                   setPendingShareProject(null);
                   window.history.replaceState(null, '', window.location.pathname + window.location.search);
                 }}

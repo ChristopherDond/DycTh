@@ -1,14 +1,21 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
-import { StorageQuotaError } from '../projects/projectRepository';
+import {
+  parseBackupFile,
+  readLastBackupExportAt,
+  recordLastBackupExportAt,
+  serializeBackup,
+} from '../projects/backup';
+import {
+  getDefaultProjectRepository,
+  type SavedProjectEntry,
+  StorageQuotaError,
+} from '../projects/projectRepository';
 import { CURRENT_SCHEMA_VERSION, parseProjectFile } from '../projects/projectSchema';
 import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
-  deleteSavedProject,
   duplicateProject,
-  loadSavedProjects,
-  saveProjectToStorage,
   type SimProject,
   STARTER_PROJECTS,
   type WorkspaceViewMode,
@@ -23,16 +30,36 @@ export interface AlertBannerState {
   offerExport?: boolean;
 }
 
+export interface BackupImportOutcome {
+  ok: boolean;
+  importedCount?: number;
+}
+
 interface UseProjectManagerOptions {
   bridge: SimBridge;
   components: PlacedComponent[];
   wires: WireConnection[];
   resetHistory: (snapshot: { components: PlacedComponent[]; wires: WireConnection[] }) => void;
   onProjectLoaded: (firstComponentId: string | null) => void;
+  captureThumbnail?: () => string | null;
 }
 
 export function uid(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function triggerJsonDownload(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function slugifyFilename(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'projeto';
 }
 
 export function useProjectManager({
@@ -41,8 +68,10 @@ export function useProjectManager({
   wires,
   resetHistory,
   onProjectLoaded,
+  captureThumbnail,
 }: UseProjectManagerOptions) {
-  const [savedProjects, setSavedProjects] = useState<SimProject[]>([]);
+  const [savedEntries, setSavedEntries] = useState<SavedProjectEntry[]>([]);
+  const [lastBackupExportAt, setLastBackupExportAt] = useState<number | null>(() => readLastBackupExportAt());
   const [alertBanner, setAlertBanner] = useState<AlertBannerState | null>(null);
   const [currentProjectId, setCurrentProjectId] = useState<string>(STARTER_PROJECTS[0].id);
   const [projectName, setProjectName] = useState<string>(STARTER_PROJECTS[0].name);
@@ -54,6 +83,8 @@ export function useProjectManager({
   );
   const [workbenchPhysics, setWorkbenchPhysics] = useState(false);
 
+  const savedProjects = useMemo(() => savedEntries.map((e) => e.project), [savedEntries]);
+
   const allProjects = useMemo(
     () => [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS, ...savedProjects],
     [savedProjects],
@@ -61,9 +92,10 @@ export function useProjectManager({
 
   useEffect(() => {
     let active = true;
-    loadSavedProjects()
+    getDefaultProjectRepository()
+      .listEntries()
       .then((list) => {
-        if (active) setSavedProjects(list);
+        if (active) setSavedEntries(list);
       })
       .catch((err) => {
         if (!active) return;
@@ -96,7 +128,7 @@ export function useProjectManager({
 
   const isSavedProject = savedProjects.some((p) => p.id === currentProjectId);
 
-  const handleSaveProject = async () => {
+  const handleSaveProject = useCallback(async (): Promise<boolean> => {
     const builtIn = [BLANK_PROJECT, ...STARTER_PROJECTS, ...ADVANCED_PROJECTS].find(
       (p) => p.id === currentProjectId,
     );
@@ -121,22 +153,27 @@ export function useProjectManager({
       arenaConfig: structuredClone(arenaConfig),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
+    const thumbnail = captureThumbnail?.() ?? undefined;
     try {
-      const next = await saveProjectToStorage(proj);
-      setSavedProjects(next);
+      const repo = getDefaultProjectRepository();
+      await repo.save(proj, thumbnail ? { thumbnail } : undefined);
+      const nextEntries = await repo.listEntries();
+      setSavedEntries(nextEntries);
       setCurrentProjectId(saveId);
       setProjectName(saveName);
       setAlertBanner(null);
+      return true;
     } catch (err) {
       setAlertBanner({
         title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao salvar projeto',
         details: [err instanceof Error ? err.message : String(err)],
         offerExport: err instanceof StorageQuotaError,
       });
+      return false;
     }
-  };
+  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge, captureThumbnail]);
 
-  const handleDuplicateProject = async () => {
+  const handleDuplicateProject = useCallback(async () => {
     const current: SimProject = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
@@ -149,9 +186,12 @@ export function useProjectManager({
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     const copy = duplicateProject(current, uid('proj'));
+    const thumbnail = captureThumbnail?.() ?? undefined;
     try {
-      const next = await saveProjectToStorage(copy);
-      setSavedProjects(next);
+      const repo = getDefaultProjectRepository();
+      await repo.save(copy, thumbnail ? { thumbnail } : undefined);
+      const nextEntries = await repo.listEntries();
+      setSavedEntries(nextEntries);
       loadProject(copy);
       setAlertBanner(null);
     } catch (err) {
@@ -161,25 +201,101 @@ export function useProjectManager({
         offerExport: err instanceof StorageQuotaError,
       });
     }
-  };
+  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge, captureThumbnail, loadProject]);
 
-  const handleDeleteSavedProject = async () => {
+  const handleDeleteSavedProjectById = useCallback(
+    async (id: string) => {
+      try {
+        const repo = getDefaultProjectRepository();
+        await repo.remove(id);
+        const nextEntries = await repo.listEntries();
+        setSavedEntries(nextEntries);
+        if (id === currentProjectId) {
+          loadProject(BLANK_PROJECT);
+        }
+        setAlertBanner(null);
+      } catch (err) {
+        setAlertBanner({
+          title: 'Falha ao excluir projeto',
+          details: [err instanceof Error ? err.message : String(err)],
+        });
+      }
+    },
+    [currentProjectId, loadProject],
+  );
+
+  const handleDeleteSavedProject = useCallback(async () => {
     if (!isSavedProject) return;
-    try {
-      const next = await deleteSavedProject(currentProjectId);
-      setSavedProjects(next);
-      loadProject(BLANK_PROJECT);
-      setAlertBanner(null);
-    } catch (err) {
-      setAlertBanner({
-        title: 'Falha ao excluir projeto',
-        details: [err instanceof Error ? err.message : String(err)],
-      });
-    }
-  };
+    await handleDeleteSavedProjectById(currentProjectId);
+  }, [isSavedProject, currentProjectId, handleDeleteSavedProjectById]);
 
-  const handleExportJson = () => {
-    const proj: SimProject = {
+  const handleRenameSavedProject = useCallback(
+    async (id: string, nextName: string): Promise<boolean> => {
+      const trimmed = nextName.trim();
+      if (!trimmed) return false;
+      const entry = savedEntries.find((e) => e.project.id === id);
+      if (!entry) return false;
+      const updated: SimProject = {
+        ...structuredClone(entry.project),
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        name: trimmed.slice(0, 120),
+      };
+      try {
+        const repo = getDefaultProjectRepository();
+        await repo.save(updated);
+        const nextEntries = await repo.listEntries();
+        setSavedEntries(nextEntries);
+        if (id === currentProjectId) {
+          setProjectName(updated.name);
+        }
+        setAlertBanner(null);
+        return true;
+      } catch (err) {
+        setAlertBanner({
+          title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao renomear projeto',
+          details: [err instanceof Error ? err.message : String(err)],
+          offerExport: err instanceof StorageQuotaError,
+        });
+        return false;
+      }
+    },
+    [savedEntries, currentProjectId],
+  );
+
+  const handleDuplicateSavedProject = useCallback(
+    async (id: string): Promise<SimProject | null> => {
+      const entry = savedEntries.find((e) => e.project.id === id);
+      if (!entry) return null;
+      const copy = duplicateProject(entry.project, uid('proj'));
+      try {
+        const repo = getDefaultProjectRepository();
+        await repo.save(copy, entry.thumbnail ? { thumbnail: entry.thumbnail } : undefined);
+        const nextEntries = await repo.listEntries();
+        setSavedEntries(nextEntries);
+        setAlertBanner(null);
+        return copy;
+      } catch (err) {
+        setAlertBanner({
+          title: err instanceof StorageQuotaError ? 'Armazenamento do navegador cheio' : 'Falha ao duplicar projeto',
+          details: [err instanceof Error ? err.message : String(err)],
+          offerExport: err instanceof StorageQuotaError,
+        });
+        return null;
+      }
+    },
+    [savedEntries],
+  );
+
+  const exportProjectJson = useCallback((proj: SimProject) => {
+    const payload: SimProject = {
+      ...proj,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    };
+    triggerJsonDownload(`${slugifyFilename(proj.name)}.dycth.json`, JSON.stringify(payload, null, 2));
+  }, []);
+
+  const handleExportJson = useCallback(() => {
+    exportProjectJson({
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: currentProjectId,
       name: projectName,
@@ -189,15 +305,48 @@ export function useProjectManager({
       wires,
       arenaConfig,
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
-    };
-    const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.dycth.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+    });
+  }, [exportProjectJson, currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge]);
+
+  const handleExportAllBackup = useCallback((): boolean => {
+    const now = Date.now();
+    const dateSlug = new Date(now).toISOString().slice(0, 10);
+    const json = serializeBackup(savedEntries, now);
+    triggerJsonDownload(`dycth-backup-${dateSlug}.json`, json);
+    recordLastBackupExportAt(now);
+    setLastBackupExportAt(now);
+    return true;
+  }, [savedEntries]);
+
+  const handleImportBackupFile = useCallback(async (file: File): Promise<BackupImportOutcome> => {
+    try {
+      const text = await file.text();
+      const parsed = parseBackupFile(text, file.size);
+      if (!parsed.ok) {
+        setAlertBanner({
+          title: `Backup inválido ("${file.name}") — nenhuma alteração foi aplicada`,
+          details: parsed.issues.slice(0, 12).map((iss) => `${iss.path}: ${iss.message}`),
+        });
+        return { ok: false };
+      }
+
+      const repo = getDefaultProjectRepository();
+      const nextEntries = await repo.importEntries(parsed.backup.entries);
+      setSavedEntries(nextEntries);
+      setAlertBanner(null);
+      return { ok: true, importedCount: parsed.backup.entries.length };
+    } catch (err) {
+      setAlertBanner({
+        title:
+          err instanceof StorageQuotaError
+            ? 'Armazenamento cheio ao importar backup — nenhuma alteração foi aplicada'
+            : `Falha ao importar backup "${file.name}"`,
+        details: [err instanceof Error ? err.message : String(err)],
+        offerExport: err instanceof StorageQuotaError,
+      });
+      return { ok: false };
+    }
+  }, []);
 
   const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -224,8 +373,10 @@ export function useProjectManager({
   };
 
   return {
+    savedEntries,
     savedProjects,
     allProjects,
+    lastBackupExportAt,
     alertBanner,
     setAlertBanner,
     currentProjectId,
@@ -242,7 +393,13 @@ export function useProjectManager({
     handleSaveProject,
     handleDuplicateProject,
     handleDeleteSavedProject,
+    handleDeleteSavedProjectById,
+    handleRenameSavedProject,
+    handleDuplicateSavedProject,
+    exportProjectJson,
     handleExportJson,
+    handleExportAllBackup,
+    handleImportBackupFile,
     handleImportJson,
   };
 }
