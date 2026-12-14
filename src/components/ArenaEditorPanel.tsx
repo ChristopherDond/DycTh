@@ -21,6 +21,7 @@ import {
   type AssemblyJointKind,
   type AssemblySnapFace,
   createAssemblyTemplate,
+  removeLinkFromAssembly,
   type RobotAssemblySpec,
 } from '../scene/robotAssembly';
 import { useI18n } from '../i18n';
@@ -221,6 +222,27 @@ export function ArenaEditorPanel({
               </Button>
               <Button
                 size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('pan-tilt-turret', servoComps.map((s) => s.id)))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Torre Pan-Tilt', '+ Pan-Tilt Turret')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('scissor-gripper', servoComps.map((s) => s.id)))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Garra Paralela', '+ Parallel Gripper')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('rover-4wd-modular'))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Rover 4WD Modular', '+ Modular 4WD Rover')}
+              </Button>
+              <Button
+                size="xs"
                 onClick={() => onRobotAssemblyChange(createAssemblyTemplate('empty-base'))}
                 className="text-[10.5px]"
               >
@@ -305,47 +327,58 @@ export function ArenaEditorPanel({
                   return (
                     <div key={j.id} className="flex items-center justify-between gap-1 text-slate-300">
                       <span className="truncate">{j.label}</span>
-                      <select
-                        aria-label={tr(`Atuador da junta ${j.label}`, `Joint ${j.label} actuator`)}
-                        value={val}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          let actuatorKind: AssemblyActuatorKind = 'none';
-                          let actuatorComponentId: string | undefined;
-                          if (raw.startsWith('servo:')) {
-                            actuatorKind = 'servo';
-                            actuatorComponentId = raw.slice(6);
-                          } else if (raw.startsWith('stepper:')) {
-                            actuatorKind = 'stepper';
-                            actuatorComponentId = raw.slice(8);
-                          } else if (raw === 'motor_left' || raw === 'motor_right') {
-                            actuatorKind = raw;
-                          }
-                          onRobotAssemblyChange({
-                            ...robotAssembly,
-                            joints: robotAssembly.joints.map((item) =>
-                              item.id === j.id
-                                ? { ...item, actuatorKind, actuatorComponentId }
-                                : item,
-                            ),
-                          });
-                        }}
-                        className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary max-w-[120px]"
-                      >
-                        <option value="none">{tr('Livre', 'Free')}</option>
-                        <option value="motor_left">{tr('Motor Esq', 'Left Motor')}</option>
-                        <option value="motor_right">{tr('Motor Dir', 'Right Motor')}</option>
-                        {servoComps.map((s) => (
-                          <option key={s.id} value={`servo:${s.id}`}>
-                            Servo: {s.label}
-                          </option>
-                        ))}
-                        {stepperComps.map((s) => (
-                          <option key={s.id} value={`stepper:${s.id}`}>
-                            Stepper: {s.label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="flex items-center gap-0.5">
+                        <select
+                          aria-label={tr(`Atuador da junta ${j.label}`, `Joint ${j.label} actuator`)}
+                          value={val}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            let actuatorKind: AssemblyActuatorKind = 'none';
+                            let actuatorComponentId: string | undefined;
+                            if (raw.startsWith('servo:')) {
+                              actuatorKind = 'servo';
+                              actuatorComponentId = raw.slice(6);
+                            } else if (raw.startsWith('stepper:')) {
+                              actuatorKind = 'stepper';
+                              actuatorComponentId = raw.slice(8);
+                            } else if (raw === 'motor_left' || raw === 'motor_right') {
+                              actuatorKind = raw;
+                            }
+                            onRobotAssemblyChange({
+                              ...robotAssembly,
+                              joints: robotAssembly.joints.map((item) =>
+                                item.id === j.id
+                                  ? { ...item, actuatorKind, actuatorComponentId }
+                                  : item,
+                              ),
+                            });
+                          }}
+                          className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary max-w-[115px]"
+                        >
+                          <option value="none">{tr('Livre', 'Free')}</option>
+                          <option value="motor_left">{tr('Motor Esq', 'Left Motor')}</option>
+                          <option value="motor_right">{tr('Motor Dir', 'Right Motor')}</option>
+                          {servoComps.map((s) => (
+                            <option key={s.id} value={`servo:${s.id}`}>
+                              Servo: {s.label}
+                            </option>
+                          ))}
+                          {stepperComps.map((s) => (
+                            <option key={s.id} value={`stepper:${s.id}`}>
+                              Stepper: {s.label}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          size="xs"
+                          onClick={() => onRobotAssemblyChange(removeLinkFromAssembly(robotAssembly, j.childLinkId))}
+                          title={tr('Remover elo e sub-elos', 'Remove link and children')}
+                          aria-label={tr(`Remover elo ${j.childLinkId}`, `Remove link ${j.childLinkId}`)}
+                          className="px-1 py-0.5 text-[10px] text-red-400"
+                        >
+                          ×
+                        </Button>
+                      </div>
                     </div>
                   );
                 })}
@@ -551,6 +584,48 @@ export function ArenaEditorPanel({
             >
               ×
             </Button>
+          </div>
+        ))}
+        {(arenaConfig.gates ?? []).map((g) => (
+          <div key={g.id} className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]">
+            <span className="text-slate-200 truncate">
+              {tr('Cancela', 'Gate')} {g.id} ({g.pivot[0].toFixed(1)}, {g.pivot[2].toFixed(1)})
+            </span>
+            <div className="flex gap-0.5">
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, gates: (arenaConfig.gates ?? []).map((x) => x.id === g.id ? { ...x, pivot: [+(x.pivot[0] - 0.15).toFixed(2), x.pivot[1], x.pivot[2]] } : x) })} className="px-1 py-0.5 text-[10px]">←</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, gates: (arenaConfig.gates ?? []).map((x) => x.id === g.id ? { ...x, pivot: [+(x.pivot[0] + 0.15).toFixed(2), x.pivot[1], x.pivot[2]] } : x) })} className="px-1 py-0.5 text-[10px]">→</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, gates: (arenaConfig.gates ?? []).map((x) => x.id === g.id ? { ...x, pivot: [x.pivot[0], x.pivot[1], +(x.pivot[2] + 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↑</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, gates: (arenaConfig.gates ?? []).map((x) => x.id === g.id ? { ...x, pivot: [x.pivot[0], x.pivot[1], +(x.pivot[2] - 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↓</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, gates: (arenaConfig.gates ?? []).filter((x) => x.id !== g.id) })} aria-label={tr(`Remover cancela ${g.id}`, `Remove gate ${g.id}`)} className="px-1 py-0.5 text-[10px] text-red-400">×</Button>
+            </div>
+          </div>
+        ))}
+        {(arenaConfig.plates ?? []).map((p) => (
+          <div key={p.id} className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]">
+            <span className="text-slate-200 truncate">
+              {tr('Botão', 'Plate')} {p.id} ({p.position[0].toFixed(1)}, {p.position[1].toFixed(1)})
+            </span>
+            <div className="flex gap-0.5">
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, plates: (arenaConfig.plates ?? []).map((x) => x.id === p.id ? { ...x, position: [+(x.position[0] - 0.15).toFixed(2), x.position[1]] } : x) })} className="px-1 py-0.5 text-[10px]">←</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, plates: (arenaConfig.plates ?? []).map((x) => x.id === p.id ? { ...x, position: [+(x.position[0] + 0.15).toFixed(2), x.position[1]] } : x) })} className="px-1 py-0.5 text-[10px]">→</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, plates: (arenaConfig.plates ?? []).map((x) => x.id === p.id ? { ...x, position: [x.position[0], +(x.position[1] + 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↑</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, plates: (arenaConfig.plates ?? []).map((x) => x.id === p.id ? { ...x, position: [x.position[0], +(x.position[1] - 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↓</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, plates: (arenaConfig.plates ?? []).filter((x) => x.id !== p.id) })} aria-label={tr(`Remover botão ${p.id}`, `Remove plate ${p.id}`)} className="px-1 py-0.5 text-[10px] text-red-400">×</Button>
+            </div>
+          </div>
+        ))}
+        {(arenaConfig.conveyors ?? []).map((c) => (
+          <div key={c.id} className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-surface-base text-[10.5px]">
+            <span className="text-slate-200 truncate">
+              {tr('Esteira', 'Conveyor')} {c.id} ({c.center[0].toFixed(1)}, {c.center[1].toFixed(1)})
+            </span>
+            <div className="flex gap-0.5">
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, conveyors: (arenaConfig.conveyors ?? []).map((x) => x.id === c.id ? { ...x, center: [+(x.center[0] - 0.15).toFixed(2), x.center[1]] } : x) })} className="px-1 py-0.5 text-[10px]">←</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, conveyors: (arenaConfig.conveyors ?? []).map((x) => x.id === c.id ? { ...x, center: [+(x.center[0] + 0.15).toFixed(2), x.center[1]] } : x) })} className="px-1 py-0.5 text-[10px]">→</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, conveyors: (arenaConfig.conveyors ?? []).map((x) => x.id === c.id ? { ...x, center: [x.center[0], +(x.center[1] + 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↑</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, conveyors: (arenaConfig.conveyors ?? []).map((x) => x.id === c.id ? { ...x, center: [x.center[0], +(x.center[1] - 0.15).toFixed(2)] } : x) })} className="px-1 py-0.5 text-[10px]">↓</Button>
+              <Button size="xs" onClick={() => onChange({ ...arenaConfig, conveyors: (arenaConfig.conveyors ?? []).filter((x) => x.id !== c.id) })} aria-label={tr(`Remover esteira ${c.id}`, `Remove conveyor ${c.id}`)} className="px-1 py-0.5 text-[10px] text-red-400">×</Button>
+            </div>
           </div>
         ))}
       </div>

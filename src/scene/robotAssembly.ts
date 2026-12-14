@@ -241,7 +241,37 @@ export function addChildLinkToAssembly(
   };
 }
 
-export type AssemblyTemplateId = 'empty-base' | 'linear-elevator' | 'arm-4dof' | 'quadruped-4servo';
+/** Removes a link and any descendant links/joints from the assembly tree. */
+export function removeLinkFromAssembly(
+  spec: RobotAssemblySpec,
+  linkId: string,
+): RobotAssemblySpec {
+  const toRemove = new Set<string>([linkId]);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const j of spec.joints) {
+      if (toRemove.has(j.parentLinkId) && !toRemove.has(j.childLinkId)) {
+        toRemove.add(j.childLinkId);
+        expanded = true;
+      }
+    }
+  }
+  return {
+    ...spec,
+    links: spec.links.filter((l) => !toRemove.has(l.id)),
+    joints: spec.joints.filter((j) => !toRemove.has(j.parentLinkId) && !toRemove.has(j.childLinkId)),
+  };
+}
+
+export type AssemblyTemplateId =
+  | 'empty-base'
+  | 'linear-elevator'
+  | 'arm-4dof'
+  | 'quadruped-4servo'
+  | 'pan-tilt-turret'
+  | 'scissor-gripper'
+  | 'rover-4wd-modular';
 
 export function createAssemblyTemplate(
   template: AssemblyTemplateId,
@@ -385,6 +415,115 @@ export function createAssemblyTemplate(
           actuatorKind: 'servo',
           ...(s3 ? { actuatorComponentId: s3 } : {}),
         },
+      ],
+    };
+  }
+
+  if (template === 'pan-tilt-turret') {
+    return {
+      id: 'asm-pan-tilt',
+      name: 'Torre Pan-Tilt 2× Servo',
+      origin: [0.35, 0, 0.35],
+      links: [
+        { id: 'base', label: 'Base Fixa', shape: 'cylinder', halfExtents: [0.055, 0.025, 0.055], mass: 1.0, color: '#1e293b', fixed: true },
+        { id: 'pan', label: 'Giro (Pan)', shape: 'cylinder', halfExtents: [0.038, 0.02, 0.038], mass: 0.18, color: '#0284c7' },
+        { id: 'tilt', label: 'Suporte (Tilt)', shape: 'box', halfExtents: [0.035, 0.022, 0.048], mass: 0.12, color: '#38bdf8' },
+      ],
+      joints: [
+        {
+          id: 'j-pan',
+          label: 'Pan (Yaw)',
+          kind: 'revolute',
+          parentLinkId: 'base',
+          childLinkId: 'pan',
+          parentAnchor: [0, 0.025, 0],
+          childAnchor: [0, -0.02, 0],
+          axis: [0, 1, 0],
+          limits: [-Math.PI / 2, Math.PI / 2],
+          actuatorKind: 'servo',
+          ...(s0 ? { actuatorComponentId: s0 } : {}),
+        },
+        {
+          id: 'j-tilt',
+          label: 'Tilt (Pitch)',
+          kind: 'revolute',
+          parentLinkId: 'pan',
+          childLinkId: 'tilt',
+          parentAnchor: [0, 0.02, 0],
+          childAnchor: [0, -0.022, 0],
+          axis: [1, 0, 0],
+          limits: [-Math.PI / 3, Math.PI / 3],
+          actuatorKind: 'servo',
+          ...(s1 ? { actuatorComponentId: s1 } : {}),
+        },
+      ],
+    };
+  }
+
+  if (template === 'scissor-gripper') {
+    return {
+      id: 'asm-gripper',
+      name: 'Garra Paralela Modular',
+      origin: [0.35, 0, 0.35],
+      links: [
+        { id: 'palm', label: 'Palma Fixa', shape: 'box', halfExtents: [0.06, 0.02, 0.03], mass: 0.8, color: '#1e293b', fixed: true },
+        { id: 'jaw-l', label: 'Dedo Esq', shape: 'box', halfExtents: [0.012, 0.02, 0.055], mass: 0.08, friction: 2.0, color: '#22c55e' },
+        { id: 'jaw-r', label: 'Dedo Dir', shape: 'box', halfExtents: [0.012, 0.02, 0.055], mass: 0.08, friction: 2.0, color: '#22c55e' },
+      ],
+      joints: [
+        {
+          id: 'j-jaw-l',
+          label: 'Garra Esq',
+          kind: 'prismatic',
+          parentLinkId: 'palm',
+          childLinkId: 'jaw-l',
+          parentAnchor: [-0.018, 0, 0.055],
+          childAnchor: [0, 0, -0.02],
+          axis: [-1, 0, 0],
+          limits: [0, 0.055],
+          travelM: 0.05,
+          actuatorKind: 'servo',
+          ...(s0 ? { actuatorComponentId: s0 } : {}),
+          stiffness: 200,
+          damping: 25,
+        },
+        {
+          id: 'j-jaw-r',
+          label: 'Garra Dir',
+          kind: 'prismatic',
+          parentLinkId: 'palm',
+          childLinkId: 'jaw-r',
+          parentAnchor: [0.018, 0, 0.055],
+          childAnchor: [0, 0, -0.02],
+          axis: [1, 0, 0],
+          limits: [0, 0.055],
+          travelM: 0.05,
+          actuatorKind: 'servo',
+          ...(s0 ? { actuatorComponentId: s0 } : {}),
+          stiffness: 200,
+          damping: 25,
+        },
+      ],
+    };
+  }
+
+  if (template === 'rover-4wd-modular') {
+    return {
+      id: 'asm-rover-4wd',
+      name: 'Rover 4WD Modular',
+      origin: [0, 0.04, 0],
+      links: [
+        { id: 'chassis', label: 'Chassi', shape: 'box', halfExtents: [0.09, 0.022, 0.12], mass: 0.65, friction: 0.3, color: '#1e293b' },
+        { id: 'w-fl', label: 'Roda FE', shape: 'sphere', halfExtents: [0.042, 0.042, 0.042], mass: 0.14, friction: 1.6, color: '#eab308' },
+        { id: 'w-fr', label: 'Roda FD', shape: 'sphere', halfExtents: [0.042, 0.042, 0.042], mass: 0.14, friction: 1.6, color: '#eab308' },
+        { id: 'w-rl', label: 'Roda TE', shape: 'sphere', halfExtents: [0.042, 0.042, 0.042], mass: 0.14, friction: 1.6, color: '#eab308' },
+        { id: 'w-rr', label: 'Roda TD', shape: 'sphere', halfExtents: [0.042, 0.042, 0.042], mass: 0.14, friction: 1.6, color: '#eab308' },
+      ],
+      joints: [
+        { id: 'j-wfl', label: 'Eixo FE', kind: 'revolute', parentLinkId: 'chassis', childLinkId: 'w-fl', parentAnchor: [-0.115, -0.008, 0.075], childAnchor: [0, 0, 0], axis: [1, 0, 0], actuatorKind: 'motor_left', maxSpeed: 10, damping: 14 },
+        { id: 'j-wrl', label: 'Eixo TE', kind: 'revolute', parentLinkId: 'chassis', childLinkId: 'w-rl', parentAnchor: [-0.115, -0.008, -0.075], childAnchor: [0, 0, 0], axis: [1, 0, 0], actuatorKind: 'motor_left', maxSpeed: 10, damping: 14 },
+        { id: 'j-wfr', label: 'Eixo FD', kind: 'revolute', parentLinkId: 'chassis', childLinkId: 'w-fr', parentAnchor: [0.115, -0.008, 0.075], childAnchor: [0, 0, 0], axis: [1, 0, 0], actuatorKind: 'motor_right', maxSpeed: 10, damping: 14 },
+        { id: 'j-wrr', label: 'Eixo TD', kind: 'revolute', parentLinkId: 'chassis', childLinkId: 'w-rr', parentAnchor: [0.115, -0.008, -0.075], childAnchor: [0, 0, 0], axis: [1, 0, 0], actuatorKind: 'motor_right', maxSpeed: 10, damping: 14 },
       ],
     };
   }
