@@ -113,8 +113,8 @@ export function WireMesh3D({
         <meshStandardMaterial color="#0f172a" />
       </mesh>
 
-      {/* Discrete tooltip above selected wire */}
-      {selected && (
+      {/* Discrete tooltip above selected wire, or compact always-visible bus label badge */}
+      {selected ? (
         <Html position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.012, routeInfo.midPt[2]]} center distanceFactor={0.65}>
           <div
             style={{
@@ -129,11 +129,35 @@ export function WireMesh3D({
               boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
             }}
           >
+            {wire.label ? <strong style={{ color: '#38bdf8', marginRight: 5 }}>[{wire.label}]</strong> : null}
             {routeInfo.fromLabel}:{wire.fromPinId} ↔ {routeInfo.toLabel}:{wire.toPinId} · {routeInfo.lengthMm} mm
             {routeInfo.style === 'orthogonal' ? ' (90°)' : ''}
           </div>
         </Html>
-      )}
+      ) : wire.label ? (
+        <Html
+          position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.01, routeInfo.midPt[2]]}
+          center
+          distanceFactor={0.65}
+        >
+          <div
+            style={{
+              background: 'rgba(15, 23, 42, 0.9)',
+              color: '#f8fafc',
+              border: `1px solid ${wire.color === '#111827' ? '#64748b' : wire.color}`,
+              borderRadius: 4,
+              padding: '1px 5px',
+              fontSize: 9.5,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+            }}
+          >
+            {wire.label}
+          </div>
+        </Html>
+      ) : null}
     </group>
   );
 }

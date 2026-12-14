@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import { useI18n } from '../i18n';
+import { MAX_WIRE_LABEL_LEN, sanitizeWireLabel } from '../projects/annotations';
 import { Button, cn } from '../ui';
 
 interface SelectionToolbarProps {
@@ -31,6 +33,14 @@ export function SelectionToolbar({
   onDeleteWire,
 }: SelectionToolbarProps) {
   const { tr } = useI18n();
+  const [labelDraft, setLabelDraft] = useState(selectedWire?.label ?? '');
+
+  useEffect(() => {
+    setLabelDraft((prev) =>
+      prev.trim() === (selectedWire?.label ?? '') ? prev : (selectedWire?.label ?? ''),
+    );
+  }, [selectedWire?.id, selectedWire?.label]);
+
   if (!selectedComponent && !selectedWire) return null;
 
   return (
@@ -111,6 +121,23 @@ export function SelectionToolbar({
                   );
                 })}
               </div>
+              <input
+                type="text"
+                aria-label={tr('Rótulo do fio', 'Wire label')}
+                placeholder="I2C SDA / 5V..."
+                maxLength={MAX_WIRE_LABEL_LEN}
+                value={labelDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setLabelDraft(raw);
+                  const next = sanitizeWireLabel(raw);
+                  if (next !== selectedWire.label) {
+                    onUpdateWire(selectedWire.id, { label: next });
+                  }
+                }}
+                onBlur={() => setLabelDraft(selectedWire.label ?? '')}
+                className="w-28 px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px]"
+              />
             </>
           )}
           <Button

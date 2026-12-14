@@ -24,9 +24,11 @@ import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
   findFreeSlotXZ,
+  type Note3D,
   type SimProject,
   STARTER_PROJECTS,
 } from './projects/projectStore';
+import { createNote3D } from './projects/annotations';
 import {
   decodeProjectShareFragment,
   encodeProjectShareFragment,
@@ -84,6 +86,7 @@ export function App() {
   const {
     components,
     wires,
+    notes,
     canUndo,
     canRedo,
     commit,
@@ -96,6 +99,7 @@ export function App() {
   } = useCircuitHistory({
     components: STARTER_PROJECTS[0].components,
     wires: STARTER_PROJECTS[0].wires,
+    notes: STARTER_PROJECTS[0].notes ?? [],
   });
 
   const {
@@ -225,6 +229,7 @@ export function App() {
     bridge,
     components,
     wires,
+    notes,
     resetHistory,
     onProjectLoaded: handleProjectLoaded,
     captureThumbnail,
@@ -559,6 +564,7 @@ export function App() {
         return;
       }
       commit((prev) => ({
+        ...prev,
         components: prev.components.filter((c) => c.id !== id),
         wires: prev.wires.filter((w) => w.fromComponentId !== id && w.toComponentId !== id),
       }));
@@ -583,6 +589,51 @@ export function App() {
       commit((prev) => ({
         ...prev,
         wires: prev.wires.map((w) => (w.id === wid ? { ...w, ...patch } : w)),
+      }));
+    },
+    [commit],
+  );
+
+  const handleAddNote = useCallback(() => {
+    const id = uid('note');
+    commit((prev) => {
+      const existingNotes = prev.notes ?? [];
+      const anchor = selectedComponentId
+        ? prev.components.find((c) => c.id === selectedComponentId)
+        : undefined;
+      const idx = existingNotes.length;
+      const position: [number, number, number] = anchor
+        ? [
+            anchor.position[0],
+            anchor.position[1] + COMPONENT_CATALOG[anchor.type].size[1] + 0.035,
+            anchor.position[2],
+          ]
+        : [((idx % 5) - 2) * 0.04, 0.04, -0.02 + (Math.floor(idx / 5) % 3) * 0.03];
+      const note = createNote3D({
+        id,
+        text: tr('Nova nota 3D', 'New 3D note'),
+        position,
+        anchorComponentId: anchor?.id,
+      });
+      return { ...prev, notes: [...existingNotes, note] };
+    });
+  }, [commit, selectedComponentId, tr]);
+
+  const handleUpdateNote = useCallback(
+    (id: string, patch: Partial<Note3D>) => {
+      commit((prev) => ({
+        ...prev,
+        notes: (prev.notes ?? []).map((n) => (n.id === id ? { ...n, ...patch } : n)),
+      }));
+    },
+    [commit],
+  );
+
+  const handleDeleteNote = useCallback(
+    (id: string) => {
+      commit((prev) => ({
+        ...prev,
+        notes: (prev.notes ?? []).filter((n) => n.id !== id),
       }));
     },
     [commit],
@@ -734,6 +785,7 @@ export function App() {
       viewMode,
       components,
       wires,
+      ...(notes.length > 0 ? { notes } : {}),
       arenaConfig,
       ...(robotAssembly ? { robotAssembly } : {}),
     };
@@ -803,9 +855,9 @@ export function App() {
   };
 
   const handleClearWorkbench = () => {
-    if (components.length === 0 && wires.length === 0) return;
+    if (components.length === 0 && wires.length === 0 && notes.length === 0) return;
     bridge.setRunning(false);
-    commit({ components: [], wires: [] });
+    commit({ components: [], wires: [], notes: [] });
     setSelectedComponentId(null);
     setSelectedWireId(null);
     setPendingWireStart(null);
@@ -956,7 +1008,7 @@ export function App() {
           </Button>
           <Button
             onClick={handleClearWorkbench}
-            disabled={components.length === 0 && wires.length === 0}
+            disabled={components.length === 0 && wires.length === 0 && notes.length === 0}
             title={tr(
               'Limpar peças e fios da bancada (desfazível com Ctrl+Z)',
               'Clear all parts and wires from workbench (undo with Ctrl+Z)',
@@ -1095,6 +1147,19 @@ export function App() {
               ⚡
             </Button>
           </div>
+          {viewMode === 'workbench' && (
+            <Button
+              onClick={handleAddNote}
+              aria-label={tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')}
+              title={
+                selectedComp
+                  ? tr(`Adicionar nota 3D ancorada em ${selectedComp.label}`, `Add 3D note anchored to ${selectedComp.label}`)
+                  : tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')
+              }
+            >
+              {tr('Nota 3D', '3D Note')}
+            </Button>
+          )}
           <Button
             onClick={() => setSchematicOpen(true)}
             aria-label={tr('Abrir visualizador de esquemático 2D', 'Open 2D schematic viewer')}
@@ -1167,6 +1232,7 @@ export function App() {
               viewMode={viewMode}
               components={components}
               wires={wires}
+              notes={notes}
               telemetry={telemetry}
               bridge={bridge}
               resetCounter={resetCounter}
@@ -1212,6 +1278,8 @@ export function App() {
               showHandProxy={envValues.showHandProxy}
               onHoverPin={setHoverPin}
               onHoverPinTarget={handleHoverPinTarget}
+              onUpdateNote={handleUpdateNote}
+              onDeleteNote={handleDeleteNote}
               captureThumbnailRef={captureThumbnailRef}
             />
           </Suspense>

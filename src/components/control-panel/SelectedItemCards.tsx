@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { COMPONENT_CATALOG, type PlacedComponent, type RobotMountSlot, type WireConnection } from '../../catalog/components';
 import { useI18n } from '../../i18n';
+import { MAX_WIRE_LABEL_LEN, sanitizeWireLabel } from '../../projects/annotations';
 import {
   CHASSIS_MOUNT_POINTS,
   matchChassisMountPoint,
@@ -29,6 +31,12 @@ interface SelectedWireCardProps {
 
 export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedWireCardProps) {
   const { tr } = useI18n();
+  const [labelDraft, setLabelDraft] = useState(wire.label ?? '');
+
+  useEffect(() => {
+    setLabelDraft((prev) => (prev.trim() === (wire.label ?? '') ? prev : (wire.label ?? '')));
+  }, [wire.id, wire.label]);
+
   return (
     <Panel className="border-accent gap-1.5 p-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -40,36 +48,55 @@ export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedW
         </Button>
       </div>
       {onUpdateWire && (
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="flex gap-1">
-            {WIRE_COLORS.map((c) => {
-              const colorLabel = tr(c.labelPt, c.labelEn);
-              return (
-                <button
-                  key={c.hex}
-                  type="button"
-                  aria-label={tr(`Cor do fio: ${colorLabel}`, `Wire color: ${colorLabel}`)}
-                  onClick={() => onUpdateWire(wire.id, { color: c.hex })}
-                  className={cn(
-                    'w-4 h-4 rounded-full cursor-pointer',
-                    c.bgClass,
-                    wire.color === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
-                  )}
-                />
-              );
-            })}
+        <>
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex gap-1">
+              {WIRE_COLORS.map((c) => {
+                const colorLabel = tr(c.labelPt, c.labelEn);
+                return (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    aria-label={tr(`Cor do fio: ${colorLabel}`, `Wire color: ${colorLabel}`)}
+                    onClick={() => onUpdateWire(wire.id, { color: c.hex })}
+                    className={cn(
+                      'w-4 h-4 rounded-full cursor-pointer',
+                      c.bgClass,
+                      wire.color === c.hex ? 'border-2 border-text-primary' : 'border border-slate-600',
+                    )}
+                  />
+                );
+              })}
+            </div>
+            <Button
+              size="xs"
+              onClick={() =>
+                onUpdateWire(wire.id, {
+                  routeStyle: wire.routeStyle === 'orthogonal' ? 'curved' : 'orthogonal',
+                })
+              }
+            >
+              {wire.routeStyle === 'orthogonal' ? tr('Modo: 90°', 'Style: 90°') : tr('Modo: Curvo', 'Style: Curved')}
+            </Button>
           </div>
-          <Button
-            size="xs"
-            onClick={() =>
-              onUpdateWire(wire.id, {
-                routeStyle: wire.routeStyle === 'orthogonal' ? 'curved' : 'orthogonal',
-              })
-            }
-          >
-            {wire.routeStyle === 'orthogonal' ? tr('Modo: 90°', 'Style: 90°') : tr('Modo: Curvo', 'Style: Curved')}
-          </Button>
-        </div>
+          <input
+            type="text"
+            aria-label={tr('Rótulo do fio', 'Wire label')}
+            placeholder="I2C SDA / 5V..."
+            maxLength={MAX_WIRE_LABEL_LEN}
+            value={labelDraft}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setLabelDraft(raw);
+              const next = sanitizeWireLabel(raw);
+              if (next !== wire.label) {
+                onUpdateWire(wire.id, { label: next });
+              }
+            }}
+            onBlur={() => setLabelDraft(wire.label ?? '')}
+            className="w-full px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px]"
+          />
+        </>
       )}
     </Panel>
   );

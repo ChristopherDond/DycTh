@@ -18,6 +18,7 @@ import {
   ADVANCED_PROJECTS,
   BLANK_PROJECT,
   duplicateProject,
+  type Note3D,
   type SimProject,
   STARTER_PROJECTS,
   type WorkspaceViewMode,
@@ -42,7 +43,8 @@ interface UseProjectManagerOptions {
   bridge: SimBridge;
   components: PlacedComponent[];
   wires: WireConnection[];
-  resetHistory: (snapshot: { components: PlacedComponent[]; wires: WireConnection[] }) => void;
+  notes?: Note3D[];
+  resetHistory: (snapshot: { components: PlacedComponent[]; wires: WireConnection[]; notes?: Note3D[] }) => void;
   onProjectLoaded: (firstComponentId: string | null) => void;
   captureThumbnail?: () => string | null;
 }
@@ -69,6 +71,7 @@ export function useProjectManager({
   bridge,
   components,
   wires,
+  notes = [],
   resetHistory,
   onProjectLoaded,
   captureThumbnail,
@@ -130,7 +133,8 @@ export function useProjectManager({
       setRobotAssembly(proj.robotAssembly ? structuredClone(proj.robotAssembly) : null);
       const clonedComps = structuredClone(proj.components);
       const clonedWires = structuredClone(proj.wires);
-      resetHistory({ components: clonedComps, wires: clonedWires });
+      const clonedNotes = proj.notes ? structuredClone(proj.notes) : [];
+      resetHistory({ components: clonedComps, wires: clonedWires, notes: clonedNotes });
       onProjectLoaded(clonedComps[0]?.id ?? null);
       bridge.setAmbientTempC(proj.ambientTempC ?? DEFAULT_AMBIENT_TEMP_C);
       bridge.syncCircuit(clonedComps, clonedWires, true);
@@ -164,6 +168,7 @@ export function useProjectManager({
       viewMode,
       components: structuredClone(components),
       wires: structuredClone(wires),
+      ...(notes.length > 0 ? { notes: structuredClone(notes) } : {}),
       arenaConfig: structuredClone(arenaConfig),
       ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
@@ -189,7 +194,7 @@ export function useProjectManager({
       });
       return false;
     }
-  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge, captureThumbnail]);
+  }, [currentProjectId, projectName, viewMode, components, wires, notes, arenaConfig, robotAssembly, bridge, captureThumbnail]);
 
   const handleDuplicateProject = useCallback(async () => {
     const locale = getLocale();
@@ -201,6 +206,7 @@ export function useProjectManager({
       viewMode,
       components,
       wires,
+      ...(notes.length > 0 ? { notes: structuredClone(notes) } : {}),
       arenaConfig,
       ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
@@ -224,7 +230,7 @@ export function useProjectManager({
         offerExport: err instanceof StorageQuotaError,
       });
     }
-  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge, captureThumbnail, loadProject]);
+  }, [currentProjectId, projectName, viewMode, components, wires, notes, arenaConfig, robotAssembly, bridge, captureThumbnail, loadProject]);
 
   const handleDeleteSavedProjectById = useCallback(
     async (id: string) => {
@@ -332,11 +338,12 @@ export function useProjectManager({
       viewMode,
       components,
       wires,
+      ...(notes.length > 0 ? { notes: structuredClone(notes) } : {}),
       arenaConfig,
       ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     });
-  }, [exportProjectJson, currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge]);
+  }, [exportProjectJson, currentProjectId, projectName, viewMode, components, wires, notes, arenaConfig, robotAssembly, bridge]);
 
   const handleExportAllBackup = useCallback((): boolean => {
     const now = Date.now();

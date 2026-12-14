@@ -1,11 +1,14 @@
 import { useCallback, useReducer } from 'react';
 import type { PlacedComponent, WireConnection } from '../catalog/components';
+import type { Note3D } from '../projects/projectStore';
 
 export const MAX_HISTORY = 50;
+const EMPTY_NOTES: Note3D[] = [];
 
 export interface CircuitSnapshot {
   components: PlacedComponent[];
   wires: WireConnection[];
+  notes?: Note3D[];
 }
 
 export interface CircuitHistoryState {
@@ -166,6 +169,7 @@ export function useCircuitHistory(initial: CircuitSnapshot) {
   return {
     components: state.present.components,
     wires: state.present.wires,
+    notes: state.present.notes ?? EMPTY_NOTES,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     commit,

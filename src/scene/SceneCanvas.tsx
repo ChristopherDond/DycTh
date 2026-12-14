@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
 import { useI18n } from '../i18n';
-import type { WorkspaceViewMode } from '../projects/projectStore';
+import type { Note3D, WorkspaceViewMode } from '../projects/projectStore';
 import { resizeCanvasToThumbnail } from '../projects/thumbnail';
 import type { PinHoverTarget } from '../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
@@ -47,6 +47,7 @@ interface SceneCanvasProps {
   viewMode: WorkspaceViewMode;
   components: PlacedComponent[];
   wires: WireConnection[];
+  notes?: Note3D[];
   telemetry: SimTelemetry;
   bridge: SimBridge;
   resetCounter: number;
@@ -71,6 +72,8 @@ interface SceneCanvasProps {
   showHandProxy?: boolean;
   onHoverPin: (text: string | null) => void;
   onHoverPinTarget?: (target: PinHoverTarget | null) => void;
+  onUpdateNote?: (id: string, patch: Partial<Note3D>) => void;
+  onDeleteNote?: (id: string) => void;
   captureThumbnailRef?: React.MutableRefObject<(() => string | null) | null>;
 }
 
@@ -132,6 +135,7 @@ export function SceneCanvas({
   viewMode,
   components,
   wires,
+  notes = [],
   telemetry,
   bridge,
   resetCounter,
@@ -156,6 +160,8 @@ export function SceneCanvas({
   showHandProxy = false,
   onHoverPin,
   onHoverPinTarget,
+  onUpdateNote,
+  onDeleteNote,
   captureThumbnailRef,
 }: SceneCanvasProps) {
   const { tr } = useI18n();
@@ -277,6 +283,7 @@ export function SceneCanvas({
             <WorkbenchScene
               components={components}
               wires={wires}
+              notes={notes}
               telemetry={telemetry}
               bridge={bridge}
               selectedComponentId={selectedComponentId}
@@ -298,6 +305,8 @@ export function SceneCanvas({
               onHoverPin={onHoverPin}
               onHoverPinTarget={onHoverPinTarget}
               onDraggingChange={setDragging}
+              onUpdateNote={onUpdateNote}
+              onDeleteNote={onDeleteNote}
             />
             {workbenchPhysics && rapierState && (
               <Suspense fallback={null}>

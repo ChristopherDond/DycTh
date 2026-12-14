@@ -12,6 +12,14 @@ import { FIRMWARE_PRESETS } from '../sim/presets';
 
 export type WorkspaceViewMode = 'workbench' | 'obstacles' | 'line-track';
 
+export interface Note3D {
+  id: string;
+  text: string;
+  position: [number, number, number];
+  color?: string;
+  anchorComponentId?: string;
+}
+
 export interface SimProject {
   schemaVersion?: number; // absent = legacy v1
   id: string;
@@ -20,6 +28,8 @@ export interface SimProject {
   viewMode: WorkspaceViewMode;
   components: PlacedComponent[];
   wires: WireConnection[];
+  /** Optional 3D sticky-note annotations (anchored to a component or free on workbench) */
+  notes?: Note3D[];
   /** Optional editable 3D Arena layout — remains optional for .dycth.json compatibility */
   arenaConfig?: ArenaConfig;
   /** Optional modular mechanical link/joint assembly (Phase 2) */

@@ -3,6 +3,7 @@ import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG, type ComponentType, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import { tr } from '../i18n';
+import type { Note3D } from '../projects/projectStore';
 import type { PinHoverTarget } from '../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
@@ -15,6 +16,7 @@ import {
   projectPointerToWirePlane,
   type PinPressState,
 } from './breadboardWireHelper';
+import { Note3DMesh } from './Note3DMesh';
 import { PartMesh3D } from './PartMesh3D';
 import { WireMesh3D } from './WireMesh3D';
 import { computeComponentAABBs } from './wireRouting';
@@ -27,6 +29,7 @@ export interface PendingWireStart {
 interface WorkbenchSceneProps {
   components: PlacedComponent[];
   wires: WireConnection[];
+  notes?: Note3D[];
   telemetry: SimTelemetry;
   bridge: SimBridge;
   selectedComponentId: string | null;
@@ -48,6 +51,8 @@ interface WorkbenchSceneProps {
   onHoverPin: (text: string | null) => void;
   onHoverPinTarget?: (target: PinHoverTarget | null) => void;
   onDraggingChange: (dragging: boolean) => void;
+  onUpdateNote?: (id: string, patch: Partial<Note3D>) => void;
+  onDeleteNote?: (id: string) => void;
 }
 
 const SNAP = 0.005;
@@ -56,6 +61,7 @@ const snapVal = (v: number) => Math.round(v / SNAP) * SNAP;
 export function WorkbenchScene({
   components,
   wires,
+  notes = [],
   telemetry,
   bridge,
   selectedComponentId,
@@ -77,6 +83,8 @@ export function WorkbenchScene({
   onHoverPin,
   onHoverPinTarget,
   onDraggingChange,
+  onUpdateNote,
+  onDeleteNote,
 }: WorkbenchSceneProps) {
   const { camera, gl } = useThree();
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -444,6 +452,19 @@ export function WorkbenchScene({
           }}
         />
       ))}
+
+      {/* 3D Sticky-Note Annotations (D4) */}
+      {onUpdateNote &&
+        onDeleteNote &&
+        notes.map((n) => (
+          <Note3DMesh
+            key={n.id}
+            note={n}
+            components={components}
+            onUpdateNote={onUpdateNote}
+            onDeleteNote={onDeleteNote}
+          />
+        ))}
 
       {/* Live Preview Wire (never intercept raycasts when targeting pins) */}
       {previewGeom && (

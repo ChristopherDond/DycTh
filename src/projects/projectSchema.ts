@@ -107,6 +107,15 @@ const wireSchema = z.object({
   toPinId: id,
   color: hexColor,
   routeStyle: z.enum(['curved', 'orthogonal']).optional(),
+  label: z.string().max(48).optional(),
+});
+
+const note3DSchema = z.object({
+  id,
+  text: z.string().min(1).max(240),
+  position: z.tuple([coord, coord, coord]),
+  color: hexColor.optional(),
+  anchorComponentId: id.optional(),
 });
 
 const arenaConfigSchema = z.object({
@@ -272,6 +281,7 @@ export const projectSchema = z
     viewMode: z.enum(['workbench', 'obstacles', 'line-track']),
     components: z.array(componentSchema).max(PROJECT_LIMITS.components, `Máximo de ${PROJECT_LIMITS.components} componentes`),
     wires: z.array(wireSchema).max(PROJECT_LIMITS.wires, `Máximo de ${PROJECT_LIMITS.wires} fios`),
+    notes: z.array(note3DSchema).max(100).optional(),
     arenaConfig: arenaConfigSchema.optional(),
     robotAssembly: robotAssemblySchema.nullable().optional(),
     ambientTempC: z.number().min(-40).max(80).optional(),
@@ -305,6 +315,11 @@ export const projectSchema = z
           ctx.addIssue({ code: 'custom', path: ['wires', i, pinKey], message: `Fio ${w.id} aponta para o pino ${w[pinKey]} inexistente em ${compId}` });
         }
       }
+    });
+    const noteIds = new Set<string>();
+    proj.notes?.forEach((n, i) => {
+      if (noteIds.has(n.id)) ctx.addIssue({ code: 'custom', path: ['notes', i, 'id'], message: `ID de nota duplicado: "${n.id}"` });
+      noteIds.add(n.id);
     });
   });
 
