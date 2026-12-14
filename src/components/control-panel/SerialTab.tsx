@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { type PlacedComponent } from '../../catalog/components';
 import { useI18n } from '../../i18n';
 import { getComponentName } from '../../i18n/content';
@@ -19,7 +19,8 @@ import {
   savePreferredBaudRate,
   SERIAL_BAUD_RATES,
 } from '../../sim/link/webSerialLink';
-import { Badge, Button } from '../../ui';
+import { Badge, Button, cn, getNextTabIndex } from '../../ui';
+import { SerialPlotterView } from './SerialPlotterView';
 
 interface SerialTabProps {
   serialLogs: string[];
@@ -39,6 +40,9 @@ interface SerialTabProps {
 }
 
 type LineEnding = '\n' | '\r\n' | '';
+type SerialView = 'monitor' | 'plotter';
+
+const SERIAL_VIEWS: readonly SerialView[] = ['monitor', 'plotter'];
 
 export function SerialTab({
   serialLogs,
@@ -57,6 +61,7 @@ export function SerialTab({
   onSendSerial,
 }: SerialTabProps) {
   const { locale, tr } = useI18n();
+  const [view, setView] = useState<SerialView>('monitor');
   const [baudRate, setBaudRate] = useState<number>(() => loadPreferredBaudRate());
   const [outgoing, setOutgoing] = useState('');
   const [lineEnding, setLineEnding] = useState<LineEnding>('\n');
@@ -113,14 +118,62 @@ export function SerialTab({
     }
   };
 
+  const handleViewKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    const nextIdx = getNextTabIndex(idx, e.key, SERIAL_VIEWS.length);
+    if (nextIdx === null) return;
+    e.preventDefault();
+    setView(SERIAL_VIEWS[nextIdx]);
+    e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx]?.focus();
+  };
+
   return (
     <div className="flex flex-col flex-1 min-h-[240px] gap-2">
-      <div className="flex justify-between items-center">
-        <span className="text-xs font-semibold text-text-muted">Serial Monitor</span>
-        <Button size="xs" variant="ghost" onClick={onClearSerial}>
-          {tr('Limpar', 'Clear')}
-        </Button>
+      <div className="flex justify-between items-center gap-2">
+        <div
+          role="tablist"
+          aria-label={tr('Visualização serial', 'Serial view')}
+          className="inline-flex items-center gap-0.5 p-0.5 rounded bg-surface-deep border border-border-subtle"
+        >
+          {SERIAL_VIEWS.map((tabId, idx) => {
+            const active = view === tabId;
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onClick={() => setView(tabId)}
+                onKeyDown={(e) => handleViewKeyDown(e, idx)}
+                className={cn(
+                  'px-2 py-0.5 rounded text-[11px] border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
+                  active
+                    ? 'border-accent bg-surface-elevated text-text-primary font-semibold'
+                    : 'border-transparent bg-transparent text-text-muted hover:text-text-secondary',
+                )}
+              >
+                {tabId === 'monitor' ? 'Monitor' : 'Plotter'}
+              </button>
+            );
+          })}
+        </div>
+        {view === 'monitor' && (
+          <Button size="xs" variant="ghost" onClick={onClearSerial}>
+            {tr('Limpar', 'Clear')}
+          </Button>
+        )}
       </div>
+
+      {view === 'plotter' ? (
+        <div
+          role="tabpanel"
+          aria-label="Serial Plotter"
+          className="flex flex-col flex-1 min-h-0"
+        >
+          <SerialPlotterView serialLogs={serialLogs} onClear={onClearSerial} />
+        </div>
+      ) : (
+        <>
 
       {/* Physical hardware USB Serial bridge */}
       <div className="p-2 rounded-md bg-surface-panel border border-border-subtle flex flex-col gap-1.5 text-[11px]">
@@ -372,6 +425,8 @@ export function SerialTab({
           {tr('Enviar', 'Send')}
         </Button>
       </form>
+        </>
+      )}
     </div>
   );
 }
