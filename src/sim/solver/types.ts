@@ -149,7 +149,15 @@ export interface SolvedCircuit {
   /** Dynamic bindings & live joint angles for 3-DOF articulated robot arms */
   armAngles: Record<
     string,
-    { baseDeg: number; shoulderDeg: number; elbowDeg: number; gripDeg: number; powered: boolean }
+    {
+      baseDeg: number;
+      shoulderDeg: number;
+      elbowDeg: number;
+      gripDeg: number;
+      powered: boolean;
+      touchMcuId?: string;
+      touchPin?: string;
+    }
   >;
   /** Estimated total load vs available supply current in mA */
   powerBudget: PowerBudget;

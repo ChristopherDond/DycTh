@@ -63,6 +63,8 @@ export interface ComponentDefinition {
   breadboardFootprint?: Array<{ pinId: string; colOffset: number; rowOffset: number }>;
 }
 
+export type RobotMountSlot = 'front' | 'rear' | 'left' | 'right';
+
 export interface PlacedComponent {
   id: string;
   type: ComponentType;
@@ -79,6 +81,10 @@ export interface PlacedComponent {
     tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
     chassisDrive?: '2wd' | '4wd' | 'tracked'; // robot chassis drivetrain mode
+    mountSlot?: RobotMountSlot; // chassis mount face for sonar, IR, or bumper switch
+    mountYawDeg?: number; // -180..180 deg fine aim offset relative to mount face
+    mountOffsetMm?: number; // -90..90 mm offset along mount face
+    mountOnChassis?: boolean; // bolts robot_arm_3dof onto top of robot_chassis
     batteryVoltage?: 7.4 | 11.1; // LiPo battery pack voltage (2S / 3S)
     temperatureC?: number; // DHT22 ambient temperature (-40..80 C)
     humidityPct?: number; // DHT22 relative humidity (0..100%)
@@ -898,6 +904,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'SHOULDER', label: 'OMBRO', localPos: [0.003, 0.006, 0.034], role: 'passive' },
       { id: 'ELBOW', label: 'COTOV.', localPos: [0.009, 0.006, 0.034], role: 'passive' },
       { id: 'GRIP', label: 'GARRA', localPos: [0.015, 0.006, 0.034], role: 'passive' },
+      { id: 'TOUCH', label: 'TOQUE', localPos: [0.021, 0.006, 0.034], role: 'passive' },
     ],
   },
 };

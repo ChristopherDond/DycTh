@@ -890,6 +890,8 @@ export class SimBridge {
     wheelEncoders?: WheelEncoderSample,
     dockContacts?: DockContactSample,
     motorLoad?: MotorLoadSample,
+    bumperPressedById?: Record<string, boolean>,
+    armTouchById?: Record<string, boolean>,
   ) {
     const firstDist = Object.values(distancesBySensorId)[0] ?? null;
     this.latestDistanceM = firstDist;
@@ -932,6 +934,8 @@ export class SimBridge {
       wheelEncoders,
       dockContacts,
       motorLoad,
+      bumperPressedById,
+      armTouchById,
     };
     worker.postMessage(msg);
   }

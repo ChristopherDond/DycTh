@@ -15,11 +15,14 @@ export interface ArmTargetAngles {
 
 export interface ArticulatedArmHandles {
   base: RAPIER.RigidBody;
+  ownsBase: boolean;
   turret: RAPIER.RigidBody;
   upperArm: RAPIER.RigidBody;
   forearm: RAPIER.RigidBody;
   leftFinger: RAPIER.RigidBody;
   rightFinger: RAPIER.RigidBody;
+  gripSensor: RAPIER.Collider;
+  ownColliderHandles: Set<number>;
   baseJoint: RAPIER.RevoluteImpulseJoint;
   shoulderJoint: RAPIER.RevoluteImpulseJoint;
   elbowJoint: RAPIER.RevoluteImpulseJoint;
@@ -28,17 +31,23 @@ export interface ArticulatedArmHandles {
   scale: number;
 }
 
+export interface ArticulatedArmCreateOpts {
+  parentBody?: RAPIER.RigidBody | null;
+  mountOffset?: [number, number, number];
+}
+
 /**
  * Creates a 3-DOF articulated robotic arm + parallel prismatic gripper in Rapier3D
  * using RevoluteImpulseJoint (base, shoulder, elbow) and PrismaticImpulseJoint (fingers).
+ * When opts.parentBody is provided, bolts the arm onto that dynamic body (e.g. rover chassis).
  */
 export function createArticulatedArmBodies(
   rapier: typeof RAPIER,
   world: RAPIER.World,
   origin: [number, number, number] = [0, 0, 0],
   scale = 1.0,
+  opts: ArticulatedArmCreateOpts = {},
 ): ArticulatedArmHandles {
-  const [ox, oy, oz] = origin;
   const s = scale;
   const baseH = 0.04 * s;
   const turretH = 0.03 * s;
@@ -47,29 +56,63 @@ export function createArticulatedArmBodies(
   const linkThick = 0.024 * s;
   const fingerLen = 0.055 * s;
 
-  const base = world.createRigidBody(
-    rapier.RigidBodyDesc.fixed().setTranslation(ox, oy + baseH / 2, oz),
-  );
-  world.createCollider(
-    rapier.ColliderDesc.cylinder(baseH / 2, 0.05 * s).setFriction(0.8),
-    base,
-  );
+  const parentBody = opts.parentBody ?? null;
+  const mountOffset = opts.mountOffset ?? [0, 0.025, -0.02];
+  const massScale = parentBody ? 0.35 : 1.0;
 
-  const turretY = oy + baseH + turretH / 2;
+  let ox: number;
+  let oy: number;
+  let oz: number;
+  let base: RAPIER.RigidBody;
+  let ownsBase: boolean;
+  let baseAnchorY: number;
+  let baseAnchorX = 0;
+  let baseAnchorZ = 0;
+  const ownColliderHandles = new Set<number>();
+
+  if (parentBody) {
+    const p = parentBody.translation();
+    ox = p.x + mountOffset[0];
+    oy = p.y + mountOffset[1];
+    oz = p.z + mountOffset[2];
+    base = parentBody;
+    ownsBase = false;
+    baseAnchorX = mountOffset[0];
+    baseAnchorY = mountOffset[1] + turretH / 2;
+    baseAnchorZ = mountOffset[2];
+    for (let i = 0; i < parentBody.numColliders(); i++) {
+      ownColliderHandles.add(parentBody.collider(i).handle);
+    }
+  } else {
+    [ox, oy, oz] = origin;
+    base = world.createRigidBody(
+      rapier.RigidBodyDesc.fixed().setTranslation(ox, oy + baseH / 2, oz),
+    );
+    const baseCol = world.createCollider(
+      rapier.ColliderDesc.cylinder(baseH / 2, 0.05 * s).setFriction(0.8),
+      base,
+    );
+    ownColliderHandles.add(baseCol.handle);
+    ownsBase = true;
+    baseAnchorY = baseH / 2 + turretH / 2;
+  }
+
+  const turretY = parentBody ? oy + turretH / 2 : oy + baseH + turretH / 2;
   const turret = world.createRigidBody(
     rapier.RigidBodyDesc.dynamic()
       .setTranslation(ox, turretY, oz)
       .setAngularDamping(4.0)
       .setLinearDamping(2.0),
   );
-  world.createCollider(
-    rapier.ColliderDesc.cylinder(turretH / 2, 0.038 * s).setMass(0.35 * s).setFriction(0.6),
+  const turretCol = world.createCollider(
+    rapier.ColliderDesc.cylinder(turretH / 2, 0.038 * s).setMass(0.35 * s * massScale).setFriction(0.6),
     turret,
   );
+  ownColliderHandles.add(turretCol.handle);
 
   const baseJoint = world.createImpulseJoint(
     rapier.JointData.revolute(
-      { x: 0, y: baseH / 2 + turretH / 2, z: 0 },
+      { x: baseAnchorX, y: baseAnchorY, z: baseAnchorZ },
       { x: 0, y: 0, z: 0 },
       { x: 0, y: 1, z: 0 },
     ),
@@ -86,12 +129,13 @@ export function createArticulatedArmBodies(
       .setAngularDamping(4.0)
       .setLinearDamping(2.0),
   );
-  world.createCollider(
+  const upperCol = world.createCollider(
     rapier.ColliderDesc.cuboid(linkThick / 2, upperLen / 2, linkThick / 2)
-      .setMass(0.18 * s)
+      .setMass(0.18 * s * massScale)
       .setFriction(0.6),
     upperArm,
   );
+  ownColliderHandles.add(upperCol.handle);
 
   const shoulderJoint = world.createImpulseJoint(
     rapier.JointData.revolute(
@@ -112,12 +156,22 @@ export function createArticulatedArmBodies(
       .setAngularDamping(4.0)
       .setLinearDamping(2.0),
   );
-  world.createCollider(
+  const foreCol = world.createCollider(
     rapier.ColliderDesc.cuboid(linkThick * 0.45, foreLen / 2, linkThick * 0.45)
-      .setMass(0.12 * s)
+      .setMass(0.12 * s * massScale)
       .setFriction(0.8),
     forearm,
   );
+  ownColliderHandles.add(foreCol.handle);
+
+  // Gripper touch sensor pocket centered between the two jaws at the forearm tip
+  const gripSensor = world.createCollider(
+    rapier.ColliderDesc.cuboid(0.018 * s, fingerLen * 0.42, 0.016 * s)
+      .setTranslation(0, foreLen / 2 + fingerLen / 2, 0)
+      .setSensor(true),
+    forearm,
+  );
+  ownColliderHandles.add(gripSensor.handle);
 
   const elbowJoint = world.createImpulseJoint(
     rapier.JointData.revolute(
@@ -139,12 +193,13 @@ export function createArticulatedArmBodies(
       .setLinearDamping(3.0)
       .setAngularDamping(3.0),
   );
-  world.createCollider(
+  const leftFingerCol = world.createCollider(
     rapier.ColliderDesc.cuboid(0.008 * s, fingerLen / 2, 0.014 * s)
-      .setMass(0.04 * s)
+      .setMass(0.04 * s * massScale)
       .setFriction(2.2),
     leftFinger,
   );
+  ownColliderHandles.add(leftFingerCol.handle);
   const leftGripJoint = world.createImpulseJoint(
     rapier.JointData.prismatic(
       { x: -0.012 * s, y: foreLen / 2 + fingerLen / 2, z: 0 },
@@ -164,12 +219,13 @@ export function createArticulatedArmBodies(
       .setLinearDamping(3.0)
       .setAngularDamping(3.0),
   );
-  world.createCollider(
+  const rightFingerCol = world.createCollider(
     rapier.ColliderDesc.cuboid(0.008 * s, fingerLen / 2, 0.014 * s)
-      .setMass(0.04 * s)
+      .setMass(0.04 * s * massScale)
       .setFriction(2.2),
     rightFinger,
   );
+  ownColliderHandles.add(rightFingerCol.handle);
   const rightGripJoint = world.createImpulseJoint(
     rapier.JointData.prismatic(
       { x: 0.012 * s, y: foreLen / 2 + fingerLen / 2, z: 0 },
@@ -185,11 +241,14 @@ export function createArticulatedArmBodies(
 
   return {
     base,
+    ownsBase,
     turret,
     upperArm,
     forearm,
     leftFinger,
     rightFinger,
+    gripSensor,
+    ownColliderHandles,
     baseJoint,
     shoulderJoint,
     elbowJoint,
@@ -197,6 +256,17 @@ export function createArticulatedArmBodies(
     rightGripJoint,
     scale: s,
   };
+}
+
+/** Returns true when any external collider (e.g. grabbable cube/sphere or obstacle) touches the gripper pocket. */
+export function sampleGripperContact(world: RAPIER.World, arm: ArticulatedArmHandles): boolean {
+  let hit = false;
+  world.intersectionPairsWith(arm.gripSensor, (other) => {
+    if (!arm.ownColliderHandles.has(other.handle)) {
+      hit = true;
+    }
+  });
+  return hit;
 }
 
 export function applyArmTargetAngles(arm: ArticulatedArmHandles, angles: ArmTargetAngles) {
@@ -225,7 +295,9 @@ export function removeArticulatedArmBodies(world: RAPIER.World, arm: Articulated
   world.removeRigidBody(arm.forearm);
   world.removeRigidBody(arm.upperArm);
   world.removeRigidBody(arm.turret);
-  world.removeRigidBody(arm.base);
+  if (arm.ownsBase) {
+    world.removeRigidBody(arm.base);
+  }
 }
 
 export function spawnGrabbableBody(
@@ -338,6 +410,9 @@ interface ArticulatedArmPhysicsProps {
   scale?: number;
   angles: ArmTargetAngles;
   resetCounter: number;
+  parentBody?: RAPIER.RigidBody | null;
+  mountOffset?: [number, number, number];
+  onGripTouchChange?: (touched: boolean) => void;
 }
 
 export function ArticulatedArmPhysics({
@@ -347,6 +422,9 @@ export function ArticulatedArmPhysics({
   scale = 1.0,
   angles,
   resetCounter,
+  parentBody = null,
+  mountOffset = [0, 0.025, -0.02],
+  onGripTouchChange,
 }: ArticulatedArmPhysicsProps) {
   const armRef = useRef<ArticulatedArmHandles | null>(null);
   const turretMeshRef = useRef<THREE.Mesh>(null);
@@ -354,22 +432,50 @@ export function ArticulatedArmPhysics({
   const foreMeshRef = useRef<THREE.Mesh>(null);
   const leftFingerMeshRef = useRef<THREE.Mesh>(null);
   const rightFingerMeshRef = useRef<THREE.Mesh>(null);
+  const touchLedMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const lastTouchRef = useRef<boolean | null>(null);
   const anglesRef = useRef(angles);
   anglesRef.current = angles;
 
   useEffect(() => {
-    const arm = createArticulatedArmBodies(rapier, world, origin, scale);
+    const arm = createArticulatedArmBodies(rapier, world, origin, scale, {
+      parentBody,
+      mountOffset,
+    });
     armRef.current = arm;
+    lastTouchRef.current = null;
     return () => {
       removeArticulatedArmBodies(world, arm);
       armRef.current = null;
     };
-  }, [rapier, world, origin[0], origin[1], origin[2], scale, resetCounter]);
+  }, [
+    rapier,
+    world,
+    origin[0],
+    origin[1],
+    origin[2],
+    scale,
+    resetCounter,
+    parentBody,
+    mountOffset[0],
+    mountOffset[1],
+    mountOffset[2],
+  ]);
 
   useFrame(() => {
     const arm = armRef.current;
     if (!arm || !isWorldAlive(world)) return;
     applyArmTargetAngles(arm, anglesRef.current);
+
+    const touched = sampleGripperContact(world, arm);
+    if (touchLedMatRef.current) {
+      touchLedMatRef.current.color.setHex(touched ? 0x22c55e : 0x475569);
+      touchLedMatRef.current.emissive.setHex(touched ? 0x16a34a : 0x000000);
+    }
+    if (touched !== lastTouchRef.current) {
+      lastTouchRef.current = touched;
+      onGripTouchChange?.(touched);
+    }
 
     const sync = (body: RAPIER.RigidBody, mesh: THREE.Mesh | null) => {
       if (!mesh) return;
@@ -388,10 +494,12 @@ export function ArticulatedArmPhysics({
   const s = scale;
   return (
     <group>
-      <mesh position={[origin[0], origin[1] + 0.02 * s, origin[2]]} castShadow>
-        <cylinderGeometry args={[0.05 * s, 0.052 * s, 0.04 * s, 20]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.3} />
-      </mesh>
+      {!parentBody && (
+        <mesh position={[origin[0], origin[1] + 0.02 * s, origin[2]]} castShadow>
+          <cylinderGeometry args={[0.05 * s, 0.052 * s, 0.04 * s, 20]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.3} />
+        </mesh>
+      )}
       <mesh ref={turretMeshRef} castShadow>
         <cylinderGeometry args={[0.038 * s, 0.038 * s, 0.03 * s, 18]} />
         <meshStandardMaterial color="#0284c7" roughness={0.35} />
@@ -403,6 +511,10 @@ export function ArticulatedArmPhysics({
       <mesh ref={foreMeshRef} castShadow>
         <boxGeometry args={[0.0216 * s, 0.12 * s, 0.0216 * s]} />
         <meshStandardMaterial color="#38bdf8" roughness={0.35} />
+        <mesh position={[0, 0.062 * s, 0]}>
+          <sphereGeometry args={[0.009 * s, 10, 10]} />
+          <meshStandardMaterial ref={touchLedMatRef} color="#475569" emissive="#000000" />
+        </mesh>
       </mesh>
       <mesh ref={leftFingerMeshRef} castShadow>
         <boxGeometry args={[0.016 * s, 0.055 * s, 0.028 * s]} />

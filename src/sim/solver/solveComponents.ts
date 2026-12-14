@@ -558,12 +558,14 @@ export function solveCircuitInternal(
     const shoulderHit = findConnectedMcuPin(getPinNet(comp.id, 'SHOULDER'));
     const elbowHit = findConnectedMcuPin(getPinNet(comp.id, 'ELBOW'));
     const gripHit = findConnectedMcuPin(getPinNet(comp.id, 'GRIP'));
+    const touchHit = findConnectedMcuPin(getPinNet(comp.id, 'TOUCH'));
     armAngles[comp.id] = {
       baseDeg: powered ? driveToServoDeg(baseHit?.drive, 90) : 90,
       shoulderDeg: powered ? driveToServoDeg(shoulderHit?.drive, 90) : 90,
       elbowDeg: powered ? driveToServoDeg(elbowHit?.drive, 90) : 90,
       gripDeg: powered ? driveToServoDeg(gripHit?.drive, 90) : 90,
       powered,
+      ...(touchHit ? { touchMcuId: touchHit.mcuId, touchPin: touchHit.pinId } : {}),
     };
   }
 

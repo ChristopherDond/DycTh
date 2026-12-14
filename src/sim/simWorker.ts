@@ -66,6 +66,8 @@ export type SimWorkerInMessage =
       wheelEncoders?: WheelEncoderSample;
       dockContacts?: DockContactSample;
       motorLoad?: MotorLoadSample;
+      bumperPressedById?: Record<string, boolean>;
+      armTouchById?: Record<string, boolean>;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
@@ -587,6 +589,20 @@ export function createSimWorkerRuntime(
           latestMotorLoad = undefined;
           lastSolved = null;
         }
+        if (msg.bumperPressedById) {
+          let bumperChanged = false;
+          for (let i = 0; i < components.length; i++) {
+            const c = components[i];
+            if (c.type === 'button' && Object.prototype.hasOwnProperty.call(msg.bumperPressedById, c.id)) {
+              const nextPressed = Boolean(msg.bumperPressedById[c.id]);
+              if (Boolean(c.props?.pressed) !== nextPressed) {
+                components[i] = { ...c, props: { ...c.props, pressed: nextPressed } };
+                bumperChanged = true;
+              }
+            }
+          }
+          if (bumperChanged) lastSolved = null;
+        }
         const preSolved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
         lastSolved = preSolved;
         activeUartLinks = preSolved.uartLinks;
@@ -629,6 +645,15 @@ export function createSimWorkerRuntime(
               if (msg.dockContacts) {
                 if (p.contactL) inputs[p.contactL] = { voltage: msg.dockContacts.left ? vHigh : 0, high: msg.dockContacts.left };
                 if (p.contactR) inputs[p.contactR] = { voltage: msg.dockContacts.right ? vHigh : 0, high: msg.dockContacts.right };
+              }
+            }
+            if (msg.armTouchById) {
+              const vHigh = runner.logicVoltage;
+              for (const [armId, arm] of Object.entries(preSolved.armAngles)) {
+                if (arm.powered && arm.touchMcuId === mcuId && arm.touchPin) {
+                  const touched = Boolean(msg.armTouchById[armId]);
+                  inputs[arm.touchPin] = { voltage: touched ? vHigh : 0, high: touched };
+                }
               }
             }
 

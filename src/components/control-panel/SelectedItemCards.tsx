@@ -1,4 +1,4 @@
-import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../../catalog/components';
+import { COMPONENT_CATALOG, type PlacedComponent, type RobotMountSlot, type WireConnection } from '../../catalog/components';
 import { useI18n } from '../../i18n';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { getThermalParams } from '../../sim/thermal';
@@ -189,19 +189,123 @@ export function SelectedComponentCard({
       )}
 
       {comp.type === 'button' && (
-        <Button
-          size="sm"
-          variant={comp.props?.pressed ? 'danger' : 'default'}
-          onMouseDown={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: true } })}
-          onMouseUp={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } })}
-          onMouseLeave={() => {
-            if (comp.props?.pressed) {
-              onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } });
+        <div className="flex flex-col gap-1.5">
+          <Button
+            size="sm"
+            variant={comp.props?.pressed ? 'danger' : 'default'}
+            onMouseDown={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: true } })}
+            onMouseUp={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } })}
+            onMouseLeave={() => {
+              if (comp.props?.pressed) {
+                onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } });
+              }
+            }}
+          >
+            {comp.props?.pressed ? tr('Pressionado!', 'Pressed!') : tr('Segure para Pressionar', 'Hold to Press')}
+          </Button>
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-text-muted">{tr('Para-choque no Rover:', 'Rover Bumper:')}</span>
+            <select
+              aria-label={tr('Montagem do para-choque no rover', 'Rover bumper mount')}
+              value={comp.props?.mountSlot ?? ''}
+              onChange={(e) => {
+                const v = e.target.value as RobotMountSlot | '';
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, mountSlot: v || undefined },
+                });
+              }}
+              className={selectClass}
+            >
+              <option value="">{tr('Bancada (livre)', 'Workbench (none)')}</option>
+              <option value="front">{tr('Frente', 'Front')}</option>
+              <option value="rear">{tr('Trás', 'Rear')}</option>
+              <option value="left">{tr('Esquerda', 'Left')}</option>
+              <option value="right">{tr('Direita', 'Right')}</option>
+            </select>
+          </div>
+          {comp.props?.mountSlot && (
+            <div className="flex flex-col gap-0.5 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-text-muted">{tr('Deslocamento:', 'Offset:')}</span>
+                <strong>{comp.props?.mountOffsetMm ?? 0} mm</strong>
+              </div>
+              <input
+                type="range"
+                aria-label={tr('Deslocamento do para-choque em mm', 'Bumper offset in mm')}
+                min={-80}
+                max={80}
+                step={5}
+                value={comp.props?.mountOffsetMm ?? 0}
+                onChange={(e) =>
+                  onLiveUpdate(comp.id, {
+                    props: { ...comp.props, mountOffsetMm: Number(e.target.value) },
+                  })
+                }
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {(comp.type === 'hcsr04' || comp.type === 'ir_sensor') && (
+        <div className="flex flex-col gap-1.5 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Montagem no Rover:', 'Rover Mount:')}</span>
+            <select
+              aria-label={tr('Posição de montagem no rover', 'Rover mount slot')}
+              value={comp.props?.mountSlot ?? 'front'}
+              onChange={(e) =>
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, mountSlot: e.target.value as RobotMountSlot },
+                })
+              }
+              className={selectClass}
+            >
+              <option value="front">{tr('Frente', 'Front')}</option>
+              <option value="rear">{tr('Trás', 'Rear')}</option>
+              <option value="left">{tr('Esquerda', 'Left')}</option>
+              <option value="right">{tr('Direita', 'Right')}</option>
+            </select>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Deslocamento:', 'Offset:')}</span>
+            <strong>{comp.props?.mountOffsetMm ?? 0} mm</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Deslocamento do sensor em mm', 'Sensor offset in mm')}
+            min={-80}
+            max={80}
+            step={5}
+            value={comp.props?.mountOffsetMm ?? 0}
+            onChange={(e) =>
+              onLiveUpdate(comp.id, {
+                props: { ...comp.props, mountOffsetMm: Number(e.target.value) },
+              })
             }
-          }}
-        >
-          {comp.props?.pressed ? tr('Pressionado!', 'Pressed!') : tr('Segure para Pressionar', 'Hold to Press')}
-        </Button>
+          />
+          {comp.type === 'hcsr04' && (
+            <>
+              <div className="flex justify-between">
+                <span className="text-text-muted">{tr('Ângulo de mira:', 'Aim angle:')}</span>
+                <strong>{comp.props?.mountYawDeg ?? 0}°</strong>
+              </div>
+              <input
+                type="range"
+                aria-label={tr('Ângulo de mira do ultrassônico', 'Ultrasonic aim angle')}
+                min={-90}
+                max={90}
+                step={5}
+                value={comp.props?.mountYawDeg ?? 0}
+                onChange={(e) =>
+                  onLiveUpdate(comp.id, {
+                    props: { ...comp.props, mountYawDeg: Number(e.target.value) },
+                  })
+                }
+              />
+            </>
+          )}
+        </div>
       )}
 
       {comp.type === 'servo' && (
@@ -532,14 +636,31 @@ export function SelectedComponentCard({
       )}
 
       {comp.type === 'robot_arm_3dof' && (
-        <div className="flex justify-between text-[11px]">
-          <span className="text-text-muted">{tr('Juntas (B/O/C/G):', 'Joints (B/S/E/G):')}</span>
-          <strong className="text-accent">
-            {Math.round(telemetry.armAngles[comp.id]?.baseDeg ?? 90)}° /{' '}
-            {Math.round(telemetry.armAngles[comp.id]?.shoulderDeg ?? 90)}° /{' '}
-            {Math.round(telemetry.armAngles[comp.id]?.elbowDeg ?? 90)}° /{' '}
-            {Math.round(telemetry.armAngles[comp.id]?.gripDeg ?? 90)}°
-          </strong>
+        <div className="flex flex-col gap-1.5 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Juntas (B/O/C/G):', 'Joints (B/S/E/G):')}</span>
+            <strong className="text-accent">
+              {Math.round(telemetry.armAngles[comp.id]?.baseDeg ?? 90)}° /{' '}
+              {Math.round(telemetry.armAngles[comp.id]?.shoulderDeg ?? 90)}° /{' '}
+              {Math.round(telemetry.armAngles[comp.id]?.elbowDeg ?? 90)}° /{' '}
+              {Math.round(telemetry.armAngles[comp.id]?.gripDeg ?? 90)}°
+            </strong>
+          </div>
+          <label className="flex items-center justify-between gap-2 cursor-pointer text-text-secondary">
+            <span>{tr('Montar no Chassi do Rover', 'Mount on Rover Chassis')}</span>
+            <input
+              type="checkbox"
+              checked={Boolean(comp.props?.mountOnChassis)}
+              onChange={(e) =>
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, mountOnChassis: e.target.checked },
+                })
+              }
+            />
+          </label>
+          <span className="text-[10.5px] text-text-muted">
+            {tr('Pino TOUCH vai a HIGH quando a garra encosta em um objeto.', 'TOUCH pin goes HIGH when gripper touches an object.')}
+          </span>
         </div>
       )}
 

@@ -165,6 +165,8 @@ export function SceneCanvas({
     dockRig: DockingPhysicsRig | null;
   } | null>(null);
   const [dockState, setDockState] = useState<DockingContactState | null>(null);
+  const [chassisBody, setChassisBody] = useState<RAPIER.RigidBody | null>(null);
+  const armTouchRef = useRef<Record<string, boolean>>({});
 
   const trackTexture = useMemo(() => {
     const canvas = createTrackCanvas(1024);
@@ -461,6 +463,8 @@ export function SceneCanvas({
                   arenaRealism={activeArena.realism}
                   dockRig={rapierState.dockRig}
                   onDockStateChange={setDockState}
+                  onChassisBodyReady={setChassisBody}
+                  armTouchRef={armTouchRef}
                 />
                 {arenaMode === 'obstacles' && activeArena.grabbables.length > 0 && (
                   <DynamicGrabbables
@@ -473,12 +477,13 @@ export function SceneCanvas({
                     bridge={bridge}
                   />
                 )}
-                {arenaMode === 'obstacles' && armComp && (
+                {armComp && (armComp.props?.mountOnChassis ? Boolean(chassisBody) : arenaMode === 'obstacles') && (
                   <ArticulatedArmPhysics
                     rapier={rapierState.rapier}
                     world={rapierState.world}
                     origin={[0.35, 0, 0.35]}
-                    scale={1.0}
+                    scale={armComp.props?.mountOnChassis ? 0.68 : 1.0}
+                    parentBody={armComp.props?.mountOnChassis ? chassisBody : null}
                     angles={
                       telemetry.armAngles[armComp.id] ?? {
                         baseDeg: 90,
@@ -488,6 +493,9 @@ export function SceneCanvas({
                       }
                     }
                     resetCounter={resetCounter}
+                    onGripTouchChange={(touched) => {
+                      armTouchRef.current[armComp.id] = touched;
+                    }}
                   />
                 )}
               </Suspense>

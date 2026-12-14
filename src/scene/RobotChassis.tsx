@@ -25,6 +25,7 @@ import {
   sampleDockingContacts,
 } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
+import { computeChassisMountTransform, getDefaultIrOffsetsMm } from './robotMounts';
 import {
   ArduinoMegaMesh,
   ArduinoNanoMesh,
@@ -68,6 +69,7 @@ export function resolveMountedRobotHardware(
   const oleds = i2cActive.filter((b) => b.deviceType === 'oled_ssd1306');
   const imus = i2cActive.filter((b) => b.deviceType === 'mpu6050');
   const neopixels = (bindings.neopixelBindings ?? []).filter((b) => b.powered);
+  const bumpers = components.filter((c) => c.type === 'button' && Boolean(c.props?.mountSlot));
   return {
     mcu,
     sonars,
@@ -76,14 +78,65 @@ export function resolveMountedRobotHardware(
     oleds,
     imus,
     neopixels,
+    bumpers,
+    compMap,
     radarMode: servos.length > 0 && sonars.length > 0,
   };
 }
 
-function getIrLocalOffsets(count: number): number[] {
-  if (count <= 0) return [];
-  if (count === 1) return [0];
-  return Array.from({ length: count }, (_, idx) => -0.048 + (0.096 * idx) / (count - 1));
+export interface ChassisBumperHandle {
+  componentId: string;
+  collider: RAPIER.Collider;
+}
+
+export function attachChassisBumpers(
+  rapier: typeof RAPIER,
+  world: RAPIER.World,
+  chassis: RAPIER.RigidBody,
+  bumpers: PlacedComponent[],
+): ChassisBumperHandle[] {
+  const out: ChassisBumperHandle[] = [];
+  for (const b of bumpers) {
+    const slot = b.props?.mountSlot;
+    if (!slot) continue;
+    const tf = computeChassisMountTransform(slot, 'bumper', b.props?.mountOffsetMm ?? 0, 0);
+    const col = world.createCollider(
+      rapier.ColliderDesc.cuboid(...tf.bumperHalfExtents)
+        .setTranslation(...tf.localPos)
+        .setSensor(true),
+      chassis,
+    );
+    out.push({ componentId: b.id, collider: col });
+  }
+  return out;
+}
+
+export function sampleChassisBumpers(
+  world: RAPIER.World,
+  bodies: ChassisPhysicsBodies,
+  bumperHandles: ChassisBumperHandle[],
+): Record<string, boolean> {
+  const ownHandles = new Set<number>([bodies.chassisCollider.handle]);
+  for (let i = 0; i < bodies.chassis.numColliders(); i++) {
+    ownHandles.add(bodies.chassis.collider(i).handle);
+  }
+  for (const w of bodies.leftWheels) {
+    for (let i = 0; i < w.numColliders(); i++) ownHandles.add(w.collider(i).handle);
+  }
+  for (const w of bodies.rightWheels) {
+    for (let i = 0; i < w.numColliders(); i++) ownHandles.add(w.collider(i).handle);
+  }
+  const pressed: Record<string, boolean> = {};
+  for (const b of bumperHandles) {
+    let hit = false;
+    world.intersectionPairsWith(b.collider, (other) => {
+      if (!ownHandles.has(other.handle) && !other.isSensor()) {
+        hit = true;
+      }
+    });
+    pressed[b.componentId] = hit;
+  }
+  return pressed;
 }
 
 export type ChassisDriveMode = '2wd' | '4wd' | 'tracked';
@@ -210,6 +263,8 @@ interface RobotChassisProps {
   arenaRealism?: ArenaRealismConfig;
   dockRig?: DockingPhysicsRig | null;
   onDockStateChange?: (state: DockingContactState) => void;
+  onChassisBodyReady?: (chassis: RAPIER.RigidBody | null) => void;
+  armTouchRef?: React.MutableRefObject<Record<string, boolean>>;
 }
 
 const RAY_MAX_M = 4.0;
@@ -226,12 +281,16 @@ export function RobotChassis({
   arenaRealism,
   dockRig = null,
   onDockStateChange,
+  onChassisBodyReady,
+  armTouchRef,
 }: RobotChassisProps) {
   const chassisMeshRef = useRef<THREE.Group>(null);
   const leftWheelMeshRefs = useRef<Array<THREE.Group | null>>([]);
   const rightWheelMeshRefs = useRef<Array<THREE.Group | null>>([]);
   const radarTurretRef = useRef<THREE.Group>(null);
   const irMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
+  const bumperMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
+  const bumperHandlesRef = useRef<ChassisBumperHandle[]>([]);
   const rayLineRef = useRef<THREE.Line>(null);
   const leftAngleRef = useRef(0);
   const rightAngleRef = useRef(0);
@@ -241,7 +300,11 @@ export function RobotChassis({
     () => resolveMountedRobotHardware(components, telemetry),
     [components, telemetry],
   );
-  const irOffsets = useMemo(() => getIrLocalOffsets(hw.irs.length), [hw.irs.length]);
+  const defaultIrOffsetsMm = useMemo(() => getDefaultIrOffsetsMm(hw.irs.length), [hw.irs.length]);
+  const bumperKey = useMemo(
+    () => hw.bumpers.map((b) => `${b.id}:${b.props?.mountSlot ?? ''}:${b.props?.mountOffsetMm ?? 0}`).join('|'),
+    [hw.bumpers],
+  );
   const activeServoId = hw.servos[0]?.servoId;
   const activeServoAngle = activeServoId ? (telemetry.servoAngles[activeServoId] ?? 90) : 90;
   const activeMcuDrive = hw.mcu ? telemetry.mcuOutputs[hw.mcu.id] : undefined;
@@ -284,6 +347,8 @@ export function RobotChassis({
         world.removeRigidBody(chassis);
       }
       bodiesRef.current = null;
+      bumperHandlesRef.current = [];
+      onChassisBodyReady?.(null);
     };
 
     cleanup();
@@ -293,14 +358,34 @@ export function RobotChassis({
     lastDockKeyRef.current = '';
     rngRef.current = createSeededRng(resolvedRealism.seed);
     bridge.clearPendingPhysics();
-    bodiesRef.current = createChassisPhysics(rapier, world, {
+    const created = createChassisPhysics(rapier, world, {
       drive: chassisDrive,
       payloadMassKg,
       realism: arenaRealism,
     });
+    bodiesRef.current = created;
+    onChassisBodyReady?.(created.chassis);
 
     return cleanup;
   }, [rapier, world, resetCounter, chassisDrive, wheelSlipActive, resolvedRealism.seed]);
+
+  // Attach/refresh mounted bumper sensor colliders whenever bumper configuration changes
+  useEffect(() => {
+    const bodies = bodiesRef.current;
+    if (!bodies || !isWorldAlive(world)) return;
+    for (const prev of bumperHandlesRef.current) {
+      world.removeCollider(prev.collider, true);
+    }
+    bumperHandlesRef.current = attachChassisBumpers(rapier, world, bodies.chassis, hw.bumpers);
+    return () => {
+      if (isWorldAlive(world)) {
+        for (const prev of bumperHandlesRef.current) {
+          world.removeCollider(prev.collider, true);
+        }
+      }
+      bumperHandlesRef.current = [];
+    };
+  }, [rapier, world, resetCounter, chassisDrive, wheelSlipActive, resolvedRealism.seed, bumperKey]);
 
   useEffect(() => {
     const bodies = bodiesRef.current;
@@ -431,72 +516,93 @@ export function RobotChassis({
       m.quaternion.set(r.x, r.y, r.z, r.w);
     });
 
-    // 3. Dynamically read wired/powered sensors & radar turret
+    // 3. Dynamically read wired/powered sensors & radar turret (each sonar casts its own mounted ray)
     const liveHw = resolveMountedRobotHardware(components, snap);
     const distancesBySensorId: Record<string, number | null> = {};
 
     if (liveHw.sonars.length > 0) {
-      const angleDeg = liveHw.radarMode ? (snap.servoAngles[liveHw.servos[0].servoId] ?? 90) : 90;
-      const rad = ((angleDeg - 90) * Math.PI) / 180;
-      if (radarTurretRef.current) {
-        radarTurretRef.current.rotation.y = rad;
-      }
-
-      const [lx, ly, lz] = computeRadarRayLocal(angleDeg);
-      tmpLocalDir.set(lx, ly, lz);
-      tmpForward.copy(tmpLocalDir).applyQuaternion(tmpQuat).normalize();
-      if (liveHw.radarMode) {
-        tmpOrigin.set(0, 0.06, 0.11).addScaledVector(tmpLocalDir, 0.028).applyQuaternion(tmpQuat).add(tmpPos);
-      } else {
-        tmpOrigin.set(0, 0.032, 0.148).applyQuaternion(tmpQuat).add(tmpPos);
-      }
-
-      const ray = new rapier.Ray(
-        { x: tmpOrigin.x, y: tmpOrigin.y, z: tmpOrigin.z },
-        { x: tmpForward.x, y: tmpForward.y, z: tmpForward.z },
-      );
-      let rawDistanceM: number | null = null;
-      let incidenceCosAbs: number | null = null;
-      if (resolvedRealism.enabled && resolvedRealism.hcsr04Noise) {
-        const hitNormal = world.castRayAndGetNormal(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
-        if (hitNormal) {
-          rawDistanceM = hitNormal.timeOfImpact;
-          const n = hitNormal.normal;
-          incidenceCosAbs = Math.abs(n.x * tmpForward.x + n.y * tmpForward.y + n.z * tmpForward.z);
+      liveHw.sonars.forEach((sonar, idx) => {
+        const useRadar = liveHw.radarMode && idx === 0;
+        if (useRadar) {
+          const angleDeg = snap.servoAngles[liveHw.servos[0].servoId] ?? 90;
+          const rad = ((angleDeg - 90) * Math.PI) / 180;
+          if (radarTurretRef.current) {
+            radarTurretRef.current.rotation.y = rad;
+          }
+          const [lx, ly, lz] = computeRadarRayLocal(angleDeg);
+          tmpLocalDir.set(lx, ly, lz);
+          tmpForward.copy(tmpLocalDir).applyQuaternion(tmpQuat).normalize();
+          tmpOrigin.set(0, 0.06, 0.11).addScaledVector(tmpLocalDir, 0.028).applyQuaternion(tmpQuat).add(tmpPos);
+        } else {
+          const comp = liveHw.compMap.get(sonar.sensorId);
+          const tf = computeChassisMountTransform(
+            comp?.props?.mountSlot ?? 'front',
+            'sonar',
+            comp?.props?.mountOffsetMm ?? 0,
+            comp?.props?.mountYawDeg ?? 0,
+          );
+          tmpLocalDir.set(...tf.rayDirLocal);
+          tmpForward.copy(tmpLocalDir).applyQuaternion(tmpQuat).normalize();
+          tmpOrigin
+            .set(tf.localPos[0], tf.localPos[1] + 0.014, tf.localPos[2])
+            .addScaledVector(tmpLocalDir, 0.012)
+            .applyQuaternion(tmpQuat)
+            .add(tmpPos);
         }
-      } else {
-        const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
-        rawDistanceM = hit ? hit.timeOfImpact : null;
-      }
-      const distanceM = applyHcsr04Realism(rawDistanceM, incidenceCosAbs, rngRef.current, arenaRealism);
-      const visualDist = distanceM ?? RAY_MAX_M;
 
-      const posAttr = rayGeom.getAttribute('position') as THREE.BufferAttribute;
-      posAttr.setXYZ(0, tmpOrigin.x, tmpOrigin.y, tmpOrigin.z);
-      posAttr.setXYZ(
-        1,
-        tmpOrigin.x + tmpForward.x * visualDist,
-        tmpOrigin.y + tmpForward.y * visualDist,
-        tmpOrigin.z + tmpForward.z * visualDist,
-      );
-      posAttr.needsUpdate = true;
-      rayMat.color.setHex(distanceM !== null && distanceM < 0.45 ? 0xef4444 : 0x22c55e);
-      rayLine.visible = true;
-
-      for (const sonar of liveHw.sonars) {
+        const ray = new rapier.Ray(
+          { x: tmpOrigin.x, y: tmpOrigin.y, z: tmpOrigin.z },
+          { x: tmpForward.x, y: tmpForward.y, z: tmpForward.z },
+        );
+        let rawDistanceM: number | null = null;
+        let incidenceCosAbs: number | null = null;
+        if (resolvedRealism.enabled && resolvedRealism.hcsr04Noise) {
+          const hitNormal = world.castRayAndGetNormal(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
+          if (hitNormal) {
+            rawDistanceM = hitNormal.timeOfImpact;
+            const n = hitNormal.normal;
+            incidenceCosAbs = Math.abs(n.x * tmpForward.x + n.y * tmpForward.y + n.z * tmpForward.z);
+          }
+        } else {
+          const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
+          rawDistanceM = hit ? hit.timeOfImpact : null;
+        }
+        const distanceM = applyHcsr04Realism(rawDistanceM, incidenceCosAbs, rngRef.current, arenaRealism);
         distancesBySensorId[sonar.sensorId] = distanceM;
-      }
+
+        if (idx === 0) {
+          const visualDist = distanceM ?? RAY_MAX_M;
+          const posAttr = rayGeom.getAttribute('position') as THREE.BufferAttribute;
+          posAttr.setXYZ(0, tmpOrigin.x, tmpOrigin.y, tmpOrigin.z);
+          posAttr.setXYZ(
+            1,
+            tmpOrigin.x + tmpForward.x * visualDist,
+            tmpOrigin.y + tmpForward.y * visualDist,
+            tmpOrigin.z + tmpForward.z * visualDist,
+          );
+          posAttr.needsUpdate = true;
+          rayMat.color.setHex(distanceM !== null && distanceM < 0.45 ? 0xef4444 : 0x22c55e);
+          rayLine.visible = true;
+        }
+      });
     } else {
       rayLine.visible = false;
     }
 
     // 4. Sample mounted IR sensors (only active on line-track arena)
     const irBlackBySensorId: Record<string, boolean> = {};
-    const liveOffsets = getIrLocalOffsets(liveHw.irs.length);
+    const liveDefaultOffsetsMm = getDefaultIrOffsetsMm(liveHw.irs.length);
     liveHw.irs.forEach((ir, idx) => {
       let reflectance = 1.0;
       if (arenaMode === 'line-track') {
-        tmpIr.set(liveOffsets[idx], 0, 0.135).applyQuaternion(tmpQuat).add(tmpPos);
+        const comp = liveHw.compMap.get(ir.sensorId);
+        const tf = computeChassisMountTransform(
+          comp?.props?.mountSlot ?? 'front',
+          'ir',
+          comp?.props?.mountOffsetMm ?? liveDefaultOffsetsMm[idx],
+          0,
+        );
+        tmpIr.set(tf.localPos[0], 0, tf.localPos[2]).applyQuaternion(tmpQuat).add(tmpPos);
         reflectance = sampleTrackReflectance(tmpIr.x, tmpIr.z);
       }
       const black = reflectance < 0.5;
@@ -506,6 +612,20 @@ export function RobotChassis({
         mat.emissive.setHex(black ? 0xef4444 : 0x000000);
       }
     });
+
+    // 4b. Sample mounted physical bumper switches
+    let bumperPressedById: Record<string, boolean> | undefined;
+    if (bumperHandlesRef.current.length > 0) {
+      bumperPressedById = sampleChassisBumpers(world, bodies, bumperHandlesRef.current);
+      bumperHandlesRef.current.forEach((b, idx) => {
+        const mat = bumperMatRefs.current[idx];
+        if (mat) {
+          const hit = Boolean(bumperPressedById?.[b.componentId]);
+          mat.color.setHex(hit ? 0x22c55e : 0xf97316);
+          mat.emissive.setHex(hit ? 0x16a34a : 0x000000);
+        }
+      });
+    }
 
     // 5. Compute body-frame IMU acceleration/gyro from Rapier3D physics
     const imuMotionBySensorId: Record<string, ImuMotionSample> = {};
@@ -547,6 +667,9 @@ export function RobotChassis({
       rightB: rEnc.b,
     };
 
+    const armTouchById =
+      armTouchRef && Object.keys(armTouchRef.current).length > 0 ? { ...armTouchRef.current } : undefined;
+
     bridge.stepFrame(
       delta,
       distancesBySensorId,
@@ -555,6 +678,8 @@ export function RobotChassis({
       wheelEncoders,
       dockContacts,
       motorLoadRef.current,
+      bumperPressedById,
+      armTouchById,
     );
   });
 
@@ -635,7 +760,7 @@ export function RobotChassis({
             <NeoPixelMesh colors={telemetry.neopixelColors[hw.neopixels[0].stripId]} />
           </group>
         )}
-        {/* Mounted HC-SR04 (rotating radar turret if paired with servo, else fixed bumper mount) */}
+        {/* Mounted HC-SR04 (rotating radar turret if paired with servo, plus any modularly mounted sonars) */}
         {hw.radarMode && (
           <group ref={radarTurretRef} position={[0, 0.045, 0.110]}>
             <group rotation={[0, Math.PI, 0]} scale={1.35}>
@@ -643,11 +768,26 @@ export function RobotChassis({
             </group>
           </group>
         )}
-        {!hw.radarMode && hw.sonars.length > 0 && (
-          <group position={[0, 0.016, 0.135]} rotation={[0, Math.PI, 0]} scale={1.5}>
-            <Hcsr04Mesh />
-          </group>
-        )}
+        {hw.sonars.map((sonar, idx) => {
+          if (hw.radarMode && idx === 0) return null;
+          const comp = hw.compMap.get(sonar.sensorId);
+          const tf = computeChassisMountTransform(
+            comp?.props?.mountSlot ?? 'front',
+            'sonar',
+            comp?.props?.mountOffsetMm ?? 0,
+            comp?.props?.mountYawDeg ?? 0,
+          );
+          return (
+            <group
+              key={sonar.sensorId}
+              position={tf.localPos}
+              rotation={[0, tf.localYawRad + Math.PI, 0]}
+              scale={1.45}
+            >
+              <Hcsr04Mesh />
+            </group>
+          );
+        })}
         {/* Rear caster ball (2WD only) */}
         {chassisDrive === '2wd' && (
           <mesh position={[0, -0.028, -0.10]}>
@@ -668,19 +808,56 @@ export function RobotChassis({
             </mesh>
           </>
         )}
-        {/* Mounted Front IR sensors */}
-        {irOffsets.map((ix, idx) => (
-          <mesh key={hw.irs[idx].sensorId} position={[ix, -0.015, 0.135]}>
-            <boxGeometry args={[0.016, 0.012, 0.018]} />
-            <meshStandardMaterial
-              ref={(m) => {
-                irMatRefs.current[idx] = m;
-              }}
-              color="#334155"
-              emissive="#000000"
-            />
-          </mesh>
-        ))}
+        {/* Mounted modular IR sensors */}
+        {hw.irs.map((ir, idx) => {
+          const comp = hw.compMap.get(ir.sensorId);
+          const tf = computeChassisMountTransform(
+            comp?.props?.mountSlot ?? 'front',
+            'ir',
+            comp?.props?.mountOffsetMm ?? defaultIrOffsetsMm[idx],
+            0,
+          );
+          return (
+            <mesh key={ir.sensorId} position={tf.localPos} rotation={[0, tf.localYawRad, 0]}>
+              <boxGeometry args={[0.016, 0.012, 0.018]} />
+              <meshStandardMaterial
+                ref={(m) => {
+                  irMatRefs.current[idx] = m;
+                }}
+                color="#334155"
+                emissive="#000000"
+              />
+            </mesh>
+          );
+        })}
+        {/* Mounted physical bumper / limit switches */}
+        {hw.bumpers.map((b, idx) => {
+          const tf = computeChassisMountTransform(
+            b.props?.mountSlot ?? 'front',
+            'bumper',
+            b.props?.mountOffsetMm ?? 0,
+            0,
+          );
+          return (
+            <mesh key={b.id} position={tf.localPos} castShadow>
+              <boxGeometry
+                args={[
+                  tf.bumperHalfExtents[0] * 2,
+                  tf.bumperHalfExtents[1] * 2,
+                  tf.bumperHalfExtents[2] * 2,
+                ]}
+              />
+              <meshStandardMaterial
+                ref={(m) => {
+                  bumperMatRefs.current[idx] = m;
+                }}
+                color="#f97316"
+                emissive="#000000"
+                roughness={0.35}
+              />
+            </mesh>
+          );
+        })}
       </group>
 
       {/* Left Wheel(s) */}

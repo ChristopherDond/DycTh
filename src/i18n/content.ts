@@ -181,6 +181,10 @@ const BUILTIN_PROJECT_EN: Record<string, { name: string; description: string }> 
     name: '3D Robot: Docking Station (Smooth Track + 2× Contact)',
     description: 'Line follower (2× IR) approaching a docking station with 2 contact sensors (Left/Right) over a low-friction smooth surface (μ=0.06).',
   },
+  'uno-mobile-manipulator': {
+    name: '3D Robot: Mobile Manipulator (Rover + 3-DOF Arm + Bumper)',
+    description: '4WD chassis with roof-mounted 3-DOF arm (TOUCH pin on D12), front sonar, and physical front bumper switch (A2).',
+  },
   'pico-gpio-lab': {
     name: 'Raspberry Pi Pico: Button GP14 → LED GP15 (RP2040)',
     description: 'Real ARM Cortex-M0+ via rp2040js! Press the 3D button on GP14 to light up the LED on GP15.',
