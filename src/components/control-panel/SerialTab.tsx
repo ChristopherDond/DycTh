@@ -2,6 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { type PlacedComponent } from '../../catalog/components';
 import { useI18n } from '../../i18n';
 import { getComponentName } from '../../i18n/content';
+import {
+  type DiagnosticLogEntry,
+  getUsbDriverHint,
+  runPhysicalLinkDiagnostic,
+} from '../../sim/link/linkDiagnostics';
 import type { PhysicalLinkKind, PhysicalLinkMode, PhysicalLinkStatus } from '../../sim/link/types';
 import {
   getWebBluetoothUnsupportedReason,
@@ -55,6 +60,9 @@ export function SerialTab({
   const [baudRate, setBaudRate] = useState<number>(() => loadPreferredBaudRate());
   const [outgoing, setOutgoing] = useState('');
   const [lineEnding, setLineEnding] = useState<LineEnding>('\n');
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagRunning, setDiagRunning] = useState<PhysicalLinkKind | null>(null);
+  const [diagSteps, setDiagSteps] = useState<DiagnosticLogEntry[]>([]);
 
   const statusLabel: Record<PhysicalLinkStatus, string> = {
     disconnected: tr('Desconectado', 'Disconnected'),
@@ -86,6 +94,23 @@ export function SerialTab({
     if (!outgoing && lineEnding === '') return;
     onSendSerial(`${outgoing}${lineEnding}`);
     setOutgoing('');
+  };
+
+  const handleRunDiagnostic = async (kind: PhysicalLinkKind) => {
+    if (diagRunning) return;
+    setDiagOpen(true);
+    setDiagRunning(kind);
+    setDiagSteps([]);
+    try {
+      await runPhysicalLinkDiagnostic({
+        kind,
+        baudRate,
+        locale,
+        onUpdate: (nextSteps) => setDiagSteps(nextSteps),
+      });
+    } finally {
+      setDiagRunning(null);
+    }
   };
 
   return (
@@ -213,6 +238,102 @@ export function SerialTab({
             )}
           </div>
         )}
+
+        {/* Guided USB / BLE diagnostic assistant */}
+        <div className="border-t border-border-subtle pt-1.5 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setDiagOpen((v) => !v)}
+              aria-expanded={diagOpen}
+              className="bg-transparent border-0 p-0 text-left text-[11px] font-medium text-accent cursor-pointer hover:underline"
+            >
+              {diagOpen ? '▾' : '▸'} {tr('Testar porta USB / BLE', 'Test USB / BLE port')}
+            </button>
+            <div className="flex items-center gap-1">
+              <Button
+                size="xs"
+                disabled={isConnected || isConnecting || diagRunning !== null}
+                title={
+                  isConnected
+                    ? tr('Desconecte a placa antes de rodar o diagnóstico.', 'Disconnect the board before running diagnostics.')
+                    : tr('Executar teste guiado de permissão, abertura e eco USB', 'Run guided USB permission, open, and echo test')
+                }
+                onClick={() => void handleRunDiagnostic('serial')}
+              >
+                {diagRunning === 'serial' ? tr('Testando USB...', 'Testing USB...') : tr('Testar USB', 'Test USB')}
+              </Button>
+              <Button
+                size="xs"
+                disabled={isConnected || isConnecting || diagRunning !== null}
+                title={
+                  isConnected
+                    ? tr('Desconecte a placa antes de rodar o diagnóstico.', 'Disconnect the board before running diagnostics.')
+                    : tr('Executar teste guiado de permissão, GATT e eco BLE NUS', 'Run guided BLE NUS permission, GATT, and echo test')
+                }
+                onClick={() => void handleRunDiagnostic('ble')}
+              >
+                {diagRunning === 'ble' ? tr('Testando BLE...', 'Testing BLE...') : tr('Testar BLE', 'Test BLE')}
+              </Button>
+            </div>
+          </div>
+
+          {diagOpen && (
+            <div className="p-1.5 rounded bg-surface-deep border border-border-subtle flex flex-col gap-1.5 text-[10.5px]">
+              {diagSteps.length === 0 ? (
+                <p className="m-0 text-text-muted leading-snug">
+                  {tr(
+                    'Verifica passo a passo: navegador/HTTPS, permissão da porta, conflito de porta ocupada e teste de eco/loopback (DYCTH_PING).',
+                    'Checks step by step: browser/HTTPS, port permission, busy-port conflicts, and echo/loopback test (DYCTH_PING).',
+                  )}
+                </p>
+              ) : (
+                <ol
+                  aria-label={tr('Log de diagnóstico USB e BLE', 'USB and BLE diagnostic log')}
+                  aria-live="polite"
+                  className="m-0 pl-0 list-none flex flex-col gap-1"
+                >
+                  {diagSteps.map((step) => (
+                    <li
+                      key={step.id}
+                      className="px-1.5 py-1 rounded bg-surface-panel border border-border-subtle flex flex-col gap-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-medium text-text-primary">{step.title}</span>
+                        <Badge
+                          tone={
+                            step.status === 'pass'
+                              ? 'success'
+                              : step.status === 'fail'
+                                ? 'danger'
+                                : step.status === 'warn'
+                                  ? 'warning'
+                                  : 'info'
+                          }
+                        >
+                          {step.status === 'pass'
+                            ? 'OK'
+                            : step.status === 'fail'
+                              ? tr('Falha', 'Fail')
+                              : step.status === 'warn'
+                                ? tr('Aviso', 'Warn')
+                                : '...'}
+                        </Badge>
+                      </div>
+                      <span className="text-text-secondary leading-snug">{step.detail}</span>
+                      {step.hint && (
+                        <span className="text-amber-300 leading-snug">{step.hint}</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="m-0 text-[10px] text-text-muted leading-snug border-t border-border-subtle pt-1">
+                {getUsbDriverHint(locale)}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       <div

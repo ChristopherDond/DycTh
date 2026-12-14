@@ -80,7 +80,12 @@ export interface PlacedComponent {
     tiltX?: number; // -90..90 deg (MPU6050 bench tilt)
     tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
+    chassisMassKg?: number; // base robot chassis mass (kg, default 0.6)
+    wheelRadiusMm?: number; // robot chassis wheel radius (mm, default 45)
+    motorGearRatio?: number; // DC motor gear reduction N:1 (default 48)
+    jointLimitsDeg?: [number, number]; // optional joint angle limits [minDeg, maxDeg]
     chassisDrive?: '2wd' | '4wd' | 'tracked'; // robot chassis drivetrain mode
+    mountPointId?: string; // guided chassis mounting point preset ID
     mountSlot?: RobotMountSlot; // chassis mount face for sonar, IR, or bumper switch
     mountYawDeg?: number; // -180..180 deg fine aim offset relative to mount face
     mountOffsetMm?: number; // -90..90 mm offset along mount face

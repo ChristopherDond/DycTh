@@ -10,8 +10,11 @@ import {
 import { createArenaWorld, initRapier } from '../PhysicsWorld';
 import {
   addChildLinkToAssembly,
+  clampJointAngleDeg,
   createAssemblyTemplate,
   type RobotAssemblySpec,
+  updateAssemblyJoint,
+  updateAssemblyLink,
   validateAssemblyGraph,
 } from '../robotAssembly';
 
@@ -135,5 +138,114 @@ describe('Phase 2: modular RobotAssemblySpec & MechanicalAssemblyPhysics', () =>
     const solved = solveCircuit(proj!.components, proj!.wires);
     expect(solved.faults).toEqual([]);
     expect(solved.servoBindings.some((b) => b.servoId === 'srv1' && b.powered)).toBe(true);
+  });
+
+  it('A3: updates link mass/wheel radius and joint limits/gear ratio and preserves Zod .dycth.json backward compatibility', async () => {
+    expect(clampJointAngleDeg(150, [30, 120])).toBe(120);
+    expect(clampJointAngleDeg(10, [30, 120])).toBe(30);
+
+    let rover = createAssemblyTemplate('rover-4wd-modular');
+    rover = updateAssemblyLink(rover, 'chassis', { mass: 1.4 });
+    rover = updateAssemblyLink(rover, 'w-fl', { mass: 0.25, wheelRadiusM: 0.06 });
+    rover = updateAssemblyJoint(rover, 'j-wfl', { gearRatio: 96, limits: [-1.2, 1.2] });
+
+    const chassisLink = rover.links.find((l) => l.id === 'chassis')!;
+    const wheelLink = rover.links.find((l) => l.id === 'w-fl')!;
+    const wheelJoint = rover.joints.find((j) => j.id === 'j-wfl')!;
+    expect(chassisLink.mass).toBe(1.4);
+    expect(wheelLink.mass).toBe(0.25);
+    expect(wheelLink.halfExtents).toEqual([0.06, 0.06, 0.06]);
+    expect(wheelJoint.gearRatio).toBe(96);
+    expect(wheelJoint.limits).toEqual([-1.2, 1.2]);
+
+    // Higher gear ratio slows angular velocity proportionally on motor joints in Rapier3D
+    const rapier = await initRapier();
+    const runSpinner = (gearRatio: number) => {
+      const world = createArenaWorld(rapier, 'line-track');
+      const spinner: RobotAssemblySpec = {
+        id: 'spin-ratio',
+        name: 'Spinner',
+        origin: [0, 0.1, 0],
+        links: [
+          { id: 'hub', label: 'Hub', shape: 'box', halfExtents: [0.04, 0.04, 0.04], mass: 0.5, color: '#1e293b', fixed: true },
+          { id: 'wheel', label: 'Wheel', shape: 'cylinder', halfExtents: [0.04, 0.015, 0.04], mass: 0.15, color: '#eab308' },
+        ],
+        joints: [
+          {
+            id: 'j-spin',
+            label: 'Drive',
+            kind: 'revolute',
+            parentLinkId: 'hub',
+            childLinkId: 'wheel',
+            parentAnchor: [0, 0.06, 0],
+            childAnchor: [0, 0, 0],
+            axis: [0, 1, 0],
+            actuatorKind: 'motor_left',
+            maxSpeed: 12,
+            gearRatio,
+          },
+        ],
+      };
+      const handles = createMechanicalAssemblyBodies(rapier, world, spinner);
+      for (let i = 0; i < 45; i++) {
+        applyAssemblyActuators(handles, { servoAngles: {}, stepperAngles: {}, motors: { left: 1.0, right: 0 } });
+        world.step();
+      }
+      const angY = Math.abs(handles.bodies.get('wheel')!.angvel().y);
+      removeMechanicalAssemblyBodies(world, handles);
+      world.free();
+      return angY;
+    };
+    const fastOmega = runSpinner(48);
+    const gearedOmega = runSpinner(96);
+    expect(gearedOmega).toBeLessThan(fastOmega * 0.7);
+
+    // Zod v2 validation accepts new optional physical params and rejects inverted jointLimitsDeg
+    const baseProj = STARTER_PROJECTS.find((p) => p.id === 'uno-obstacle-robot')!;
+    const enriched = {
+      ...baseProj,
+      robotAssembly: rover,
+      components: baseProj.components.map((c) =>
+        c.type === 'robot_chassis'
+          ? {
+              ...c,
+              props: {
+                ...c.props,
+                chassisMassKg: 1.2,
+                wheelRadiusMm: 60,
+                motorGearRatio: 72,
+              },
+            }
+          : c.type === 'hcsr04'
+            ? {
+                ...c,
+                props: {
+                  ...c.props,
+                  mountPointId: 'front_left',
+                  mountSlot: 'front' as const,
+                  mountOffsetMm: -45,
+                  mountYawDeg: -15,
+                },
+              }
+            : c,
+      ),
+    };
+    expect(validateProject(enriched).ok).toBe(true);
+
+    const badLimits = {
+      ...baseProj,
+      components: [
+        ...baseProj.components,
+        {
+          id: 'srv-bad',
+          type: 'servo' as const,
+          label: 'Bad Servo',
+          position: [0, 0, 0] as [number, number, number],
+          rotationY: 0,
+          props: { jointLimitsDeg: [140, 40] as [number, number] },
+        },
+      ],
+    };
+    expect(validateProject(badLimits).ok).toBe(false);
   });
 });

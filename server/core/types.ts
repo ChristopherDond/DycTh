@@ -33,11 +33,11 @@ export const BOARD_SPECS: Record<CompileBoard, BoardSpec> = {
   },
   esp32_s3: {
     board: 'esp32_s3',
-    fqbn: null,
-    coreId: null,
+    fqbn: 'esp32:wasm:esp32_s3',
+    coreId: 'esp32-wasm',
     defaultFormat: 'wasm',
     unsupportedReason:
-      'ESP32-S3: compilação remota indisponível (@hdevlop/esp32-wasm modela apenas ESP32 clássico); execute presets ou carregue um .wasm.',
+      'ESP32-S3: toolchain Emscripten (em++/wasm-opt/python3) indisponível neste servidor; execute presets ou carregue um .wasm compilado fora do app.',
   },
 };
 
@@ -76,6 +76,8 @@ export interface BoardCapability {
 export interface CapabilitiesResponse {
   arduinoCliVersion: string | null;
   boards: Record<CompileBoard, BoardCapability>;
+  /** Popular Arduino libraries validated/pre-warmed for ESP32-WASM/CLI builds on this server. */
+  libraries?: string[];
 }
 
 export type ExecCommandFn = (

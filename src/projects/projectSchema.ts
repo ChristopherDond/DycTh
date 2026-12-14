@@ -45,7 +45,15 @@ const propsSchema = z.object({
   tiltX: z.number().min(-90).max(90).optional(),
   tiltZ: z.number().min(-90).max(90).optional(),
   payloadMassKg: z.number().min(0).max(50).optional(),
+  chassisMassKg: z.number().min(0.1).max(20).optional(),
+  wheelRadiusMm: z.number().min(15).max(120).optional(),
+  motorGearRatio: z.number().min(10).max(200).optional(),
+  jointLimitsDeg: z
+    .tuple([z.number().min(-180).max(180), z.number().min(-180).max(180)])
+    .refine(([min, max]) => min <= max, 'Limite mínimo da junta deve ser <= máximo')
+    .optional(),
   chassisDrive: z.enum(['2wd', '4wd', 'tracked']).optional(),
+  mountPointId: z.string().max(40).optional(),
   mountSlot: z.enum(['front', 'rear', 'left', 'right']).optional(),
   mountYawDeg: z.number().min(-180).max(180).optional(),
   mountOffsetMm: z.number().min(-90).max(90).optional(),
@@ -222,6 +230,7 @@ const robotAssemblySchema = z.object({
         actuatorKind: z.enum(['none', 'servo', 'stepper', 'motor_left', 'motor_right']).optional(),
         actuatorComponentId: id.optional(),
         maxSpeed: z.number().positive().max(100).optional(),
+        gearRatio: z.number().min(1).max(300).optional(),
         travelM: z.number().positive().max(5).optional(),
         stiffness: z.number().min(0).max(2000).optional(),
         damping: z.number().min(0).max(500).optional(),

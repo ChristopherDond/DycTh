@@ -3,6 +3,12 @@ import { type PlacedComponent, type WireConnection } from '../../catalog/compone
 import { useI18n } from '../../i18n';
 import { getComponentName, localizeFault } from '../../i18n/content';
 import { bomToCsv, buildBomRows } from '../../projects/bom';
+import {
+  type RobotAssemblySpec,
+  updateAssemblyJoint,
+  updateAssemblyLink,
+} from '../../scene/robotAssembly';
+import { DEFAULT_MOTOR_GEAR_RATIO } from '../../sim/hbridge';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { getThermalParams } from '../../sim/thermal';
 import { Button, cn, Panel } from '../../ui';
@@ -13,6 +19,8 @@ interface InspectorTabProps {
   wires: WireConnection[];
   selectedComponentId: string | null;
   selectedWireId: string | null;
+  robotAssembly?: RobotAssemblySpec | null;
+  onRobotAssemblyChange?: (next: RobotAssemblySpec | null) => void;
   onSelectComponent: (id: string | null) => void;
   onSelectWire: (id: string | null) => void;
   onDeleteComponent: (id: string) => void;
@@ -36,6 +44,8 @@ export function InspectorTab({
   wires,
   selectedComponentId,
   selectedWireId,
+  robotAssembly = null,
+  onRobotAssemblyChange,
   onSelectComponent,
   onSelectWire,
   onDeleteComponent,
@@ -346,6 +356,185 @@ export function InspectorTab({
           })
         )}
       </Panel>
+
+      {/* Modular Mechanism Link & Joint Physics Parameters */}
+      {robotAssembly && onRobotAssemblyChange && (
+        <Panel className="gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-accent">
+              {tr('Física do Mecanismo', 'Mechanism Physics')} ({robotAssembly.name})
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5 text-[10.5px]">
+            <span className="text-text-muted font-medium">
+              {tr('Elos (massa e raio)', 'Links (mass & radius)')}
+            </span>
+            {robotAssembly.links.map((link) => {
+              const isWheelLike = link.shape === 'sphere' || link.shape === 'cylinder';
+              const radiusMm = Math.round(link.halfExtents[0] * 1000);
+              return (
+                <div
+                  key={link.id}
+                  className="px-1.5 py-1 rounded bg-surface-base border border-border-subtle flex flex-col gap-1"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-text-primary font-medium truncate">
+                      {link.label} {link.fixed ? tr('(fixo)', '(fixed)') : ''}
+                    </span>
+                    {!link.fixed && (
+                      <label className="inline-flex items-center gap-1 text-text-muted">
+                        <span>{tr('Massa', 'Mass')}</span>
+                        <input
+                          type="number"
+                          aria-label={tr(`Massa do elo ${link.label} (kg)`, `Link ${link.label} mass (kg)`)}
+                          min={0.02}
+                          max={20}
+                          step={0.05}
+                          value={Number(link.mass.toFixed(2))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (!Number.isFinite(val)) return;
+                            onRobotAssemblyChange(updateAssemblyLink(robotAssembly, link.id, { mass: val }));
+                          }}
+                          className="w-14 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[10.5px]"
+                        />
+                        <span>kg</span>
+                      </label>
+                    )}
+                  </div>
+                  {isWheelLike && (
+                    <div className="flex items-center justify-between gap-1.5 text-text-muted">
+                      <span>{tr('Raio da roda:', 'Wheel radius:')}</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="range"
+                          aria-label={tr(`Raio do elo ${link.label} (mm)`, `Link ${link.label} radius (mm)`)}
+                          min={15}
+                          max={120}
+                          step={1}
+                          value={radiusMm}
+                          onChange={(e) =>
+                            onRobotAssemblyChange(
+                              updateAssemblyLink(robotAssembly, link.id, {
+                                wheelRadiusM: Number(e.target.value) / 1000,
+                              }),
+                            )
+                          }
+                          className="w-24"
+                        />
+                        <strong className="text-text-primary font-mono w-11 text-right">{radiusMm} mm</strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {robotAssembly.joints.filter((j) => j.kind !== 'fixed').length > 0 && (
+              <>
+                <span className="text-text-muted font-medium pt-0.5">
+                  {tr('Juntas (redução e limites)', 'Joints (gear ratio & limits)')}
+                </span>
+                {robotAssembly.joints
+                  .filter((j) => j.kind !== 'fixed')
+                  .map((j) => {
+                    const isMotor = j.actuatorKind === 'motor_left' || j.actuatorKind === 'motor_right';
+                    const isPrismatic = j.kind === 'prismatic';
+                    const loVal = j.limits
+                      ? isPrismatic
+                        ? Math.round(j.limits[0] * 1000)
+                        : Math.round((j.limits[0] * 180) / Math.PI)
+                      : isPrismatic
+                        ? 0
+                        : -90;
+                    const hiVal = j.limits
+                      ? isPrismatic
+                        ? Math.round(j.limits[1] * 1000)
+                        : Math.round((j.limits[1] * 180) / Math.PI)
+                      : isPrismatic
+                        ? 140
+                        : 90;
+                    return (
+                      <div
+                        key={j.id}
+                        className="px-1.5 py-1 rounded bg-surface-base border border-border-subtle flex flex-col gap-1"
+                      >
+                        <span className="text-text-primary font-medium truncate">{j.label}</span>
+                        {isMotor ? (
+                          <div className="flex items-center justify-between gap-1.5 text-text-muted">
+                            <span>{tr('Redução:', 'Gear ratio:')}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="range"
+                                aria-label={tr(`Redução do motor na junta ${j.label}`, `Motor gear ratio on joint ${j.label}`)}
+                                min={15}
+                                max={150}
+                                step={1}
+                                value={Math.round(j.gearRatio ?? DEFAULT_MOTOR_GEAR_RATIO)}
+                                onChange={(e) =>
+                                  onRobotAssemblyChange(
+                                    updateAssemblyJoint(robotAssembly, j.id, {
+                                      gearRatio: Number(e.target.value),
+                                    }),
+                                  )
+                                }
+                                className="w-24"
+                              />
+                              <strong className="text-text-primary font-mono w-10 text-right">
+                                {Math.round(j.gearRatio ?? DEFAULT_MOTOR_GEAR_RATIO)}:1
+                              </strong>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-1.5 text-text-muted">
+                            <span>{isPrismatic ? tr('Limites (mm):', 'Limits (mm):') : tr('Limites (°):', 'Limits (°):')}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                aria-label={tr(`Limite mínimo da junta ${j.label}`, `Joint ${j.label} min limit`)}
+                                value={loVal}
+                                onChange={(e) => {
+                                  const raw = Number(e.target.value);
+                                  if (!Number.isFinite(raw)) return;
+                                  const nextLo = isPrismatic ? raw / 1000 : (raw * Math.PI) / 180;
+                                  const curHi = isPrismatic ? hiVal / 1000 : (hiVal * Math.PI) / 180;
+                                  onRobotAssemblyChange(
+                                    updateAssemblyJoint(robotAssembly, j.id, {
+                                      limits: [nextLo, Math.max(nextLo, curHi)],
+                                    }),
+                                  );
+                                }}
+                                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[10.5px]"
+                              />
+                              <span>–</span>
+                              <input
+                                type="number"
+                                aria-label={tr(`Limite máximo da junta ${j.label}`, `Joint ${j.label} max limit`)}
+                                value={hiVal}
+                                onChange={(e) => {
+                                  const raw = Number(e.target.value);
+                                  if (!Number.isFinite(raw)) return;
+                                  const nextHi = isPrismatic ? raw / 1000 : (raw * Math.PI) / 180;
+                                  const curLo = isPrismatic ? loVal / 1000 : (loVal * Math.PI) / 180;
+                                  onRobotAssemblyChange(
+                                    updateAssemblyJoint(robotAssembly, j.id, {
+                                      limits: [Math.min(curLo, nextHi), nextHi],
+                                    }),
+                                  );
+                                }}
+                                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[10.5px]"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </>
+            )}
+          </div>
+        </Panel>
+      )}
 
       {/* BOM (Bill of Materials) */}
       <Panel className="gap-1.5">

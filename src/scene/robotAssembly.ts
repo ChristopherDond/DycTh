@@ -28,6 +28,8 @@ export interface AssemblyJointSpec {
   actuatorKind?: AssemblyActuatorKind;
   actuatorComponentId?: string;
   maxSpeed?: number;
+  /** Optional gearbox reduction ratio N:1 for DC motor joints (normalized at 48:1). */
+  gearRatio?: number;
   travelM?: number;
   stiffness?: number;
   damping?: number;
@@ -261,6 +263,102 @@ export function removeLinkFromAssembly(
     ...spec,
     links: spec.links.filter((l) => !toRemove.has(l.id)),
     joints: spec.joints.filter((j) => !toRemove.has(j.parentLinkId) && !toRemove.has(j.childLinkId)),
+  };
+}
+
+/** Clamps a servo/joint angle (degrees) to optional [minDeg, maxDeg] limits. */
+export function clampJointAngleDeg(angleDeg: number, limitsDeg?: [number, number]): number {
+  const safe = Number.isFinite(angleDeg) ? angleDeg : 90;
+  if (!limitsDeg) return Math.max(0, Math.min(180, safe));
+  const lo = Math.min(limitsDeg[0], limitsDeg[1]);
+  const hi = Math.max(limitsDeg[0], limitsDeg[1]);
+  return Math.max(lo, Math.min(hi, safe));
+}
+
+/** Updates physical parameters (mass, wheel radius, friction, fixed) on a single assembly link. */
+export function updateAssemblyLink(
+  spec: RobotAssemblySpec,
+  linkId: string,
+  patch: {
+    mass?: number;
+    wheelRadiusM?: number;
+    friction?: number;
+    fixed?: boolean;
+  },
+): RobotAssemblySpec {
+  return {
+    ...spec,
+    links: spec.links.map((link) => {
+      if (link.id !== linkId) return link;
+      let nextHalfExtents = link.halfExtents;
+      if (patch.wheelRadiusM !== undefined && Number.isFinite(patch.wheelRadiusM)) {
+        const r = Math.max(0.012, Math.min(0.25, patch.wheelRadiusM));
+        nextHalfExtents =
+          link.shape === 'sphere'
+            ? [r, r, r]
+            : link.shape === 'cylinder'
+              ? [r, link.halfExtents[1], r]
+              : [r, link.halfExtents[1], link.halfExtents[2]];
+      }
+      const nextMass =
+        patch.mass !== undefined && Number.isFinite(patch.mass)
+          ? Math.max(0.02, Math.min(20, patch.mass))
+          : link.mass;
+      const nextFriction =
+        patch.friction !== undefined && Number.isFinite(patch.friction)
+          ? Math.max(0, Math.min(10, patch.friction))
+          : link.friction;
+      return {
+        ...link,
+        mass: nextMass,
+        halfExtents: nextHalfExtents,
+        ...(nextFriction !== undefined ? { friction: nextFriction } : {}),
+        ...(patch.fixed !== undefined ? { fixed: patch.fixed } : {}),
+      };
+    }),
+  };
+}
+
+/** Updates physical parameters (limits, gear ratio, speed, actuator) on a single assembly joint. */
+export function updateAssemblyJoint(
+  spec: RobotAssemblySpec,
+  jointId: string,
+  patch: {
+    limits?: [number, number] | undefined;
+    gearRatio?: number;
+    maxSpeed?: number;
+    actuatorKind?: AssemblyActuatorKind;
+    actuatorComponentId?: string;
+  },
+): RobotAssemblySpec {
+  return {
+    ...spec,
+    joints: spec.joints.map((joint) => {
+      if (joint.id !== jointId) return joint;
+      const next: AssemblyJointSpec = { ...joint };
+      if ('limits' in patch) {
+        if (patch.limits) {
+          const lo = Math.min(patch.limits[0], patch.limits[1]);
+          const hi = Math.max(patch.limits[0], patch.limits[1]);
+          next.limits = [lo, hi];
+        } else {
+          delete next.limits;
+        }
+      }
+      if (patch.gearRatio !== undefined && Number.isFinite(patch.gearRatio)) {
+        next.gearRatio = Math.max(1, Math.min(300, patch.gearRatio));
+      }
+      if (patch.maxSpeed !== undefined && Number.isFinite(patch.maxSpeed)) {
+        next.maxSpeed = Math.max(0.5, Math.min(100, patch.maxSpeed));
+      }
+      if (patch.actuatorKind !== undefined) {
+        next.actuatorKind = patch.actuatorKind;
+      }
+      if ('actuatorComponentId' in patch) {
+        next.actuatorComponentId = patch.actuatorComponentId;
+      }
+      return next;
+    }),
   };
 }
 

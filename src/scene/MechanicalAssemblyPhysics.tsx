@@ -138,6 +138,8 @@ export function applyAssemblyActuators(
     const damping = spec.damping ?? 18;
     const travelM = spec.travelM ?? 0.12;
     const maxSpeed = spec.maxSpeed ?? 10;
+    const gearRatio = Math.max(1, Math.min(300, Number.isFinite(spec.gearRatio) ? spec.gearRatio! : 48));
+    const ratioScale = gearRatio / 48;
 
     if (spec.kind === 'revolute') {
       const rj = joint as RAPIER.RevoluteImpulseJoint;
@@ -158,7 +160,7 @@ export function applyAssemblyActuators(
         rj.configureMotorPosition(targetRad, stiffness, damping);
       } else if (actuator === 'motor_left' || actuator === 'motor_right') {
         const cmd = actuator === 'motor_left' ? inputs.motors.left : inputs.motors.right;
-        rj.configureMotorVelocity(cmd * maxSpeed, damping);
+        rj.configureMotorVelocity((cmd * maxSpeed) / ratioScale, damping * Math.min(2.5, ratioScale));
       }
     } else if (spec.kind === 'prismatic') {
       const pj = joint as RAPIER.PrismaticImpulseJoint;

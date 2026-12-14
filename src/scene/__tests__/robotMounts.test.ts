@@ -12,7 +12,14 @@ import {
 } from '../ArticulatedArmPhysics';
 import { createArenaWorld, initRapier } from '../PhysicsWorld';
 import { attachChassisBumpers, createChassisPhysics, sampleChassisBumpers } from '../RobotChassis';
-import { computeChassisMountTransform, getDefaultIrOffsetsMm } from '../robotMounts';
+import {
+  CHASSIS_MOUNT_POINTS,
+  computeChassisMountTransform,
+  getDefaultIrOffsetsMm,
+  matchChassisMountPoint,
+  resolveMountPropsFromPoint,
+} from '../robotMounts';
+import { computeDcMotorDrive, DEFAULT_MOTOR_GEAR_RATIO } from '../../sim/hbridge';
 
 describe('Phase 1: modular chassis mounts, mobile manipulator arm, bumpers & gripper touch', () => {
   it('computes local mount transforms for all 4 chassis faces with offsets and aim angles', () => {
@@ -131,5 +138,49 @@ describe('Phase 1: modular chassis mounts, mobile manipulator arm, bumpers & gri
     expect(solved.armAngles.arm?.powered).toBe(true);
     expect(solved.armAngles.arm?.touchMcuId).toBe('uno');
     expect(solved.armAngles.arm?.touchPin).toBe('D12');
+  });
+
+  it('A3: resolves guided chassis mount points, scales DC motor gear ratio, and applies wheelRadiusM / chassisMassKg / jointLimitsDeg', async () => {
+    expect(CHASSIS_MOUNT_POINTS.length).toBeGreaterThanOrEqual(6);
+    const frontLeft = resolveMountPropsFromPoint('front_left', true);
+    expect(frontLeft).toEqual({
+      mountPointId: 'front_left',
+      mountSlot: 'front',
+      mountOffsetMm: -45,
+      mountYawDeg: -15,
+    });
+    expect(matchChassisMountPoint('front', -45, -15, true)).toBe('front_left');
+    expect(resolveMountPropsFromPoint('nonexistent')).toBeNull();
+
+    // Motor gear reduction: 96:1 halves no-load speed and doubles stall torque vs 48:1 default
+    const baseDrive = computeDcMotorDrive(1.0, 5.0, 0.95, 1.0, DEFAULT_MOTOR_GEAR_RATIO);
+    const highTorqueDrive = computeDcMotorDrive(1.0, 5.0, 0.95, 1.0, 96);
+    expect(highTorqueDrive.targetOmega).toBeCloseTo(baseDrive.targetOmega / 2, 5);
+    expect(highTorqueDrive.stallTorqueNm).toBeCloseTo(baseDrive.stallTorqueNm * 2, 5);
+
+    const rapier = await initRapier();
+    const world = createArenaWorld(rapier, 'line-track');
+    const bigWheel = createChassisPhysics(rapier, world, {
+      drive: '4wd',
+      chassisMassKg: 1.8,
+      payloadMassKg: 0.4,
+      wheelRadiusM: 0.08,
+    });
+    expect(bigWheel.wheelRadiusM).toBeCloseTo(0.08, 4);
+    expect(bigWheel.chassis.translation().y).toBeGreaterThan(0.08);
+    expect(bigWheel.chassisCollider.mass()).toBeCloseTo(2.2, 2);
+
+    // Joint limits on articulated arm clamp motion cleanly without NaN
+    const limitedArm = createArticulatedArmBodies(rapier, world, [0.4, 0, 0.4], 1.0, {
+      jointLimitsDeg: [70, 110],
+    });
+    for (let i = 0; i < 40; i++) {
+      applyArmTargetAngles(limitedArm, { baseDeg: 180, shoulderDeg: 0, elbowDeg: 180, gripDeg: 120 });
+      world.step();
+    }
+    const pos = limitedArm.forearm.translation();
+    expect(Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)).toBe(true);
+    removeArticulatedArmBodies(world, limitedArm);
+    world.free();
   });
 });

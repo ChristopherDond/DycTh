@@ -16,6 +16,7 @@ export interface BoardCapability {
 export interface CompileCapabilities {
   arduinoCliVersion: string | null;
   boards: Partial<Record<CompiledBoardType, BoardCapability>>;
+  libraries?: string[];
 }
 
 export type CapabilitiesProbeResult =
@@ -145,6 +146,7 @@ export async function probeCompileCapabilities(
       capabilities: {
         arduinoCliVersion: data.arduinoCliVersion ?? null,
         boards: data.boards,
+        ...(Array.isArray(data.libraries) ? { libraries: data.libraries } : {}),
       },
     };
   } catch {

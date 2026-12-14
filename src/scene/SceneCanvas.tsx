@@ -302,6 +302,7 @@ export function SceneCanvas({
                     scale={0.32}
                     bridge={bridge}
                     armId={armComp.id}
+                    jointLimitsDeg={armComp.props?.jointLimitsDeg}
                     angles={
                       telemetry.armAngles[armComp.id] ?? {
                         baseDeg: 90,
@@ -523,6 +524,7 @@ export function SceneCanvas({
                     parentBody={armComp.props?.mountOnChassis ? chassisBody : null}
                     bridge={bridge}
                     armId={armComp.id}
+                    jointLimitsDeg={armComp.props?.jointLimitsDeg}
                     angles={
                       telemetry.armAngles[armComp.id] ?? {
                         baseDeg: 90,

@@ -383,6 +383,8 @@ export function ControlPanel({
             wires={wires}
             selectedComponentId={selectedComponentId}
             selectedWireId={selectedWireId}
+            robotAssembly={robotAssembly}
+            onRobotAssemblyChange={onRobotAssemblyChange}
             onSelectComponent={onSelectComponent}
             onSelectWire={onSelectWire}
             onDeleteComponent={onDeleteComponent}

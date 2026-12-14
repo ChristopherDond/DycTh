@@ -64,6 +64,62 @@ export function computeChassisMountTransform(
   return { localPos, localYawRad, rayDirLocal, bumperHalfExtents };
 }
 
+export interface ChassisMountPoint {
+  readonly id: string;
+  readonly labelPt: string;
+  readonly labelEn: string;
+  readonly slot: RobotMountSlot;
+  readonly offsetMm: number;
+  readonly yawDeg: number;
+}
+
+/** Curated guided mounting sockets around the rover chassis perimeter. */
+export const CHASSIS_MOUNT_POINTS: readonly ChassisMountPoint[] = [
+  { id: 'front_center', labelPt: 'Frontal Centro', labelEn: 'Front Center', slot: 'front', offsetMm: 0, yawDeg: 0 },
+  { id: 'front_left', labelPt: 'Frontal Esq (-45 mm)', labelEn: 'Front Left (-45 mm)', slot: 'front', offsetMm: -45, yawDeg: -15 },
+  { id: 'front_right', labelPt: 'Frontal Dir (+45 mm)', labelEn: 'Front Right (+45 mm)', slot: 'front', offsetMm: 45, yawDeg: 15 },
+  { id: 'left_mid', labelPt: 'Lateral Esq', labelEn: 'Left Side', slot: 'left', offsetMm: 0, yawDeg: 0 },
+  { id: 'right_mid', labelPt: 'Lateral Dir', labelEn: 'Right Side', slot: 'right', offsetMm: 0, yawDeg: 0 },
+  { id: 'rear_center', labelPt: 'Traseira Centro', labelEn: 'Rear Center', slot: 'rear', offsetMm: 0, yawDeg: 0 },
+] as const;
+
+export function getChassisMountPoint(id: string | undefined): ChassisMountPoint | null {
+  if (!id) return null;
+  return CHASSIS_MOUNT_POINTS.find((p) => p.id === id) ?? null;
+}
+
+export function resolveMountPropsFromPoint(pointId: string, includeYaw = true): {
+  mountPointId: string;
+  mountSlot: RobotMountSlot;
+  mountOffsetMm: number;
+  mountYawDeg?: number;
+} | null {
+  const pt = getChassisMountPoint(pointId);
+  if (!pt) return null;
+  return {
+    mountPointId: pt.id,
+    mountSlot: pt.slot,
+    mountOffsetMm: pt.offsetMm,
+    ...(includeYaw ? { mountYawDeg: pt.yawDeg } : {}),
+  };
+}
+
+export function matchChassisMountPoint(
+  slot: RobotMountSlot | undefined,
+  offsetMm = 0,
+  yawDeg = 0,
+  checkYaw = false,
+): string {
+  if (!slot) return '';
+  const match = CHASSIS_MOUNT_POINTS.find(
+    (p) =>
+      p.slot === slot &&
+      Math.abs(p.offsetMm - offsetMm) <= 2 &&
+      (!checkYaw || Math.abs(p.yawDeg - yawDeg) <= 2),
+  );
+  return match?.id ?? '';
+}
+
 /**
  * Default symmetric lateral offsets (mm) for front-mounted IR arrays when no explicit mountOffsetMm is configured.
  */

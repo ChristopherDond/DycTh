@@ -22,6 +22,7 @@ const BASE_ROBOT_MASS_KG = 0.95;
 const BASE_MAX_OMEGA = 10;
 const BASE_MOTOR_DAMPING = 90;
 const NOMINAL_STALL_TORQUE_NM = 0.12;
+export const DEFAULT_MOTOR_GEAR_RATIO = 48;
 export const DC_MOTOR_NO_LOAD_CURRENT_A = 0.14;
 export const DC_MOTOR_STALL_CURRENT_A = 0.85;
 
@@ -46,13 +47,15 @@ export function computeHBridgeDrive(
 
 /**
  * DC motor torque-speed curve dependent on supply voltage, chassis+payload mass,
- * and terrain rolling resistance for Rapier MotorModel.AccelerationBased.
+ * terrain rolling resistance, and gearbox reduction ratio (normalized at 48:1)
+ * for Rapier MotorModel.AccelerationBased.
  */
 export function computeDcMotorDrive(
   cmd: number,
   supplyVoltage: number,
   totalMassKg = BASE_ROBOT_MASS_KG,
   rollingDragFactor = 1.0,
+  gearRatio = DEFAULT_MOTOR_GEAR_RATIO,
 ): DcMotorDriveResult {
   if (supplyVoltage < 1.5 || Math.abs(cmd) < 1e-4) {
     return { targetOmega: 0, dampingFactor: 0, stallTorqueNm: 0 };
@@ -60,10 +63,12 @@ export function computeDcMotorDrive(
   const vScale = Math.min(1.8, Math.max(0, (supplyVoltage - MOTOR_V_DROP) / (MOTOR_V_NOM - MOTOR_V_DROP)));
   const massScale = BASE_ROBOT_MASS_KG / Math.max(BASE_ROBOT_MASS_KG, totalMassKg);
   const dragScale = Math.max(0.4, rollingDragFactor);
+  const safeRatio = Math.max(10, Math.min(200, Number.isFinite(gearRatio) ? gearRatio : DEFAULT_MOTOR_GEAR_RATIO));
+  const ratioScale = safeRatio / DEFAULT_MOTOR_GEAR_RATIO;
   return {
-    targetOmega: cmd * BASE_MAX_OMEGA * vScale * dragScale,
-    dampingFactor: BASE_MOTOR_DAMPING * Math.min(1.5, vScale) * massScale,
-    stallTorqueNm: NOMINAL_STALL_TORQUE_NM * vScale * Math.abs(cmd),
+    targetOmega: (cmd * BASE_MAX_OMEGA * vScale * dragScale) / ratioScale,
+    dampingFactor: BASE_MOTOR_DAMPING * Math.min(1.5, vScale) * massScale * Math.min(2.5, Math.sqrt(ratioScale)),
+    stallTorqueNm: NOMINAL_STALL_TORQUE_NM * vScale * Math.abs(cmd) * ratioScale,
   };
 }
 

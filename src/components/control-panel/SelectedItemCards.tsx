@@ -1,5 +1,11 @@
 import { COMPONENT_CATALOG, type PlacedComponent, type RobotMountSlot, type WireConnection } from '../../catalog/components';
 import { useI18n } from '../../i18n';
+import {
+  CHASSIS_MOUNT_POINTS,
+  matchChassisMountPoint,
+  resolveMountPropsFromPoint,
+} from '../../scene/robotMounts';
+import { DEFAULT_MOTOR_GEAR_RATIO } from '../../sim/hbridge';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { getThermalParams } from '../../sim/thermal';
 import { Button, cn, Panel } from '../../ui';
@@ -204,6 +210,36 @@ export function SelectedComponentCard({
             {comp.props?.pressed ? tr('Pressionado!', 'Pressed!') : tr('Segure para Pressionar', 'Hold to Press')}
           </Button>
           <div className="flex items-center justify-between text-[11px]">
+            <span className="text-text-muted">{tr('Encaixe guiado:', 'Guided mount:')}</span>
+            <select
+              aria-label={tr('Ponto de montagem guiado do para-choque', 'Guided bumper mount point')}
+              value={
+                comp.props?.mountPointId ??
+                matchChassisMountPoint(comp.props?.mountSlot, comp.props?.mountOffsetMm ?? 0)
+              }
+              onChange={(e) => {
+                const pt = resolveMountPropsFromPoint(e.target.value, false);
+                if (!pt) {
+                  onUpdateComponent(comp.id, {
+                    props: { ...comp.props, mountPointId: undefined, mountSlot: undefined },
+                  });
+                  return;
+                }
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, ...pt },
+                });
+              }}
+              className={selectClass}
+            >
+              <option value="">{tr('Bancada (livre)', 'Workbench (none)')}</option>
+              {CHASSIS_MOUNT_POINTS.map((pt) => (
+                <option key={pt.id} value={pt.id}>
+                  {tr(pt.labelPt, pt.labelEn)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between text-[11px]">
             <span className="text-text-muted">{tr('Para-choque no Rover:', 'Rover Bumper:')}</span>
             <select
               aria-label={tr('Montagem do para-choque no rover', 'Rover bumper mount')}
@@ -211,7 +247,7 @@ export function SelectedComponentCard({
               onChange={(e) => {
                 const v = e.target.value as RobotMountSlot | '';
                 onUpdateComponent(comp.id, {
-                  props: { ...comp.props, mountSlot: v || undefined },
+                  props: { ...comp.props, mountSlot: v || undefined, mountPointId: undefined },
                 });
               }}
               className={selectClass}
@@ -238,7 +274,7 @@ export function SelectedComponentCard({
                 value={comp.props?.mountOffsetMm ?? 0}
                 onChange={(e) =>
                   onLiveUpdate(comp.id, {
-                    props: { ...comp.props, mountOffsetMm: Number(e.target.value) },
+                    props: { ...comp.props, mountOffsetMm: Number(e.target.value), mountPointId: undefined },
                   })
                 }
               />
@@ -250,13 +286,43 @@ export function SelectedComponentCard({
       {(comp.type === 'hcsr04' || comp.type === 'ir_sensor') && (
         <div className="flex flex-col gap-1.5 text-[11px]">
           <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Encaixe guiado:', 'Guided mount:')}</span>
+            <select
+              aria-label={tr('Ponto de montagem guiado no chassi', 'Guided chassis mount point')}
+              value={
+                comp.props?.mountPointId ??
+                matchChassisMountPoint(
+                  comp.props?.mountSlot ?? 'front',
+                  comp.props?.mountOffsetMm ?? 0,
+                  comp.props?.mountYawDeg ?? 0,
+                  comp.type === 'hcsr04',
+                )
+              }
+              onChange={(e) => {
+                const pt = resolveMountPropsFromPoint(e.target.value, comp.type === 'hcsr04');
+                if (!pt) return;
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, ...pt },
+                });
+              }}
+              className={selectClass}
+            >
+              <option value="">{tr('Personalizado', 'Custom')}</option>
+              {CHASSIS_MOUNT_POINTS.map((pt) => (
+                <option key={pt.id} value={pt.id}>
+                  {tr(pt.labelPt, pt.labelEn)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between">
             <span className="text-text-muted">{tr('Montagem no Rover:', 'Rover Mount:')}</span>
             <select
               aria-label={tr('Posição de montagem no rover', 'Rover mount slot')}
               value={comp.props?.mountSlot ?? 'front'}
               onChange={(e) =>
                 onUpdateComponent(comp.id, {
-                  props: { ...comp.props, mountSlot: e.target.value as RobotMountSlot },
+                  props: { ...comp.props, mountSlot: e.target.value as RobotMountSlot, mountPointId: undefined },
                 })
               }
               className={selectClass}
@@ -280,7 +346,7 @@ export function SelectedComponentCard({
             value={comp.props?.mountOffsetMm ?? 0}
             onChange={(e) =>
               onLiveUpdate(comp.id, {
-                props: { ...comp.props, mountOffsetMm: Number(e.target.value) },
+                props: { ...comp.props, mountOffsetMm: Number(e.target.value), mountPointId: undefined },
               })
             }
           />
@@ -299,7 +365,7 @@ export function SelectedComponentCard({
                 value={comp.props?.mountYawDeg ?? 0}
                 onChange={(e) =>
                   onLiveUpdate(comp.id, {
-                    props: { ...comp.props, mountYawDeg: Number(e.target.value) },
+                    props: { ...comp.props, mountYawDeg: Number(e.target.value), mountPointId: undefined },
                   })
                 }
               />
@@ -309,9 +375,47 @@ export function SelectedComponentCard({
       )}
 
       {comp.type === 'servo' && (
-        <div className="flex justify-between">
-          <span className="text-text-muted">{tr('Ângulo Servo:', 'Servo Angle:')}</span>
-          <strong className="text-accent">{Math.round(telemetry.servoAngles[comp.id] ?? 0)}°</strong>
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Ângulo Servo:', 'Servo Angle:')}</span>
+            <strong className="text-accent">{Math.round(telemetry.servoAngles[comp.id] ?? 0)}°</strong>
+          </div>
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-text-muted">{tr('Limites (°):', 'Limits (°):')}</span>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                aria-label={tr('Limite mínimo do servo (°)', 'Servo min limit (°)')}
+                min={0}
+                max={180}
+                value={comp.props?.jointLimitsDeg?.[0] ?? 0}
+                onChange={(e) => {
+                  const minV = Math.max(0, Math.min(180, Number(e.target.value) || 0));
+                  const maxV = Math.max(minV, comp.props?.jointLimitsDeg?.[1] ?? 180);
+                  onUpdateComponent(comp.id, {
+                    props: { ...comp.props, jointLimitsDeg: [minV, maxV] },
+                  });
+                }}
+                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[11px]"
+              />
+              <span className="text-text-muted">–</span>
+              <input
+                type="number"
+                aria-label={tr('Limite máximo do servo (°)', 'Servo max limit (°)')}
+                min={0}
+                max={180}
+                value={comp.props?.jointLimitsDeg?.[1] ?? 180}
+                onChange={(e) => {
+                  const maxV = Math.max(0, Math.min(180, Number(e.target.value) || 180));
+                  const minV = Math.min(maxV, comp.props?.jointLimitsDeg?.[0] ?? 0);
+                  onUpdateComponent(comp.id, {
+                    props: { ...comp.props, jointLimitsDeg: [minV, maxV] },
+                  });
+                }}
+                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[11px]"
+              />
+            </div>
+          </div>
         </div>
       )}
 
@@ -352,6 +456,57 @@ export function SelectedComponentCard({
                 : tr('Desligado', 'Off')}
             </strong>
           </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Massa do chassi:', 'Chassis mass:')}</span>
+            <strong>{(comp.props?.chassisMassKg ?? 0.6).toFixed(2)} kg</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Massa base do chassi em kg', 'Chassis base mass in kg')}
+            min={0.2}
+            max={5}
+            step={0.1}
+            value={comp.props?.chassisMassKg ?? 0.6}
+            onChange={(e) =>
+              onLiveUpdate(comp.id, {
+                props: { ...comp.props, chassisMassKg: Number(e.target.value) },
+              })
+            }
+          />
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Raio da roda:', 'Wheel radius:')}</span>
+            <strong>{Math.round(comp.props?.wheelRadiusMm ?? 45)} mm</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Raio da roda em mm', 'Wheel radius in mm')}
+            min={20}
+            max={90}
+            step={1}
+            value={comp.props?.wheelRadiusMm ?? 45}
+            onChange={(e) =>
+              onUpdateComponent(comp.id, {
+                props: { ...comp.props, wheelRadiusMm: Number(e.target.value) },
+              })
+            }
+          />
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Redução do motor:', 'Motor gear ratio:')}</span>
+            <strong>{Math.round(comp.props?.motorGearRatio ?? DEFAULT_MOTOR_GEAR_RATIO)}:1</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Redução do motor (N:1)', 'Motor gear reduction (N:1)')}
+            min={15}
+            max={150}
+            step={1}
+            value={comp.props?.motorGearRatio ?? DEFAULT_MOTOR_GEAR_RATIO}
+            onChange={(e) =>
+              onLiveUpdate(comp.id, {
+                props: { ...comp.props, motorGearRatio: Number(e.target.value) },
+              })
+            }
+          />
           <div className="flex justify-between">
             <span className="text-text-muted">{tr('Carga extra:', 'Extra payload:')}</span>
             <strong>{(comp.props?.payloadMassKg ?? 0).toFixed(1)} kg</strong>
@@ -658,6 +813,42 @@ export function SelectedComponentCard({
               }
             />
           </label>
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-text-muted">{tr('Limites das juntas (°):', 'Joint limits (°):')}</span>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                aria-label={tr('Limite mínimo das juntas do braço (°)', 'Arm joints min limit (°)')}
+                min={0}
+                max={180}
+                value={comp.props?.jointLimitsDeg?.[0] ?? 0}
+                onChange={(e) => {
+                  const minV = Math.max(0, Math.min(180, Number(e.target.value) || 0));
+                  const maxV = Math.max(minV, comp.props?.jointLimitsDeg?.[1] ?? 180);
+                  onUpdateComponent(comp.id, {
+                    props: { ...comp.props, jointLimitsDeg: [minV, maxV] },
+                  });
+                }}
+                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[11px]"
+              />
+              <span className="text-text-muted">–</span>
+              <input
+                type="number"
+                aria-label={tr('Limite máximo das juntas do braço (°)', 'Arm joints max limit (°)')}
+                min={0}
+                max={180}
+                value={comp.props?.jointLimitsDeg?.[1] ?? 180}
+                onChange={(e) => {
+                  const maxV = Math.max(0, Math.min(180, Number(e.target.value) || 180));
+                  const minV = Math.min(maxV, comp.props?.jointLimitsDeg?.[0] ?? 0);
+                  onUpdateComponent(comp.id, {
+                    props: { ...comp.props, jointLimitsDeg: [minV, maxV] },
+                  });
+                }}
+                className="w-12 px-1 py-0.5 rounded bg-surface-elevated border border-border-strong text-text-primary text-[11px]"
+              />
+            </div>
+          </div>
           <span className="text-[10.5px] text-text-muted">
             {tr('Pino TOUCH vai a HIGH quando a garra encosta em um objeto.', 'TOUCH pin goes HIGH when gripper touches an object.')}
           </span>

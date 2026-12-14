@@ -5,7 +5,12 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent } from '../catalog/components';
 import type { SolvedCircuit } from '../sim/circuitSolver';
-import { computeDcMotorDrive, computeMotorLoadFactor, type MotorLoadSample } from '../sim/hbridge';
+import {
+  computeDcMotorDrive,
+  computeMotorLoadFactor,
+  DEFAULT_MOTOR_GEAR_RATIO,
+  type MotorLoadSample,
+} from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { DockContactSample, ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
@@ -31,7 +36,8 @@ import {
   sampleDockingContacts,
 } from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
-import { computeChassisMountTransform, getDefaultIrOffsetsMm } from './robotMounts';
+import { clampJointAngleDeg } from './robotAssembly';
+import { CHASSIS_MOUNT_POINTS, computeChassisMountTransform, getDefaultIrOffsetsMm } from './robotMounts';
 import {
   ArduinoMegaMesh,
   ArduinoNanoMesh,
@@ -146,6 +152,8 @@ export function sampleChassisBumpers(
 }
 
 export type ChassisDriveMode = '2wd' | '4wd' | 'tracked';
+export const DEFAULT_CHASSIS_MASS_KG = 0.6;
+export const DEFAULT_WHEEL_RADIUS_M = 0.045;
 
 export interface ChassisPhysicsBodies {
   chassis: RAPIER.RigidBody;
@@ -154,6 +162,7 @@ export interface ChassisPhysicsBodies {
   rightWheels: RAPIER.RigidBody[];
   leftJoints: RAPIER.RevoluteImpulseJoint[];
   rightJoints: RAPIER.RevoluteImpulseJoint[];
+  wheelRadiusM: number;
 }
 
 export function createChassisPhysics(
@@ -161,7 +170,9 @@ export function createChassisPhysics(
   world: RAPIER.World,
   opts: {
     drive?: ChassisDriveMode;
+    chassisMassKg?: number;
     payloadMassKg?: number;
+    wheelRadiusM?: number;
     startX?: number;
     startZ?: number;
     startYawRad?: number;
@@ -169,11 +180,14 @@ export function createChassisPhysics(
   } = {},
 ): ChassisPhysicsBodies {
   const drive = opts.drive ?? '2wd';
+  const baseMassKg = Math.max(0.1, Math.min(20, Number.isFinite(opts.chassisMassKg) ? opts.chassisMassKg! : DEFAULT_CHASSIS_MASS_KG));
   const payloadMassKg = Math.max(0, opts.payloadMassKg ?? 0);
+  const wheelRadiusM = Math.max(0.015, Math.min(0.12, Number.isFinite(opts.wheelRadiusM) ? opts.wheelRadiusM! : DEFAULT_WHEEL_RADIUS_M));
   const startX = opts.startX ?? 0;
   const startZ = opts.startZ ?? 0;
   const startYaw = opts.startYawRad ?? 0;
-  const startY = 0.052;
+  const wheelYOffset = -0.005;
+  const startY = Math.max(0.03, wheelRadiusM + 0.007);
   const cosY = Math.cos(startYaw);
   const sinY = Math.sin(startYaw);
   const chassisQuat = { x: 0, y: Math.sin(startYaw / 2), z: 0, w: Math.cos(startYaw / 2) };
@@ -187,16 +201,18 @@ export function createChassisPhysics(
   );
   const chassisCollider = world.createCollider(
     rapier.ColliderDesc.cuboid(0.10, 0.025, 0.13)
-      .setMass(0.6 + payloadMassKg)
+      .setMass(baseMassKg + payloadMassKg)
       .setFriction(0.2)
       .setRestitution(0),
     chassis,
   );
 
+  const casterRadius = Math.min(0.022, wheelRadiusM * 0.65);
+  const casterY = wheelYOffset - (wheelRadiusM - casterRadius);
   if (drive === '2wd') {
     world.createCollider(
-      rapier.ColliderDesc.ball(0.022)
-        .setTranslation(0, -0.028, -0.10)
+      rapier.ColliderDesc.ball(casterRadius)
+        .setTranslation(0, casterY, -0.10)
         .setMass(0.05)
         .setFriction(0.01)
         .setRestitution(0),
@@ -212,12 +228,12 @@ export function createChassisPhysics(
     const wz = startZ - xOffset * sinY + zOffset * cosY;
     const wheel = world.createRigidBody(
       rapier.RigidBodyDesc.dynamic()
-        .setTranslation(wx, startY - 0.005, wz)
+        .setTranslation(wx, startY + wheelYOffset, wz)
         .setRotation(chassisQuat)
         .setAngularDamping(0.5),
     );
     world.createCollider(
-      rapier.ColliderDesc.cylinder(0.014, 0.045)
+      rapier.ColliderDesc.cylinder(0.014, wheelRadiusM)
         .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
         .setMass(0.15)
         .setFriction(wheelFriction)
@@ -227,7 +243,7 @@ export function createChassisPhysics(
     );
     const joint = world.createImpulseJoint(
       rapier.JointData.revolute(
-        { x: xOffset, y: -0.005, z: zOffset },
+        { x: xOffset, y: wheelYOffset, z: zOffset },
         { x: 0, y: 0, z: 0 },
         { x: 1, y: 0, z: 0 },
       ),
@@ -254,7 +270,7 @@ export function createChassisPhysics(
     rightJoints.push(r.joint);
   }
 
-  return { chassis, chassisCollider, leftWheels, rightWheels, leftJoints, rightJoints };
+  return { chassis, chassisCollider, leftWheels, rightWheels, leftJoints, rightJoints, wheelRadiusM };
 }
 
 interface RobotChassisProps {
@@ -327,8 +343,16 @@ export function RobotChassis({
     () => components.find((c) => c.type === 'robot_chassis'),
     [components],
   );
+  const chassisMassKg = Math.max(0.1, chassisComp?.props?.chassisMassKg ?? DEFAULT_CHASSIS_MASS_KG);
   const payloadMassKg = Math.max(0, chassisComp?.props?.payloadMassKg ?? 0);
+  const wheelRadiusM = Math.max(
+    0.015,
+    Math.min(0.12, (chassisComp?.props?.wheelRadiusMm ?? DEFAULT_WHEEL_RADIUS_M * 1000) / 1000),
+  );
+  const motorGearRatio = chassisComp?.props?.motorGearRatio ?? DEFAULT_MOTOR_GEAR_RATIO;
   const chassisDrive: ChassisDriveMode = chassisComp?.props?.chassisDrive ?? '2wd';
+  const casterRadius = Math.min(0.022, wheelRadiusM * 0.65);
+  const casterY = -0.005 - (wheelRadiusM - casterRadius);
 
   const bodiesRef = useRef<ChassisPhysicsBodies | null>(null);
   const resolvedRealism = useMemo(() => resolveArenaRealism(arenaRealism), [arenaRealism]);
@@ -381,14 +405,16 @@ export function RobotChassis({
     bridge.clearPendingPhysics();
     const created = createChassisPhysics(rapier, world, {
       drive: chassisDrive,
+      chassisMassKg,
       payloadMassKg,
+      wheelRadiusM,
       realism: arenaRealism,
     });
     bodiesRef.current = created;
     onChassisBodyReady?.(created.chassis);
 
     return cleanup;
-  }, [rapier, world, resetCounter, chassisDrive, wheelSlipActive, resolvedRealism.seed]);
+  }, [rapier, world, resetCounter, chassisDrive, wheelRadiusM, wheelSlipActive, resolvedRealism.seed]);
 
   // Attach/refresh mounted bumper sensor colliders whenever bumper configuration changes
   useEffect(() => {
@@ -406,13 +432,13 @@ export function RobotChassis({
       }
       bumperHandlesRef.current = [];
     };
-  }, [rapier, world, resetCounter, chassisDrive, wheelSlipActive, resolvedRealism.seed, bumperKey]);
+  }, [rapier, world, resetCounter, chassisDrive, wheelRadiusM, wheelSlipActive, resolvedRealism.seed, bumperKey]);
 
   useEffect(() => {
     const bodies = bodiesRef.current;
     if (!bodies || !isWorldAlive(world)) return;
-    bodies.chassisCollider.setMass(0.6 + payloadMassKg);
-  }, [world, payloadMassKg]);
+    bodies.chassisCollider.setMass(chassisMassKg + payloadMassKg);
+  }, [world, chassisMassKg, payloadMassKg]);
 
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
   const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
@@ -446,19 +472,22 @@ export function RobotChassis({
     if (bridge.running && !snap.halted) {
       const cmd = snap.motors;
       const supplyVoltage = snap.robotBindings?.supplyVoltage ?? 0;
-      const totalMassKg = (chassisDrive === '2wd' ? 0.95 : 1.25) + payloadMassKg;
+      const wheelMassOverhead = chassisDrive === '2wd' ? 0.35 : 0.65;
+      const totalMassKg = chassisMassKg + wheelMassOverhead + payloadMassKg;
       const tractionBoost = chassisDrive === 'tracked' ? 1.15 : 1.0;
       const leftDrive = computeDcMotorDrive(
         Math.max(-1, Math.min(1, cmd.left * motorGains.leftGain)),
         supplyVoltage,
         totalMassKg,
         zone?.rollingDragFactor,
+        motorGearRatio,
       );
       const rightDrive = computeDcMotorDrive(
         Math.max(-1, Math.min(1, cmd.right * motorGains.rightGain)),
         supplyVoltage,
         totalMassKg,
         zone?.rollingDragFactor,
+        motorGearRatio,
       );
       for (const lj of leftJoints) {
         lj.configureMotorVelocity(leftDrive.targetOmega, leftDrive.dampingFactor * tractionBoost);
@@ -570,7 +599,9 @@ export function RobotChassis({
       liveHw.sonars.forEach((sonar, idx) => {
         const useRadar = liveHw.radarMode && idx === 0;
         if (useRadar) {
-          const targetDeg = snap.servoAngles[liveHw.servos[0].servoId] ?? 90;
+          const servoComp = liveHw.compMap.get(liveHw.servos[0].servoId);
+          const rawTargetDeg = snap.servoAngles[liveHw.servos[0].servoId] ?? 90;
+          const targetDeg = clampJointAngleDeg(rawTargetDeg, servoComp?.props?.jointLimitsDeg);
           const angleDeg = stepSlewAngleDeg(
             radarAngleDegRef.current,
             targetDeg,
@@ -844,10 +875,20 @@ export function RobotChassis({
             </group>
           );
         })}
+        {/* Guided chassis mount socket indicators */}
+        {CHASSIS_MOUNT_POINTS.map((pt) => {
+          const tf = computeChassisMountTransform(pt.slot, 'sonar', pt.offsetMm, pt.yawDeg);
+          return (
+            <mesh key={pt.id} position={[tf.localPos[0], 0.023, tf.localPos[2] * 0.92]}>
+              <cylinderGeometry args={[0.004, 0.004, 0.003, 10]} />
+              <meshStandardMaterial color="#38bdf8" metalness={0.5} roughness={0.35} />
+            </mesh>
+          );
+        })}
         {/* Rear caster ball (2WD only) */}
         {chassisDrive === '2wd' && (
-          <mesh position={[0, -0.028, -0.10]}>
-            <sphereGeometry args={[0.022, 12, 12]} />
+          <mesh position={[0, casterY, -0.10]}>
+            <sphereGeometry args={[casterRadius, 12, 12]} />
             <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
           </mesh>
         )}
@@ -925,15 +966,15 @@ export function RobotChassis({
           }}
         >
           <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.045, 0.045, 0.028, 28]} />
+            <cylinderGeometry args={[wheelRadiusM, wheelRadiusM, 0.028, 28]} />
             <meshStandardMaterial color="#0f172a" roughness={0.85} />
           </mesh>
           <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.026, 0.026, 0.029, 20]} />
+            <cylinderGeometry args={[wheelRadiusM * 0.58, wheelRadiusM * 0.58, 0.029, 20]} />
             <meshStandardMaterial color={chassisDrive === 'tracked' ? '#94a3b8' : '#eab308'} roughness={0.35} />
           </mesh>
-          <mesh position={[-0.015, 0.020, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <boxGeometry args={[0.016, 0.002, 0.006]} />
+          <mesh position={[-0.015, wheelRadiusM * 0.44, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <boxGeometry args={[wheelRadiusM * 0.35, 0.002, 0.006]} />
             <meshBasicMaterial color="#0f172a" />
           </mesh>
         </group>
@@ -948,15 +989,15 @@ export function RobotChassis({
           }}
         >
           <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.045, 0.045, 0.028, 28]} />
+            <cylinderGeometry args={[wheelRadiusM, wheelRadiusM, 0.028, 28]} />
             <meshStandardMaterial color="#0f172a" roughness={0.85} />
           </mesh>
           <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.026, 0.026, 0.029, 20]} />
+            <cylinderGeometry args={[wheelRadiusM * 0.58, wheelRadiusM * 0.58, 0.029, 20]} />
             <meshStandardMaterial color={chassisDrive === 'tracked' ? '#94a3b8' : '#eab308'} roughness={0.35} />
           </mesh>
-          <mesh position={[0.015, 0.020, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <boxGeometry args={[0.016, 0.002, 0.006]} />
+          <mesh position={[0.015, wheelRadiusM * 0.44, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <boxGeometry args={[wheelRadiusM * 0.35, 0.002, 0.006]} />
             <meshBasicMaterial color="#0f172a" />
           </mesh>
         </group>

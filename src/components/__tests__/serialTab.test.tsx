@@ -46,6 +46,9 @@ describe('SerialTab physical hardware controls', () => {
 
     expect(html).toContain('Conectar placa física');
     expect(html).toContain('Conectar BLE');
+    expect(html).toContain('Testar porta USB / BLE');
+    expect(html).toContain('Testar USB');
+    expect(html).toContain('Testar BLE');
     expect(html).toContain('Firefox, Safari e iOS');
     expect(html).toContain('Bluetooth Classic (SPP/HC-05)');
     expect(html).toContain('Espelhar (TX ↔ RX)');

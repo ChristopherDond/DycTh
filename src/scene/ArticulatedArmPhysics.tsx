@@ -11,6 +11,7 @@ import {
   captureBodyPose,
   stepSlewAngleDeg,
 } from './actuatorMotion';
+import { clampJointAngleDeg } from './robotAssembly';
 
 export interface ArmTargetAngles {
   baseDeg: number;
@@ -35,11 +36,13 @@ export interface ArticulatedArmHandles {
   leftGripJoint: RAPIER.PrismaticImpulseJoint;
   rightGripJoint: RAPIER.PrismaticImpulseJoint;
   scale: number;
+  jointLimitsDeg?: [number, number];
 }
 
 export interface ArticulatedArmCreateOpts {
   parentBody?: RAPIER.RigidBody | null;
   mountOffset?: [number, number, number];
+  jointLimitsDeg?: [number, number];
 }
 
 /**
@@ -245,6 +248,14 @@ export function createArticulatedArmBodies(
   rightGripJoint.setContactsEnabled(false);
   rightGripJoint.setLimits(0, 0.045 * s);
 
+  if (opts.jointLimitsDeg) {
+    const loRad = ((Math.min(opts.jointLimitsDeg[0], opts.jointLimitsDeg[1]) - 90) * Math.PI) / 180;
+    const hiRad = ((Math.max(opts.jointLimitsDeg[0], opts.jointLimitsDeg[1]) - 90) * Math.PI) / 180;
+    baseJoint.setLimits(loRad, hiRad);
+    shoulderJoint.setLimits(loRad, hiRad);
+    elbowJoint.setLimits(loRad, hiRad);
+  }
+
   return {
     base,
     ownsBase,
@@ -261,6 +272,7 @@ export function createArticulatedArmBodies(
     leftGripJoint,
     rightGripJoint,
     scale: s,
+    jointLimitsDeg: opts.jointLimitsDeg,
   };
 }
 
@@ -276,11 +288,12 @@ export function sampleGripperContact(world: RAPIER.World, arm: ArticulatedArmHan
 }
 
 export function applyArmTargetAngles(arm: ArticulatedArmHandles, angles: ArmTargetAngles) {
-  const clampDeg = (d: number) => Math.max(0, Math.min(180, Number.isFinite(d) ? d : 90));
+  const clampDeg = (d: number) => clampJointAngleDeg(d, arm.jointLimitsDeg);
+  const clampGrip = (d: number) => Math.max(0, Math.min(180, Number.isFinite(d) ? d : 90));
   const baseRad = ((clampDeg(angles.baseDeg) - 90) * Math.PI) / 180;
   const shoulderRad = ((clampDeg(angles.shoulderDeg) - 90) * Math.PI) / 180;
   const elbowRad = ((clampDeg(angles.elbowDeg) - 90) * Math.PI) / 180;
-  const gripOpenM = (clampDeg(angles.gripDeg) / 180) * 0.042 * arm.scale;
+  const gripOpenM = (clampGrip(angles.gripDeg) / 180) * 0.042 * arm.scale;
 
   arm.baseJoint.configureMotorPosition(baseRad, 120, 18);
   arm.shoulderJoint.configureMotorPosition(shoulderRad, 140, 22);
@@ -420,6 +433,7 @@ interface ArticulatedArmPhysicsProps {
   resetCounter: number;
   parentBody?: RAPIER.RigidBody | null;
   mountOffset?: [number, number, number];
+  jointLimitsDeg?: [number, number];
   onGripTouchChange?: (touched: boolean) => void;
 }
 
@@ -434,6 +448,7 @@ export function ArticulatedArmPhysics({
   resetCounter,
   parentBody = null,
   mountOffset = [0, 0.025, -0.02],
+  jointLimitsDeg,
   onGripTouchChange,
 }: ArticulatedArmPhysicsProps) {
   const armRef = useRef<ArticulatedArmHandles | null>(null);
@@ -456,6 +471,7 @@ export function ArticulatedArmPhysics({
     const arm = createArticulatedArmBodies(rapier, world, origin, scale, {
       parentBody,
       mountOffset,
+      jointLimitsDeg,
     });
     armRef.current = arm;
     lastTouchRef.current = null;
@@ -477,6 +493,8 @@ export function ArticulatedArmPhysics({
     mountOffset[0],
     mountOffset[1],
     mountOffset[2],
+    jointLimitsDeg?.[0],
+    jointLimitsDeg?.[1],
   ]);
 
   useFrame((_, delta) => {
