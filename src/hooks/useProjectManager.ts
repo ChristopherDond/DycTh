@@ -23,6 +23,7 @@ import {
   type WorkspaceViewMode,
 } from '../projects/projectStore';
 import { type ArenaConfig, createDefaultArenaConfig } from '../scene/arenaConfig';
+import type { RobotAssemblySpec } from '../scene/robotAssembly';
 import type { SimBridge } from '../sim/simBridge';
 import { DEFAULT_AMBIENT_TEMP_C } from '../sim/thermal';
 
@@ -85,6 +86,9 @@ export function useProjectManager({
       ? structuredClone(STARTER_PROJECTS[0].arenaConfig)
       : createDefaultArenaConfig(),
   );
+  const [robotAssembly, setRobotAssembly] = useState<RobotAssemblySpec | null>(() =>
+    STARTER_PROJECTS[0].robotAssembly ? structuredClone(STARTER_PROJECTS[0].robotAssembly) : null,
+  );
   const [workbenchPhysics, setWorkbenchPhysics] = useState(false);
 
   const savedProjects = useMemo(() => savedEntries.map((e) => e.project), [savedEntries]);
@@ -123,6 +127,7 @@ export function useProjectManager({
       setProjectName(getLocalizedProjectMeta(proj).name);
       setViewMode(proj.viewMode);
       setArenaConfig(proj.arenaConfig ? structuredClone(proj.arenaConfig) : createDefaultArenaConfig());
+      setRobotAssembly(proj.robotAssembly ? structuredClone(proj.robotAssembly) : null);
       const clonedComps = structuredClone(proj.components);
       const clonedWires = structuredClone(proj.wires);
       resetHistory({ components: clonedComps, wires: clonedWires });
@@ -160,6 +165,7 @@ export function useProjectManager({
       components: structuredClone(components),
       wires: structuredClone(wires),
       arenaConfig: structuredClone(arenaConfig),
+      ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     const thumbnail = captureThumbnail?.() ?? undefined;
@@ -183,7 +189,7 @@ export function useProjectManager({
       });
       return false;
     }
-  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge, captureThumbnail]);
+  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge, captureThumbnail]);
 
   const handleDuplicateProject = useCallback(async () => {
     const locale = getLocale();
@@ -196,6 +202,7 @@ export function useProjectManager({
       components,
       wires,
       arenaConfig,
+      ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     };
     const copy = duplicateProject(current, uid('proj'));
@@ -217,7 +224,7 @@ export function useProjectManager({
         offerExport: err instanceof StorageQuotaError,
       });
     }
-  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge, captureThumbnail, loadProject]);
+  }, [currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge, captureThumbnail, loadProject]);
 
   const handleDeleteSavedProjectById = useCallback(
     async (id: string) => {
@@ -326,9 +333,10 @@ export function useProjectManager({
       components,
       wires,
       arenaConfig,
+      ...(robotAssembly ? { robotAssembly: structuredClone(robotAssembly) } : {}),
       ...(bridge.ambientTempC !== DEFAULT_AMBIENT_TEMP_C ? { ambientTempC: bridge.ambientTempC } : {}),
     });
-  }, [exportProjectJson, currentProjectId, projectName, viewMode, components, wires, arenaConfig, bridge]);
+  }, [exportProjectJson, currentProjectId, projectName, viewMode, components, wires, arenaConfig, robotAssembly, bridge]);
 
   const handleExportAllBackup = useCallback((): boolean => {
     const now = Date.now();
@@ -414,6 +422,8 @@ export function useProjectManager({
     setViewMode,
     arenaConfig,
     setArenaConfig,
+    robotAssembly,
+    setRobotAssembly,
     workbenchPhysics,
     setWorkbenchPhysics,
     isSavedProject,

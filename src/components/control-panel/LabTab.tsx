@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import type { PlacedComponent, WireConnection } from '../../catalog/components';
 import { useI18n } from '../../i18n';
 import type { ArenaConfig } from '../../scene/arenaConfig';
+import type { RobotAssemblySpec } from '../../scene/robotAssembly';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { ArenaEditorPanel } from '../ArenaEditorPanel';
 import type { MqttConnectOptions } from '../IotTelemetryPanel';
@@ -21,6 +22,7 @@ interface LabTabProps {
   probeA: string;
   probeB: string;
   arenaConfig: ArenaConfig;
+  robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics: boolean;
   onProbeAChange: (node: string) => void;
   onProbeBChange: (node: string) => void;
@@ -29,6 +31,7 @@ interface LabTabProps {
   onConnectMqttWs: (url: string, options?: MqttConnectOptions) => void;
   onDisconnectMqttWs: () => void;
   onArenaConfigChange: (next: ArenaConfig) => void;
+  onRobotAssemblyChange?: (next: RobotAssemblySpec | null) => void;
   onToggleWorkbenchPhysics: (enabled: boolean) => void;
 }
 
@@ -40,6 +43,7 @@ export function LabTab({
   probeA,
   probeB,
   arenaConfig,
+  robotAssembly = null,
   workbenchPhysics,
   onProbeAChange,
   onProbeBChange,
@@ -48,6 +52,7 @@ export function LabTab({
   onConnectMqttWs,
   onDisconnectMqttWs,
   onArenaConfigChange,
+  onRobotAssemblyChange,
   onToggleWorkbenchPhysics,
 }: LabTabProps) {
   const { tr } = useI18n();
@@ -94,8 +99,11 @@ export function LabTab({
       )}
       <ArenaEditorPanel
         arenaConfig={arenaConfig}
+        robotAssembly={robotAssembly}
+        components={components}
         workbenchPhysics={workbenchPhysics}
         onChange={onArenaConfigChange}
+        onRobotAssemblyChange={onRobotAssemblyChange}
         onToggleWorkbenchPhysics={onToggleWorkbenchPhysics}
       />
     </Suspense>

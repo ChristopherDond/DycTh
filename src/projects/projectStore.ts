@@ -3,6 +3,7 @@ import { CURRENT_SCHEMA_VERSION } from './projectSchema';
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
 import { tr } from '../i18n';
 import { type ArenaConfig, createDefaultArenaConfig, DEFAULT_DOCKING_STATION } from '../scene/arenaConfig';
+import { createAssemblyTemplate, type RobotAssemblySpec } from '../scene/robotAssembly';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
@@ -20,6 +21,8 @@ export interface SimProject {
   wires: WireConnection[];
   /** Optional editable 3D Arena layout — remains optional for .dycth.json compatibility */
   arenaConfig?: ArenaConfig;
+  /** Optional modular mechanical link/joint assembly (Phase 2) */
+  robotAssembly?: RobotAssemblySpec | null;
   /** Optional workbench ambient temperature in °C (default 25 °C) */
   ambientTempC?: number;
 }
@@ -344,6 +347,51 @@ export const STARTER_PROJECTS: SimProject[] = [
       { id: 'wa3', fromComponentId: 'arm', fromPinId: 'TOUCH', toComponentId: 'uno', toPinId: 'D12', color: '#22c55e' },
       { id: 'wb1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'bumper_f', toPinId: 'A', color: '#ef4444' },
       { id: 'wb2', fromComponentId: 'bumper_f', fromPinId: 'B', toComponentId: 'uno', toPinId: 'A2', color: '#f97316' },
+    ],
+  },
+  {
+    id: 'uno-servo-elevator',
+    name: 'Robô 3D: Elevador Linear Modular (Servo + Junta Prismática)',
+    description: 'Mecanismo modular (robotAssembly) com torre fixa e plataforma prismática acionada pelo Servo em D9 via potenciômetro em A0.',
+    viewMode: 'obstacles',
+    robotAssembly: createAssemblyTemplate('linear-elevator', ['srv1']),
+    components: [
+      {
+        id: 'uno',
+        type: 'arduino_uno',
+        label: 'Arduino Uno',
+        position: [-0.09, 0, 0.02],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: 'uno-interactive',
+          code: getAvrPreset('uno-interactive').inoSource,
+          hexOrBin: getAvrPreset('uno-interactive').hex,
+          binaryFormat: 'hex',
+        },
+      },
+      {
+        id: 'pot1',
+        type: 'potentiometer',
+        label: 'Altura (A0)',
+        position: [0.02, 0, 0.04],
+        rotationY: 0,
+        props: { potValue: 0.75 },
+      },
+      {
+        id: 'srv1',
+        type: 'servo',
+        label: 'Servo Elevador (D9)',
+        position: [0.09, 0, -0.02],
+        rotationY: 0,
+      },
+    ],
+    wires: [
+      { id: 'we1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'pot1', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'we2', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'pot1', toPinId: 'GND', color: '#111827' },
+      { id: 'we3', fromComponentId: 'pot1', fromPinId: 'WIPER', toComponentId: 'uno', toPinId: 'A0', color: '#22c55e' },
+      { id: 'we4', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'srv1', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'we5', fromComponentId: 'uno', fromPinId: 'GND_TOP', toComponentId: 'srv1', toPinId: 'GND', color: '#111827' },
+      { id: 'we6', fromComponentId: 'uno', fromPinId: 'D9', toComponentId: 'srv1', toPinId: 'SIG', color: '#eab308' },
     ],
   },
   {

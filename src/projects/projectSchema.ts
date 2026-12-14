@@ -148,6 +148,47 @@ const arenaConfigSchema = z.object({
     .optional(),
 });
 
+const robotAssemblySchema = z.object({
+  id,
+  name: z.string().min(1).max(120),
+  origin: vec3,
+  links: z
+    .array(
+      z.object({
+        id,
+        label: z.string().max(80),
+        shape: z.enum(['box', 'cylinder', 'sphere']),
+        halfExtents: z.tuple([z.number().positive().max(2), z.number().positive().max(2), z.number().positive().max(2)]),
+        mass: z.number().positive().max(50),
+        friction: z.number().min(0).max(10).optional(),
+        color: hexColor,
+        fixed: z.boolean().optional(),
+      }),
+    )
+    .max(64),
+  joints: z
+    .array(
+      z.object({
+        id,
+        label: z.string().max(80),
+        kind: z.enum(['fixed', 'revolute', 'prismatic']),
+        parentLinkId: id,
+        childLinkId: id,
+        parentAnchor: vec3,
+        childAnchor: vec3,
+        axis: vec3,
+        limits: z.tuple([z.number(), z.number()]).optional(),
+        actuatorKind: z.enum(['none', 'servo', 'stepper', 'motor_left', 'motor_right']).optional(),
+        actuatorComponentId: id.optional(),
+        maxSpeed: z.number().positive().max(100).optional(),
+        travelM: z.number().positive().max(5).optional(),
+        stiffness: z.number().min(0).max(2000).optional(),
+        damping: z.number().min(0).max(500).optional(),
+      }),
+    )
+    .max(64),
+});
+
 export const projectSchema = z
   .object({
     schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
@@ -158,6 +199,7 @@ export const projectSchema = z
     components: z.array(componentSchema).max(PROJECT_LIMITS.components, `Máximo de ${PROJECT_LIMITS.components} componentes`),
     wires: z.array(wireSchema).max(PROJECT_LIMITS.wires, `Máximo de ${PROJECT_LIMITS.wires} fios`),
     arenaConfig: arenaConfigSchema.optional(),
+    robotAssembly: robotAssemblySchema.nullable().optional(),
     ambientTempC: z.number().min(-40).max(80).optional(),
   })
   .superRefine((proj, ctx) => {

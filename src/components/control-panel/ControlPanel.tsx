@@ -3,6 +3,7 @@ import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '..
 import { useI18n } from '../../i18n';
 import { localizeStalledMessage } from '../../i18n/content';
 import type { ArenaConfig } from '../../scene/arenaConfig';
+import type { RobotAssemblySpec } from '../../scene/robotAssembly';
 import { computeSourceHash, isMcuCodeDirty } from '../../sim/hash';
 import type { PhysicalLinkMode } from '../../sim/link/types';
 import { ESP32_PRESETS } from '../../sim/mcu/esp32Presets';
@@ -30,8 +31,10 @@ export interface ControlPanelProps {
   probeA: string;
   probeB: string;
   arenaConfig: ArenaConfig;
+  robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics: boolean;
   onArenaConfigChange: (next: ArenaConfig) => void;
+  onRobotAssemblyChange?: (next: RobotAssemblySpec | null) => void;
   onToggleWorkbenchPhysics: (enabled: boolean) => void;
   onProbeAChange: (node: string) => void;
   onProbeBChange: (node: string) => void;
@@ -72,8 +75,10 @@ export function ControlPanel({
   probeA,
   probeB,
   arenaConfig,
+  robotAssembly = null,
   workbenchPhysics,
   onArenaConfigChange,
+  onRobotAssemblyChange,
   onToggleWorkbenchPhysics,
   onProbeAChange,
   onProbeBChange,
@@ -357,6 +362,7 @@ export function ControlPanel({
             probeA={probeA}
             probeB={probeB}
             arenaConfig={arenaConfig}
+            robotAssembly={robotAssembly}
             workbenchPhysics={workbenchPhysics}
             onProbeAChange={onProbeAChange}
             onProbeBChange={onProbeBChange}
@@ -365,6 +371,7 @@ export function ControlPanel({
             onConnectMqttWs={onConnectMqttWs}
             onDisconnectMqttWs={onDisconnectMqttWs}
             onArenaConfigChange={onArenaConfigChange}
+            onRobotAssemblyChange={onRobotAssemblyChange}
             onToggleWorkbenchPhysics={onToggleWorkbenchPhysics}
           />
         )}

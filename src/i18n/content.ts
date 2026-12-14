@@ -185,6 +185,10 @@ const BUILTIN_PROJECT_EN: Record<string, { name: string; description: string }> 
     name: '3D Robot: Mobile Manipulator (Rover + 3-DOF Arm + Bumper)',
     description: '4WD chassis with roof-mounted 3-DOF arm (TOUCH pin on D12), front sonar, and physical front bumper switch (A2).',
   },
+  'uno-servo-elevator': {
+    name: '3D Robot: Modular Linear Elevator (Servo + Prismatic Joint)',
+    description: 'Modular robotAssembly with a fixed tower and prismatic lift carriage driven by the D9 servo via the A0 potentiometer.',
+  },
   'pico-gpio-lab': {
     name: 'Raspberry Pi Pico: Button GP14 → LED GP15 (RP2040)',
     description: 'Real ARM Cortex-M0+ via rp2040js! Press the 3D button on GP14 to light up the LED on GP15.',

@@ -22,6 +22,7 @@ import {
   shouldLoadPhysics,
 } from './arenaConfig';
 import type { DockingContactState, DockingPhysicsRig } from './PhysicsWorld';
+import type { RobotAssemblySpec } from './robotAssembly';
 import { createTrackCanvas } from './lineTrack';
 import { PendingWireStart, WorkbenchScene } from './WorkbenchScene';
 
@@ -34,6 +35,9 @@ const DynamicGrabbables = lazy(() =>
 const ArticulatedArmPhysics = lazy(() =>
   import('./ArticulatedArmPhysics').then((m) => ({ default: m.ArticulatedArmPhysics })),
 );
+const MechanicalAssemblyPhysics = lazy(() =>
+  import('./MechanicalAssemblyPhysics').then((m) => ({ default: m.MechanicalAssemblyPhysics })),
+);
 
 interface SceneCanvasProps {
   viewMode: WorkspaceViewMode;
@@ -43,6 +47,7 @@ interface SceneCanvasProps {
   bridge: SimBridge;
   resetCounter: number;
   arenaConfig?: ArenaConfig;
+  robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics?: boolean;
   selectedComponentId: string | null;
   selectedWireId: string | null;
@@ -124,6 +129,7 @@ export function SceneCanvas({
   bridge,
   resetCounter,
   arenaConfig,
+  robotAssembly = null,
   workbenchPhysics = false,
   selectedComponentId,
   selectedWireId,
@@ -451,28 +457,41 @@ export function SceneCanvas({
             })()}
             {rapierState && (
               <Suspense fallback={null}>
-                <RobotChassis
-                  rapier={rapierState.rapier}
-                  world={rapierState.world}
-                  bridge={bridge}
-                  telemetry={telemetry}
-                  components={components}
-                  resetCounter={resetCounter}
-                  arenaMode={arenaMode}
-                  arenaTerrains={activeArena.terrains}
-                  arenaRealism={activeArena.realism}
-                  dockRig={rapierState.dockRig}
-                  onDockStateChange={setDockState}
-                  onChassisBodyReady={setChassisBody}
-                  armTouchRef={armTouchRef}
-                />
+                {hasChassis && (
+                  <RobotChassis
+                    rapier={rapierState.rapier}
+                    world={rapierState.world}
+                    bridge={bridge}
+                    telemetry={telemetry}
+                    components={components}
+                    resetCounter={resetCounter}
+                    arenaMode={arenaMode}
+                    arenaTerrains={activeArena.terrains}
+                    arenaRealism={activeArena.realism}
+                    dockRig={rapierState.dockRig}
+                    onDockStateChange={setDockState}
+                    onChassisBodyReady={setChassisBody}
+                    armTouchRef={armTouchRef}
+                  />
+                )}
+                {robotAssembly && (
+                  <MechanicalAssemblyPhysics
+                    rapier={rapierState.rapier}
+                    world={rapierState.world}
+                    spec={robotAssembly}
+                    telemetry={telemetry}
+                    bridge={bridge}
+                    resetCounter={resetCounter}
+                    stepWorldSelf={!hasChassis}
+                  />
+                )}
                 {arenaMode === 'obstacles' && activeArena.grabbables.length > 0 && (
                   <DynamicGrabbables
                     rapier={rapierState.rapier}
                     world={rapierState.world}
                     grabbables={activeArena.grabbables}
                     resetCounter={resetCounter}
-                    stepWorldSelf={!hasChassis}
+                    stepWorldSelf={!hasChassis && !robotAssembly}
                     running={telemetry.running}
                     bridge={bridge}
                   />

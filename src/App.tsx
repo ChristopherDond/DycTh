@@ -165,6 +165,8 @@ export function App() {
     setViewMode,
     arenaConfig,
     setArenaConfig,
+    robotAssembly,
+    setRobotAssembly,
     workbenchPhysics,
     setWorkbenchPhysics,
     isSavedProject,
@@ -619,6 +621,7 @@ export function App() {
       components,
       wires,
       arenaConfig,
+      ...(robotAssembly ? { robotAssembly } : {}),
     };
     const encoded = await encodeProjectShareFragment(cur);
     if (!encoded.ok) {
@@ -1007,6 +1010,7 @@ export function App() {
               bridge={bridge}
               resetCounter={resetCounter}
               arenaConfig={arenaConfig}
+              robotAssembly={robotAssembly}
               workbenchPhysics={workbenchPhysics}
               selectedComponentId={selectedComponentId}
               selectedWireId={selectedWireId}
@@ -1139,7 +1143,7 @@ export function App() {
               </div>
             )}
 
-            {viewMode !== 'workbench' && !hasRobot && (
+            {viewMode !== 'workbench' && !hasRobot && !robotAssembly && (
               <div className="bg-amber-700/90 text-amber-100 px-2.5 py-1.5 rounded-md text-xs">
                 {tr(
                   'Adicione e conecte um Chassi Robô + L298N na Bancada 3D (ou abra um exemplo de Robô 3D) para dirigir na Arena!',
@@ -1186,8 +1190,10 @@ export function App() {
             probeA={probeA}
             probeB={probeB}
             arenaConfig={arenaConfig}
+            robotAssembly={robotAssembly}
             workbenchPhysics={workbenchPhysics}
             onArenaConfigChange={setArenaConfig}
+            onRobotAssemblyChange={setRobotAssembly}
             onToggleWorkbenchPhysics={setWorkbenchPhysics}
             onProbeAChange={setProbeA}
             onProbeBChange={setProbeB}

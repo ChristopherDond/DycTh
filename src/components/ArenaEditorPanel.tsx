@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { PlacedComponent } from '../catalog/components';
 import {
   type ArenaConfig,
   type ArenaGrabbable,
@@ -10,13 +12,24 @@ import {
   type TerrainKind,
   type TerrainZone,
 } from '../scene/arenaConfig';
+import {
+  addChildLinkToAssembly,
+  type AssemblyActuatorKind,
+  type AssemblyJointKind,
+  type AssemblySnapFace,
+  createAssemblyTemplate,
+  type RobotAssemblySpec,
+} from '../scene/robotAssembly';
 import { useI18n } from '../i18n';
 import { Button, Panel } from '../ui';
 
 interface ArenaEditorPanelProps {
   arenaConfig: ArenaConfig;
+  robotAssembly?: RobotAssemblySpec | null;
+  components?: PlacedComponent[];
   workbenchPhysics: boolean;
   onChange: (next: ArenaConfig) => void;
+  onRobotAssemblyChange?: (next: RobotAssemblySpec | null) => void;
   onToggleWorkbenchPhysics: (enabled: boolean) => void;
 }
 
@@ -28,12 +41,20 @@ const TERRAIN_PRESETS: Record<TerrainKind, Omit<TerrainZone, 'id' | 'center' | '
 
 export function ArenaEditorPanel({
   arenaConfig,
+  robotAssembly = null,
+  components = [],
   workbenchPhysics,
   onChange,
+  onRobotAssemblyChange,
   onToggleWorkbenchPhysics,
 }: ArenaEditorPanelProps) {
   const { tr } = useI18n();
+  const [snapParentId, setSnapParentId] = useState<string>('');
+  const [snapFace, setSnapFace] = useState<AssemblySnapFace>('top');
+  const [snapJoint, setSnapJoint] = useState<AssemblyJointKind>('revolute');
   const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 6)}`;
+  const servoComps = components.filter((c) => c.type === 'servo');
+  const stepperComps = components.filter((c) => c.type === 'stepper_nema17');
 
   const addObstacle = () => {
     const idx = arenaConfig.obstacles.filter((o) => !o.id.startsWith('wall-')).length;
@@ -112,6 +133,181 @@ export function ArenaEditorPanel({
           onChange={(e) => onToggleWorkbenchPhysics(e.target.checked)}
         />
       </label>
+
+      {/* Modular Mechanism Builder (Links + Free Joints) */}
+      {onRobotAssemblyChange && (
+        <div className="flex flex-col gap-1.5 px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-text-secondary text-[11px] font-medium">
+              {tr('Construtor de Mecanismo (Elos + Juntas)', 'Mechanism Builder (Links + Joints)')}
+            </span>
+            {robotAssembly && (
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(null)}
+                className="text-[10px] text-red-400"
+              >
+                {tr('Remover', 'Remove')}
+              </Button>
+            )}
+          </div>
+          {!robotAssembly ? (
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('linear-elevator', servoComps.map((s) => s.id)))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Elevador Linear', '+ Linear Elevator')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('arm-4dof', servoComps.map((s) => s.id)))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Braço 4-DOF', '+ 4-DOF Arm')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('quadruped-4servo', servoComps.map((s) => s.id)))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Quadrúpede 4× Servo', '+ 4× Servo Quadruped')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onRobotAssemblyChange(createAssemblyTemplate('empty-base'))}
+                className="text-[10.5px]"
+              >
+                {tr('+ Base Vazia', '+ Empty Base')}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5 text-[10.5px]">
+              <div className="flex justify-between text-slate-300">
+                <strong>{robotAssembly.name}</strong>
+                <span>
+                  {robotAssembly.links.length} {tr('elos', 'links')} · {robotAssembly.joints.length} {tr('juntas', 'joints')}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <select
+                  aria-label={tr('Elo pai', 'Parent link')}
+                  value={
+                    robotAssembly.links.some((l) => l.id === snapParentId)
+                      ? snapParentId
+                      : (robotAssembly.links[robotAssembly.links.length - 1]?.id ?? '')
+                  }
+                  onChange={(e) => setSnapParentId(e.target.value)}
+                  className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary"
+                >
+                  {robotAssembly.links.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={tr('Face de encaixe', 'Snap face')}
+                  value={snapFace}
+                  onChange={(e) => setSnapFace(e.target.value as AssemblySnapFace)}
+                  className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary"
+                >
+                  <option value="top">{tr('Topo', 'Top')}</option>
+                  <option value="front">{tr('Frente', 'Front')}</option>
+                  <option value="rear">{tr('Trás', 'Rear')}</option>
+                  <option value="left">{tr('Esq', 'Left')}</option>
+                  <option value="right">{tr('Dir', 'Right')}</option>
+                </select>
+                <select
+                  aria-label={tr('Tipo de junta', 'Joint kind')}
+                  value={snapJoint}
+                  onChange={(e) => setSnapJoint(e.target.value as AssemblyJointKind)}
+                  className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary"
+                >
+                  <option value="revolute">{tr('Rotativa', 'Revolute')}</option>
+                  <option value="prismatic">{tr('Linear', 'Prismatic')}</option>
+                  <option value="fixed">{tr('Fixa', 'Fixed')}</option>
+                </select>
+                <Button
+                  size="xs"
+                  onClick={() => {
+                    const parentId =
+                      robotAssembly.links.some((l) => l.id === snapParentId)
+                        ? snapParentId
+                        : (robotAssembly.links[robotAssembly.links.length - 1]?.id ?? '');
+                    if (!parentId) return;
+                    onRobotAssemblyChange(
+                      addChildLinkToAssembly(robotAssembly, parentId, snapFace, snapJoint, {
+                        actuatorComponentId: servoComps[0]?.id,
+                      }),
+                    );
+                  }}
+                  className="text-[10px]"
+                >
+                  {tr('+ Elo', '+ Link')}
+                </Button>
+              </div>
+              {robotAssembly.joints
+                .filter((j) => j.kind !== 'fixed')
+                .map((j) => {
+                  const val =
+                    j.actuatorKind === 'servo' && j.actuatorComponentId
+                      ? `servo:${j.actuatorComponentId}`
+                      : j.actuatorKind === 'stepper' && j.actuatorComponentId
+                        ? `stepper:${j.actuatorComponentId}`
+                        : (j.actuatorKind ?? 'none');
+                  return (
+                    <div key={j.id} className="flex items-center justify-between gap-1 text-slate-300">
+                      <span className="truncate">{j.label}</span>
+                      <select
+                        aria-label={tr(`Atuador da junta ${j.label}`, `Joint ${j.label} actuator`)}
+                        value={val}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          let actuatorKind: AssemblyActuatorKind = 'none';
+                          let actuatorComponentId: string | undefined;
+                          if (raw.startsWith('servo:')) {
+                            actuatorKind = 'servo';
+                            actuatorComponentId = raw.slice(6);
+                          } else if (raw.startsWith('stepper:')) {
+                            actuatorKind = 'stepper';
+                            actuatorComponentId = raw.slice(8);
+                          } else if (raw === 'motor_left' || raw === 'motor_right') {
+                            actuatorKind = raw;
+                          }
+                          onRobotAssemblyChange({
+                            ...robotAssembly,
+                            joints: robotAssembly.joints.map((item) =>
+                              item.id === j.id
+                                ? { ...item, actuatorKind, actuatorComponentId }
+                                : item,
+                            ),
+                          });
+                        }}
+                        className="bg-surface-elevated border border-border-strong rounded px-1 py-0.5 text-[10px] text-text-primary max-w-[120px]"
+                      >
+                        <option value="none">{tr('Livre', 'Free')}</option>
+                        <option value="motor_left">{tr('Motor Esq', 'Left Motor')}</option>
+                        <option value="motor_right">{tr('Motor Dir', 'Right Motor')}</option>
+                        {servoComps.map((s) => (
+                          <option key={s.id} value={`servo:${s.id}`}>
+                            Servo: {s.label}
+                          </option>
+                        ))}
+                        {stepperComps.map((s) => (
+                          <option key={s.id} value={`stepper:${s.id}`}>
+                            Stepper: {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Docking station controls */}
       <div className="flex flex-col gap-1 px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle">
