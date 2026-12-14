@@ -64,6 +64,9 @@ const SceneCanvas = lazy(() =>
 const ModelInspectorPage = lazy(() =>
   import('./components/ModelInspectorPage').then((m) => ({ default: m.ModelInspectorPage })),
 );
+const SchematicModal = lazy(() =>
+  import('./components/SchematicModal').then((m) => ({ default: m.SchematicModal })),
+);
 
 function readInspectParam(): { open: boolean; type?: ComponentType } {
   if (typeof window === 'undefined') return { open: false };
@@ -117,6 +120,7 @@ export function App() {
   } = useSimulationController(components, wires);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [schematicOpen, setSchematicOpen] = useState(false);
   const [inspectorState, setInspectorState] = useState(() => readInspectParam());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
@@ -592,7 +596,7 @@ export function App() {
   }, [setProbeCaptureSlot]);
 
   useGlobalShortcuts({
-    enabled: view === 'bench' && !inspectorState.open,
+    enabled: view === 'bench' && !inspectorState.open && !schematicOpen,
     selectedComponentId,
     selectedWireId,
     undo,
@@ -1092,6 +1096,13 @@ export function App() {
             </Button>
           </div>
           <Button
+            onClick={() => setSchematicOpen(true)}
+            aria-label={tr('Abrir visualizador de esquemático 2D', 'Open 2D schematic viewer')}
+            title={tr('Esquemático 2D sincronizado (SVG / PNG)', 'Synchronized 2D schematic (SVG / PNG)')}
+          >
+            {tr('Esquemático 2D', '2D Schematic')}
+          </Button>
+          <Button
             onClick={() => setInspectorState({ open: true })}
             aria-label={tr('Abrir modo de inspeção 3D de modelos e pinos', 'Open 3D model and pin inspection mode')}
             title={tr('Inspeção 3D de modelos e pinos (?inspect=1)', '3D model & pin inspector (?inspect=1)')}
@@ -1460,6 +1471,17 @@ export function App() {
       </div>
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {schematicOpen && (
+        <Suspense fallback={null}>
+          <SchematicModal
+            open={schematicOpen}
+            onClose={() => setSchematicOpen(false)}
+            components={components}
+            wires={wires}
+            projectName={projectName}
+          />
+        </Suspense>
+      )}
         </>
       )}
 
