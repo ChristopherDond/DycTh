@@ -287,18 +287,52 @@ export function applyGlbDynamicState(
       break;
     }
 
+    case 'seven_seg_1':
+    case 'seven_seg_4':
+    case 'tm1637_display': {
+      const masks = telemetry.sevenSegStates?.[component.id] ?? [];
+      const digits = component.type === 'seven_seg_1' ? 1 : 4;
+      for (let d = 0; d < digits; d++) {
+        const mask = masks[d] ?? 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const mat = getUniqueStandardMat(root.getObjectByName(`seg_${d}_${bit}`));
+          if (!mat) continue;
+          const lit = ((mask >> bit) & 1) !== 0;
+          mat.color.set(lit ? '#ef4444' : '#331515');
+          mat.emissive.set(lit ? '#ef4444' : '#000000');
+          mat.emissiveIntensity = lit ? 2.4 : 0;
+        }
+      }
+      break;
+    }
+
     case 'relay_2ch': {
       const ch = telemetry.relay2ChStates?.[component.id] ?? [false, false];
       for (let i = 0; i < 2; i++) {
         const arm = root.getObjectByName(`armature_${i + 1}`);
         if (arm) {
-          arm.position.x = (i === 0 ? -0.012 : 0.012) + (ch[i] ? 0.0018 : -0.0018);
+          arm.position.x = (i === 0 ? -0.0115 : 0.0115) + (ch[i] ? 0.0018 : -0.0018);
           const mat = getUniqueStandardMat(arm);
           if (mat) {
             mat.emissive.set(ch[i] ? '#22c55e' : '#000000');
             mat.emissiveIntensity = ch[i] ? 1.8 : 0;
           }
         }
+        const ledMat = getUniqueStandardMat(root.getObjectByName(`relay_led_${i + 1}`));
+        if (ledMat) {
+          ledMat.color.set(ch[i] ? '#22c55e' : '#14532d');
+          ledMat.emissive.set(ch[i] ? '#22c55e' : '#000000');
+          ledMat.emissiveIntensity = ch[i] ? 2.4 : 0;
+        }
+      }
+      break;
+    }
+
+    case 'dc_motor': {
+      const speed = telemetry.dcMotorSpeeds?.[component.id] ?? 0;
+      const shaft = root.getObjectByName('motor_shaft');
+      if (shaft && Math.abs(speed) > 0.02) {
+        shaft.rotation.z += speed * 0.25;
       }
       break;
     }
@@ -306,17 +340,23 @@ export function applyGlbDynamicState(
     case 'joystick': {
       const cap = root.getObjectByName('joy_cap');
       const shaft = root.getObjectByName('joy_shaft');
-      const jx = (component.props?.joyX ?? 0) * 0.004;
-      const jy = (component.props?.joyY ?? 0) * 0.004;
+      const rawX = component.props?.joyX ?? 0;
+      const rawY = component.props?.joyY ?? 0;
+      const jx = rawX * 0.004;
+      const jy = rawY * 0.004;
       const pressY = component.props?.pressed ? -0.0015 : 0;
       if (cap) {
         cap.position.x = jx;
         cap.position.z = -0.002 + jy;
         cap.position.y = 0.023 + pressY;
+        cap.rotation.z = -rawX * 0.28;
+        cap.rotation.x = rawY * 0.28;
       }
       if (shaft) {
         shaft.position.x = jx * 0.5;
         shaft.position.z = -0.002 + jy * 0.5;
+        shaft.rotation.z = -rawX * 0.28;
+        shaft.rotation.x = rawY * 0.28;
       }
       break;
     }
