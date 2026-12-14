@@ -42,6 +42,8 @@ interface WorkbenchSceneProps {
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
+  onPirMotionChange?: (componentId: string, motionDetected: boolean) => void;
+  showHandProxy?: boolean;
   onHoverPin: (text: string | null) => void;
   onDraggingChange: (dragging: boolean) => void;
 }
@@ -68,6 +70,8 @@ export function WorkbenchScene({
   onPinClick,
   onButtonPress,
   onKeypadPress,
+  onPirMotionChange,
+  showHandProxy = false,
   onHoverPin,
   onDraggingChange,
 }: WorkbenchSceneProps) {
@@ -92,6 +96,9 @@ export function WorkbenchScene({
   const isDragging = Boolean(draggingId || draggingTarget);
 
   const hasSonar = components.some((c) => c.type === 'hcsr04');
+  const hasPir = components.some((c) => c.type === 'pir_sensor');
+  const showHand = showHandProxy || hasSonar || hasPir;
+  const lastPirStateRef = useRef<Record<string, boolean>>({});
   const tmpStart = useMemo(() => new THREE.Vector3(), []);
   const tmpEnd = useMemo(() => new THREE.Vector3(), []);
 
@@ -136,6 +143,14 @@ export function WorkbenchScene({
         const dx = targetRef.current[0] - comp.position[0];
         const dz = targetRef.current[2] - comp.position[2];
         distances[comp.id] = Math.max(0.03, Math.hypot(dx, dz));
+      } else if (comp.type === 'pir_sensor' && showHand && onPirMotionChange) {
+        const dx = targetRef.current[0] - comp.position[0];
+        const dz = targetRef.current[2] - comp.position[2];
+        const near = Math.hypot(dx, dz) <= 0.16;
+        if (lastPirStateRef.current[comp.id] !== near) {
+          lastPirStateRef.current[comp.id] = near;
+          onPirMotionChange(comp.id, near);
+        }
       }
     }
     bridge.stepFrame(delta, distances, {});
@@ -430,20 +445,40 @@ export function WorkbenchScene({
         </mesh>
       )}
 
-      {/* Movable HC-SR04 target block when HC-SR04 is on workbench */}
-      {hasSonar && (
-        <mesh
+      {/* Movable 3D Hand / Obstacle proxy for HC-SR04 & PIR on workbench (C3) */}
+      {showHand && (
+        <group
           position={targetBlockPos}
-          castShadow
           onPointerDown={(e) => {
             e.stopPropagation();
             setDraggingTarget(true);
             onDraggingChange(true);
           }}
+          onPointerOver={() => {
+            onHoverPin(tr('Mão / Obstáculo 3D (arraste perto de HC-SR04 ou PIR)', '3D Hand / Obstacle (drag near HC-SR04 or PIR)'));
+          }}
+          onPointerOut={() => {
+            onHoverPin(null);
+          }}
         >
-          <boxGeometry args={[0.04, 0.03, 0.02]} />
-          <meshStandardMaterial color="#f97316" />
-        </mesh>
+          {/* Palm */}
+          <mesh position={[0, 0.008, 0]} castShadow>
+            <boxGeometry args={[0.036, 0.026, 0.012]} />
+            <meshStandardMaterial color="#f59e0b" roughness={0.55} />
+          </mesh>
+          {/* Four fingers silhouette */}
+          {[-0.012, -0.004, 0.004, 0.012].map((fx, i) => (
+            <mesh key={i} position={[fx, 0.026 + (i === 1 || i === 2 ? 0.002 : 0), 0]} castShadow>
+              <boxGeometry args={[0.006, 0.016, 0.009]} />
+              <meshStandardMaterial color="#fbbf24" roughness={0.5} />
+            </mesh>
+          ))}
+          {/* Base stand ring */}
+          <mesh position={[0, -0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.014, 0.02, 24]} />
+            <meshBasicMaterial color="#f97316" side={THREE.DoubleSide} />
+          </mesh>
+        </group>
       )}
     </group>
   );

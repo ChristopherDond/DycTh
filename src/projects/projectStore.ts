@@ -4,6 +4,7 @@ import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireC
 import { tr } from '../i18n';
 import { type ArenaConfig, createDefaultArenaConfig, DEFAULT_DOCKING_STATION } from '../scene/arenaConfig';
 import { createAssemblyTemplate, type RobotAssemblySpec } from '../scene/robotAssembly';
+import type { WorkbenchRealismConfig } from '../sim/workbenchRealism';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
@@ -25,6 +26,8 @@ export interface SimProject {
   robotAssembly?: RobotAssemblySpec | null;
   /** Optional workbench ambient temperature in °C (default 25 °C) */
   ambientTempC?: number;
+  /** Optional opt-in workbench Chaos / Fault Mode realism config */
+  workbenchRealism?: WorkbenchRealismConfig;
 }
 
 export const BLANK_PROJECT: SimProject = {

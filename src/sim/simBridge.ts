@@ -35,6 +35,8 @@ import type {
   WheelEncoderSample,
 } from './simWorker';
 import { clampAmbientTempC, type ComponentThermalState, DEFAULT_AMBIENT_TEMP_C } from './thermal';
+import type { SabotageFault } from './sabotage';
+import { DEFAULT_WORKBENCH_REALISM, type WorkbenchRealismConfig } from './workbenchRealism';
 
 export interface SimTelemetry {
   running: boolean;
@@ -249,6 +251,9 @@ export class SimBridge {
   public physicalLinkMode: PhysicalLinkMode = 'mirror';
   public physicalLinkTargetMcuId: string | null = null;
   public ambientTempC = DEFAULT_AMBIENT_TEMP_C;
+  private workbenchRealism: WorkbenchRealismConfig = { ...DEFAULT_WORKBENCH_REALISM };
+  private sabotageFaults: SabotageFault[] = [];
+  private batterySagEnabled = false;
   public error: string | null = null;
 
   private mqttClient: MqttWsClient | null = null;
@@ -593,6 +598,15 @@ export class SimBridge {
       if (this.ambientTempC !== DEFAULT_AMBIENT_TEMP_C) {
         worker.postMessage({ type: 'setAmbientTemp', ambientTempC: this.ambientTempC });
       }
+      if (this.workbenchRealism.enabled) {
+        worker.postMessage({ type: 'setWorkbenchRealism', realism: this.workbenchRealism });
+      }
+      if (this.sabotageFaults.length > 0) {
+        worker.postMessage({ type: 'setSabotageFaults', faults: this.sabotageFaults });
+      }
+      if (this.batterySagEnabled) {
+        worker.postMessage({ type: 'setBatterySag', enabled: true });
+      }
       this.hasSyncedCurrentWorker = true;
       this.lastGraphSig = prepared.graphSig;
       this.lastPropsSig = prepared.propsSig;
@@ -672,6 +686,30 @@ export class SimBridge {
       ambientTempC: this.ambientTempC,
     } satisfies SimWorkerInMessage);
     this.notifyUi(true);
+  }
+
+  setWorkbenchRealism(realism: WorkbenchRealismConfig) {
+    this.workbenchRealism = realism;
+    this.ensureWorker().postMessage({
+      type: 'setWorkbenchRealism',
+      realism,
+    } satisfies SimWorkerInMessage);
+  }
+
+  setSabotageFaults(faults: SabotageFault[]) {
+    this.sabotageFaults = faults;
+    this.ensureWorker().postMessage({
+      type: 'setSabotageFaults',
+      faults,
+    } satisfies SimWorkerInMessage);
+  }
+
+  setBatterySag(enabled: boolean) {
+    this.batterySagEnabled = Boolean(enabled);
+    this.ensureWorker().postMessage({
+      type: 'setBatterySag',
+      enabled: this.batterySagEnabled,
+    } satisfies SimWorkerInMessage);
   }
 
   reset() {

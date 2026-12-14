@@ -723,6 +723,14 @@ export function localizeFault(fault: CircuitFault, locale: Locale = getLocale())
         suggestedAction = 'Reduce load/voltage or enable Heatsink and Fan in the component properties.';
       }
     }
+
+    const brownoutMatch = message.match(/^Queda de tensão \(Brownout\): alimentação caiu para ([\d.]+)V sob carga de (\d+) mA!$/);
+    if (brownoutMatch) {
+      const [, effV, ma] = brownoutMatch;
+      message = `Voltage sag (Brownout): supply dropped to ${effV}V under ${ma} mA load!`;
+      explanation = 'Battery internal resistance caused a voltage drop during a high-current or motor-stall peak.';
+      suggestedAction = 'Reduce motor torque/load, add a decoupling capacitor, or use a higher-capacity supply/LiPo.';
+    }
   }
 
   return { ...fault, message, explanation, suggestedAction };

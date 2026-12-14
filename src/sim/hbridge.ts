@@ -101,3 +101,31 @@ export function computeDcMotorCurrentA(
   const slip = clamp01(loadFactor);
   return duty * vScale * (DC_MOTOR_NO_LOAD_CURRENT_A + slip * (DC_MOTOR_STALL_CURRENT_A - DC_MOTOR_NO_LOAD_CURRENT_A));
 }
+
+export interface BatterySagResult {
+  effectiveVoltage: number;
+  sagV: number;
+  brownout: boolean;
+}
+
+/**
+ * Models battery terminal voltage sag under heavy current load (e.g. motor stall peaks):
+ * V_eff = max(0, V_nom - I_load * R_int). Triggers brownout when V_eff drops below thresholdV.
+ */
+export function computeBatteryLoadedVoltage(
+  nominalVoltage: number,
+  loadMa: number,
+  internalResistanceOhm = 0.65,
+  brownoutThresholdV = nominalVoltage >= 6.5 ? 5.6 : 4.2,
+): BatterySagResult {
+  const safeNom = Math.max(0, Number.isFinite(nominalVoltage) ? nominalVoltage : 0);
+  const safeMa = Math.max(0, Number.isFinite(loadMa) ? loadMa : 0);
+  const safeR = Math.max(0, Number.isFinite(internalResistanceOhm) ? internalResistanceOhm : 0);
+  const sagV = (safeMa / 1000) * safeR;
+  const effectiveVoltage = Math.max(0, safeNom - sagV);
+  return {
+    effectiveVoltage,
+    sagV,
+    brownout: safeNom > 0 && effectiveVoltage < brownoutThresholdV,
+  };
+}

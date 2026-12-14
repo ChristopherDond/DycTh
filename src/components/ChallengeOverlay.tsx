@@ -45,6 +45,38 @@ export function ChallengeOverlay({
 
         <p className="text-[11.5px] text-text-secondary m-0 leading-relaxed">{challenge.statement}</p>
 
+        {challenge.sabotageFaults && challenge.sabotageFaults.length > 0 && (
+          <div className="px-2 py-1 rounded border border-red-700/60 bg-red-950/40 text-[10.5px] text-red-200 flex items-center justify-between gap-2">
+            <span>{tr('Modo Sabotagem ativo (defeitos ocultos)', 'Sabotage Mode active (hidden faults)')}</span>
+            <Badge tone="danger">{challenge.sabotageFaults.length}</Badge>
+          </div>
+        )}
+
+        {challenge.requiredInstruments && challenge.requiredInstruments.length > 0 && (
+          <div className="flex flex-col gap-1 px-2 py-1.5 rounded border border-border-subtle bg-surface-base text-[10.5px]">
+            <span className="text-text-muted font-medium">
+              {tr('Instrumentos obrigatórios de diagnóstico:', 'Required diagnostic instruments:')}
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {challenge.requiredInstruments.map((inst) => {
+                const done = !evaluation.missingInstruments.includes(inst);
+                const label =
+                  inst === 'multimeter'
+                    ? tr('Multímetro', 'Multimeter')
+                    : inst === 'oscilloscope'
+                      ? tr('Osciloscópio', 'Oscilloscope')
+                      : tr('Analisador Lógico', 'Logic Analyzer');
+                return (
+                  <Badge key={inst} tone={done ? 'success' : 'warning'}>
+                    {done ? '✓ ' : '○ '}
+                    {label}
+                  </Badge>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <ul className="list-none p-0 m-0 flex flex-col gap-1">
           {evaluation.results.map((r) => (
             <li

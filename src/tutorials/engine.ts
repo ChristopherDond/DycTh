@@ -49,6 +49,8 @@ export function validateTutorialCheck(check: StepCheck, ctx: TutorialValidationC
       return Object.values(ctx.telemetry.servoAngles).some((deg) => Math.abs(deg) > 1);
     case 'running':
       return ctx.telemetry.running;
+    case 'usedInstrument':
+      return Boolean(ctx.instrumentUsage?.[check.instrument]);
     case 'all':
       return check.checks.every((sub) => validateTutorialCheck(sub, ctx));
   }

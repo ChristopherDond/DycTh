@@ -3,6 +3,7 @@ import type { PlacedComponent, WireConnection } from '../../catalog/components';
 import { useI18n } from '../../i18n';
 import type { ArenaConfig } from '../../scene/arenaConfig';
 import type { RobotAssemblySpec } from '../../scene/robotAssembly';
+import type { DiagnosticInstrumentKind, SabotageFault } from '../../sim/sabotage';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { ArenaEditorPanel } from '../ArenaEditorPanel';
 import type { MqttConnectOptions } from '../IotTelemetryPanel';
@@ -21,6 +22,10 @@ interface LabTabProps {
   probeCaptureSlot: 'A' | 'B' | null;
   probeA: string;
   probeB: string;
+  sabotageFaults?: SabotageFault[];
+  speakerPinKey?: string;
+  onSpeakerPinChange?: (pinKey: string) => void;
+  onInstrumentUsed?: (kind: DiagnosticInstrumentKind) => void;
   arenaConfig: ArenaConfig;
   robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics: boolean;
@@ -42,6 +47,10 @@ export function LabTab({
   probeCaptureSlot,
   probeA,
   probeB,
+  sabotageFaults,
+  speakerPinKey,
+  onSpeakerPinChange,
+  onInstrumentUsed,
   arenaConfig,
   robotAssembly = null,
   workbenchPhysics,
@@ -73,6 +82,10 @@ export function LabTab({
         probeCaptureSlot={probeCaptureSlot}
         probeA={probeA}
         probeB={probeB}
+        sabotageFaults={sabotageFaults}
+        speakerPinKey={speakerPinKey}
+        onSpeakerPinChange={onSpeakerPinChange}
+        onInstrumentUsed={onInstrumentUsed}
         onProbeAChange={onProbeAChange}
         onProbeBChange={onProbeBChange}
         onRequestProbeCapture={onRequestProbeCapture}

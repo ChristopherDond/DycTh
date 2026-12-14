@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../catalog/components';
 import { useI18n } from '../i18n';
 import { measureCircuitNodes } from '../sim/circuitSolver';
+import type { DiagnosticInstrumentKind, SabotageFault } from '../sim/sabotage';
 import type { SimTelemetry } from '../sim/simBridge';
 import { getThermalParams } from '../sim/thermal';
 import { Button, Panel, cn } from '../ui';
@@ -13,6 +14,10 @@ interface LabInstrumentsPanelProps {
   probeCaptureSlot: 'A' | 'B' | null;
   probeA: string;
   probeB: string;
+  sabotageFaults?: SabotageFault[];
+  speakerPinKey?: string;
+  onSpeakerPinChange?: (pinKey: string) => void;
+  onInstrumentUsed?: (kind: DiagnosticInstrumentKind) => void;
   onProbeAChange: (node: string) => void;
   onProbeBChange: (node: string) => void;
   onRequestProbeCapture: (slot: 'A' | 'B' | null) => void;
@@ -28,6 +33,10 @@ export function LabInstrumentsPanel({
   probeCaptureSlot,
   probeA,
   probeB,
+  sabotageFaults,
+  speakerPinKey = '',
+  onSpeakerPinChange,
+  onInstrumentUsed,
   onProbeAChange,
   onProbeBChange,
   onRequestProbeCapture,
@@ -103,8 +112,17 @@ export function LabInstrumentsPanel({
 
   const meter = useMemo(() => {
     if (!nodeA || !nodeB) return null;
-    return measureCircuitNodes(components, wires, telemetry.mcuOutputs, nodeA, nodeB);
-  }, [components, wires, telemetry.mcuOutputs, nodeA, nodeB]);
+    return measureCircuitNodes(components, wires, telemetry.mcuOutputs, nodeA, nodeB, sabotageFaults);
+  }, [components, wires, telemetry.mcuOutputs, nodeA, nodeB, sabotageFaults]);
+
+  // Report diagnostic instrument usage for Sabotage / Challenge mode (C2)
+  useEffect(() => {
+    if (probeA && probeB) onInstrumentUsed?.('multimeter');
+  }, [probeA, probeB, onInstrumentUsed]);
+
+  useEffect(() => {
+    if (scopePinKey) onInstrumentUsed?.('oscilloscope');
+  }, [scopePinKey, onInstrumentUsed]);
 
   // Logic analyzer + voltage over time (zero cost when closed)
   const [analyzerOpen, setAnalyzerOpen] = useState(false);
@@ -119,6 +137,10 @@ export function LabInstrumentsPanel({
   }, [activeScopeKeys, mcuPins, selectedChannels]);
 
   useEffect(() => {
+    if (analyzerOpen) onInstrumentUsed?.('logic_analyzer');
+  }, [analyzerOpen, onInstrumentUsed]);
+
+  useEffect(() => {
     if (!analyzerOpen || analyzerPaused || effectiveChannels.length === 0) return;
     const intervalMs = Math.max(40, Math.round(120 / analyzerScale));
     const timer = window.setInterval(() => {
@@ -129,14 +151,14 @@ export function LabInstrumentsPanel({
         if (drive) {
           voltages[key] = drive.voltage;
         } else {
-          const m = measureCircuitNodes(components, wires, telemetry.mcuOutputs, key, key);
+          const m = measureCircuitNodes(components, wires, telemetry.mcuOutputs, key, key, sabotageFaults);
           voltages[key] = m.voltageA ?? 0;
         }
       }
       setLogicBuffer((prev) => [...prev.slice(-(LOGIC_BUFFER_MAX - 1)), { tMs: Date.now(), voltages }]);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [analyzerOpen, analyzerPaused, analyzerScale, components, effectiveChannels, telemetry.mcuOutputs, wires]);
+  }, [analyzerOpen, analyzerPaused, analyzerScale, components, effectiveChannels, sabotageFaults, telemetry.mcuOutputs, wires]);
 
   const toggleChannel = (key: string) => {
     setSelectedChannels((prev) => {
@@ -244,6 +266,24 @@ export function LabInstrumentsPanel({
               <span>{tr('Pulso:', 'Pulse:')} {Math.round(scopeDrive?.pulseWidthUs ?? 0)} µs</span>
               <span>{(scopeDrive?.voltage ?? 0).toFixed(1)}V</span>
             </div>
+            {onSpeakerPinChange && mcuPins.length > 0 && (
+              <div className="flex items-center justify-between gap-1.5 pt-1 text-[10.5px] text-text-muted">
+                <span>🔊 {tr('Alto-falante PWM/DAC:', 'PWM/DAC Speaker:')}</span>
+                <select
+                  aria-label={tr('Pino do alto-falante PWM/DAC', 'PWM/DAC speaker pin')}
+                  value={speakerPinKey}
+                  onChange={(e) => onSpeakerPinChange(e.target.value)}
+                  className="max-w-[145px] px-1 py-0.5 rounded bg-surface-elevated text-text-primary border border-border-strong text-[10.5px]"
+                >
+                  <option value="">{tr('Desligado', 'Off')}</option>
+                  {mcuPins.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Virtual Multimeter */}

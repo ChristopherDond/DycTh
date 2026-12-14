@@ -1,6 +1,7 @@
 import { COMPONENT_CATALOG, type ComponentDefinition, PlacedComponent, WireConnection } from '../../catalog/components';
 import { findBreadboardPinContacts } from '../../scene/breadboardSnap';
 import { eval74xxGate, isLogicGateIc, rotaryEncoderQuadrature } from '../digitalLogic';
+import { applySabotageToCircuit, type SabotageFault } from '../sabotage';
 import type {
   CircuitFault,
   DriverGroup,
@@ -447,12 +448,19 @@ function findShortestResistorPath(
 }
 
 export function buildCircuitGraph(
-  components: PlacedComponent[],
-  wires: WireConnection[],
+  rawComponents: PlacedComponent[],
+  rawWires: WireConnection[],
   mcuOutputs: Record<string, Record<string, McuPinDrive>>,
   useCache = true,
+  sabotageFaults?: SabotageFault[],
 ) {
-  const base = getBaseCircuitGraph(components, wires, useCache);
+  const hasSabotage = Boolean(sabotageFaults && sabotageFaults.length > 0);
+  const sabotaged = hasSabotage
+    ? applySabotageToCircuit(rawComponents, rawWires, sabotageFaults)
+    : null;
+  const components = sabotaged ? sabotaged.components : rawComponents;
+  const wires = sabotaged ? sabotaged.wires : rawWires;
+  const base = getBaseCircuitGraph(components, wires, useCache && !hasSabotage);
   const hasRelays = base.hasRelays;
   const uf = hasRelays ? new UnionFind(base.baseParent) : base.baseUf;
   const getPinNet = (compId: string, pinId: string): string =>
@@ -810,6 +818,30 @@ export function buildCircuitGraph(
     }
   }
 
+  // Apply teacher-injected sabotage overrides (undervoltage supplies & shorted-to-GND pins)
+  if (sabotaged) {
+    for (const sp of sabotaged.shortedToGndPins) {
+      addDriver(getPinNet(sp.componentId, sp.pinId), {
+        kind: 'gnd',
+        voltage: 0,
+        componentId: sp.componentId,
+        pinId: sp.pinId,
+      });
+    }
+    const vOverrides = sabotaged.supplyVoltageOverrides;
+    if (Object.keys(vOverrides).length > 0) {
+      for (const drivers of netDrivers.values()) {
+        for (let i = 0; i < drivers.length; i++) {
+          const d = drivers[i];
+          const ov = vOverrides[d.componentId];
+          if (ov !== undefined && (d.kind === '5v' || d.kind === '3v3' || d.kind === 'vbat')) {
+            drivers[i] = { ...d, voltage: ov };
+          }
+        }
+      }
+    }
+  }
+
   // Detect direct short circuits & net voltages
   const netVoltages = new Map<string, number>();
 
@@ -920,8 +952,15 @@ export function measureCircuitNodes(
   mcuOutputs: Record<string, Record<string, McuPinDrive>>,
   nodeA: string,
   nodeB: string,
+  sabotageFaults?: SabotageFault[],
 ): NodeMeasurement {
-  const { uf, hasRelays, resistorAdj, effectiveSource } = buildCircuitGraph(components, wires, mcuOutputs);
+  const { uf, hasRelays, resistorAdj, effectiveSource } = buildCircuitGraph(
+    components,
+    wires,
+    mcuOutputs,
+    true,
+    sabotageFaults,
+  );
   const netA = hasRelays ? uf.find(nodeA) : uf.peek(nodeA);
   const netB = hasRelays ? uf.find(nodeB) : uf.peek(nodeB);
   const continuity = netA === netB;

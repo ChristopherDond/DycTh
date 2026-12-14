@@ -1,9 +1,20 @@
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../../catalog/components';
 import { quantizeDht11 } from '../digitalLogic';
-import { computeDcMotorCurrentA, computeHBridgeDrive, type MotorLoadSample } from '../hbridge';
+import {
+  computeBatteryLoadedVoltage,
+  computeDcMotorCurrentA,
+  computeHBridgeDrive,
+  type MotorLoadSample,
+} from '../hbridge';
+import type { SabotageFault } from '../sabotage';
 import { computeComponentPowerW } from '../thermal';
 import { buildCircuitGraph, keyOf, UART_PAIRS } from './graph';
 import type { LedVisualState, McuPinDrive, SolvedCircuit } from './types';
+
+export interface SolveCircuitOptions {
+  sabotageFaults?: SabotageFault[];
+  batterySagEnabled?: boolean;
+}
 
 const POLARIZED_MAX_V: Partial<Record<PlacedComponent['type'], number>> = {
   oled_ssd1306: 5.5,
@@ -40,6 +51,7 @@ export function solveCircuitInternal(
   mcuOutputs: Record<string, Record<string, McuPinDrive>>,
   useCache: boolean,
   motorLoad?: MotorLoadSample,
+  options?: SolveCircuitOptions,
 ): SolvedCircuit {
   const {
     base,
@@ -51,7 +63,7 @@ export function solveCircuitInternal(
     relayStates,
     relay2ChStates,
     activeRegulators,
-  } = buildCircuitGraph(components, wires, mcuOutputs, useCache);
+  } = buildCircuitGraph(components, wires, mcuOutputs, useCache, options?.sabotageFaults);
 
   // Check MCU pin overvoltage
   if (!hasRelays) {
@@ -784,6 +796,38 @@ export function solveCircuitInternal(
     });
   }
 
+  // Optional battery voltage sag / brownout modeling under heavy load or motor stall peaks (C4)
+  let effectiveSupplyV: number | undefined;
+  let brownout = false;
+  if (options?.batterySagEnabled) {
+    const batComp = components.find((c) => c.type === 'battery_lipo' || c.type === 'battery_5v');
+    const nominalV =
+      batComp?.type === 'battery_lipo'
+        ? (batComp.props?.batteryVoltage ?? 7.4)
+        : batComp?.type === 'battery_5v'
+          ? 5.0
+          : (robotBindings.supplyVoltage ?? 5.0);
+    const rInt = batComp?.type === 'battery_lipo' ? 0.55 : 0.75;
+    const sag = computeBatteryLoadedVoltage(nominalV, totalLoadMa, rInt);
+    effectiveSupplyV = Number(sag.effectiveVoltage.toFixed(2));
+    brownout = sag.brownout;
+    if (robotBindings.supplyVoltage !== undefined) {
+      robotBindings.supplyVoltage = Math.min(robotBindings.supplyVoltage, effectiveSupplyV);
+    }
+    if (brownout) {
+      faults.push({
+        id: 'battery-brownout',
+        severity: 'warning',
+        kind: 'brownout',
+        componentId: batComp?.id,
+        message: `Queda de tensão (Brownout): alimentação caiu para ${effectiveSupplyV.toFixed(2)}V sob carga de ${Math.round(totalLoadMa)} mA!`,
+        explanation: `A resistência interna da bateria provocou queda de ${sag.sagV.toFixed(2)}V durante pico de corrente/stall.`,
+        suggestedAction: 'Reduza o torque/carga nos motores, adicione capacitor de desacoplamento ou use fonte/LiPo de maior capacidade.',
+        targets: batComp ? [batComp.id] : [],
+      });
+    }
+  }
+
   const halted = faults.some(
     (f) => f.kind === 'short_circuit' || f.kind === 'overvoltage' || f.kind === 'reverse_polarity',
   );
@@ -835,6 +879,7 @@ export function solveCircuitInternal(
       totalLoadMa: Math.round(totalLoadMa),
       maxSupplyMa,
       overloaded,
+      ...(effectiveSupplyV !== undefined ? { effectiveSupplyV, brownout } : {}),
     },
     componentPowerW,
   };

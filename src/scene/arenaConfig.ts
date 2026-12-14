@@ -82,8 +82,19 @@ export interface ArenaRealismConfig {
   wheelSlip?: boolean;
   /** Deterministic left/right DC motor gain asymmetry in percent (0..15) */
   motorMismatchPct?: number;
+  /** Model battery voltage sag / brownout during heavy load & motor stall peaks */
+  batterySag?: boolean;
   /** Seed for reproducible PRNG noise and motor asymmetry */
   seed?: number;
+}
+
+export interface CustomLineTrackSpec {
+  /** Polyline waypoints in arena world coordinates [x, z] in meters ([-2.8, 2.8]) */
+  points: Array<[number, number]>;
+  /** Black tape width in meters (default 0.076 m) */
+  lineWidthM?: number;
+  /** Connect last point back to first point (default false) */
+  closed?: boolean;
 }
 
 export interface ArenaConfig {
@@ -93,6 +104,7 @@ export interface ArenaConfig {
   grabbables: ArenaGrabbable[];
   dockingStation?: DockingStationSpec | null;
   realism?: ArenaRealismConfig;
+  customLineTrack?: CustomLineTrackSpec | null;
   plates?: ArenaPressurePlate[];
   gates?: ArenaHingedGate[];
   conveyors?: ArenaConveyorZone[];
@@ -212,6 +224,7 @@ export const DEFAULT_ARENA_REALISM: Required<ArenaRealismConfig> = {
   hcsr04Noise: true,
   wheelSlip: true,
   motorMismatchPct: 4,
+  batterySag: true,
   seed: 1337,
 };
 

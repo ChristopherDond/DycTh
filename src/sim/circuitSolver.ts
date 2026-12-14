@@ -1,6 +1,6 @@
 import type { PlacedComponent, WireConnection } from '../catalog/components';
 import type { MotorLoadSample } from './hbridge';
-import { solveCircuitInternal } from './solver/solveComponents';
+import { solveCircuitInternal, type SolveCircuitOptions } from './solver/solveComponents';
 import type { McuPinDrive, SolvedCircuit } from './solver/types';
 
 export type {
@@ -11,6 +11,7 @@ export type {
   PowerBudget,
   SolvedCircuit,
 } from './solver/types';
+export type { SolveCircuitOptions } from './solver/solveComponents';
 
 export {
   clearCircuitSolverCache,
@@ -26,8 +27,9 @@ export function solveCircuitUncached(
   wires: WireConnection[],
   mcuOutputs: Record<string, Record<string, McuPinDrive>> = {},
   motorLoad?: MotorLoadSample,
+  options?: SolveCircuitOptions,
 ): SolvedCircuit {
-  return solveCircuitInternal(components, wires, mcuOutputs, false, motorLoad);
+  return solveCircuitInternal(components, wires, mcuOutputs, false, motorLoad, options);
 }
 
 /**
@@ -41,6 +43,7 @@ export function solveCircuit(
   wires: WireConnection[],
   mcuOutputs: Record<string, Record<string, McuPinDrive>> = {},
   motorLoad?: MotorLoadSample,
+  options?: SolveCircuitOptions,
 ): SolvedCircuit {
-  return solveCircuitInternal(components, wires, mcuOutputs, true, motorLoad);
+  return solveCircuitInternal(components, wires, mcuOutputs, true, motorLoad, options);
 }

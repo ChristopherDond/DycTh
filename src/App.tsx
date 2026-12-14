@@ -9,6 +9,7 @@ import {
 import { ChallengeOverlay } from './components/ChallengeOverlay';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
+import { EnvironmentBar, type WorkbenchEnvironmentValues } from './components/EnvironmentBar';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { StartScreen } from './components/StartScreen';
@@ -37,6 +38,12 @@ import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
+import {
+  type DiagnosticInstrumentKind,
+  type DiagnosticInstrumentUsage,
+  EMPTY_INSTRUMENT_USAGE,
+} from './sim/sabotage';
+import { DEFAULT_WORKBENCH_REALISM, type WorkbenchRealismConfig } from './sim/workbenchRealism';
 import {
   buildChallengeReportJson,
   type ChallengeDefinition,
@@ -94,6 +101,12 @@ export function App() {
     setResetCounter,
     muted,
     setMuted,
+    volume,
+    setVolume,
+    relayClickEnabled,
+    setRelayClickEnabled,
+    speakerPinKey,
+    setSpeakerPinKey,
     probeCaptureSlot,
     setProbeCaptureSlot,
     probeA,
@@ -130,6 +143,15 @@ export function App() {
   const [pendingShareProject, setPendingShareProject] = useState<SimProject | null>(null);
   const [shareToast, setShareToast] = useState<{ tone: 'info' | 'success' | 'error'; title: string } | null>(null);
   const [activeChallenge, setActiveChallenge] = useState<ChallengeDefinition | null>(null);
+  const [instrumentUsage, setInstrumentUsage] = useState<DiagnosticInstrumentUsage>(EMPTY_INSTRUMENT_USAGE);
+  const [workbenchRealism, setWorkbenchRealism] = useState<WorkbenchRealismConfig>(DEFAULT_WORKBENCH_REALISM);
+  const [envValues, setEnvValues] = useState<WorkbenchEnvironmentValues>({
+    ambientTempC: 25,
+    lux: 500,
+    gasPpm: 80,
+    soilMoisturePct: 45,
+    showHandProxy: false,
+  });
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
@@ -226,9 +248,76 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, [setAlertBanner]);
 
+  // Sync C1 Chaos/Realism, C2 Sabotage Faults, and C4 Battery Sag into SimBridge worker
+  useEffect(() => {
+    bridge.setWorkbenchRealism(workbenchRealism);
+  }, [bridge, workbenchRealism]);
+
+  useEffect(() => {
+    bridge.setSabotageFaults(activeChallenge?.sabotageFaults ?? []);
+  }, [bridge, activeChallenge]);
+
+  useEffect(() => {
+    const sagOn = Boolean(arenaConfig.realism?.enabled && (arenaConfig.realism.batterySag ?? true));
+    bridge.setBatterySag(sagOn);
+  }, [bridge, arenaConfig.realism]);
+
+  const handleInstrumentUsed = useCallback((kind: DiagnosticInstrumentKind) => {
+    setInstrumentUsage((prev) => (prev[kind] ? prev : { ...prev, [kind]: true }));
+  }, []);
+
+  const handleChangeEnvironment = useCallback(
+    (patch: Partial<WorkbenchEnvironmentValues>) => {
+      setEnvValues((prev) => {
+        const next = { ...prev, ...patch };
+        if (patch.ambientTempC !== undefined) {
+          bridge.setAmbientTempC(next.ambientTempC);
+        }
+        if (
+          patch.ambientTempC !== undefined ||
+          patch.lux !== undefined ||
+          patch.gasPpm !== undefined ||
+          patch.soilMoisturePct !== undefined
+        ) {
+          replace((cur) => {
+            let changed = false;
+            const nextComps = cur.components.map((c) => {
+              if (
+                patch.ambientTempC !== undefined &&
+                (c.type === 'dht11' || c.type === 'dht22' || c.type === 'ds18b20' || c.type === 'bme280')
+              ) {
+                changed = true;
+                return { ...c, props: { ...c.props, temperatureC: next.ambientTempC } };
+              }
+              if (patch.lux !== undefined && c.type === 'ldr') {
+                changed = true;
+                return { ...c, props: { ...c.props, lightLevel: +(next.lux / 1000).toFixed(3) } };
+              }
+              if (patch.gasPpm !== undefined && c.type === 'mq2_gas') {
+                changed = true;
+                return { ...c, props: { ...c.props, gasPpm: next.gasPpm } };
+              }
+              if (patch.soilMoisturePct !== undefined && c.type === 'soil_moisture') {
+                changed = true;
+                return { ...c, props: { ...c.props, soilMoisturePct: next.soilMoisturePct } };
+              }
+              return c;
+            });
+            return changed ? { ...cur, components: nextComps } : cur;
+          });
+        }
+        return next;
+      });
+    },
+    [bridge, replace],
+  );
+
   const challengeEvaluation = useMemo(
-    () => (activeChallenge ? evaluateChallenge(activeChallenge, { components, wires, telemetry }) : null),
-    [activeChallenge, components, wires, telemetry],
+    () =>
+      activeChallenge
+        ? evaluateChallenge(activeChallenge, { components, wires, telemetry, instrumentUsage })
+        : null,
+    [activeChallenge, components, wires, telemetry, instrumentUsage],
   );
 
   const activeTutorial: TutorialDefinition | null = useMemo(
@@ -665,6 +754,7 @@ export function App() {
       }
       setHasOpenedBench(true);
       setView('bench');
+      setInstrumentUsage(EMPTY_INSTRUMENT_USAGE);
       setActiveChallenge(res.challenge);
       loadProject(res.challenge.project);
     } catch (err) {
@@ -941,6 +1031,45 @@ export function App() {
               {label}
             </Button>
           ))}
+          {/* Top-bar Web Audio controls: Mute, Volume, Relay click (C5) */}
+          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface-base border border-border-subtle">
+            <Button
+              size="xs"
+              variant={muted ? 'danger' : 'default'}
+              onClick={() => setMuted((m) => !m)}
+              aria-label={muted ? tr('Ativar áudio', 'Unmute audio') : tr('Silenciar áudio', 'Mute audio')}
+              title={muted ? tr('Ativar áudio', 'Unmute audio') : tr('Silenciar áudio', 'Mute audio')}
+              className="px-1.5 py-0.5 text-[11px]"
+            >
+              {muted ? '🔇' : '🔊'}
+            </Button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={muted ? 0 : Math.round(volume * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                setVolume(v);
+                if (v > 0 && muted) setMuted(false);
+              }}
+              aria-label={tr('Volume do áudio', 'Audio volume')}
+              title={`${tr('Volume', 'Volume')}: ${Math.round(volume * 100)}%`}
+              className="w-14 accent-sky-400 cursor-pointer"
+            />
+            <Button
+              size="xs"
+              variant={relayClickEnabled ? 'primary' : 'default'}
+              onClick={() => setRelayClickEnabled((v) => !v)}
+              aria-pressed={relayClickEnabled}
+              aria-label={tr('Alternar som de clique do relé', 'Toggle relay click sound')}
+              title={tr('Som de clique do relé na comutação', 'Electromechanical relay click sound')}
+              className="px-1.5 py-0.5 text-[10px]"
+            >
+              ⚡
+            </Button>
+          </div>
           <Button
             onClick={() => setInspectorState({ open: true })}
             aria-label={tr('Abrir modo de inspeção 3D de modelos e pinos', 'Open 3D model and pin inspection mode')}
@@ -1040,10 +1169,29 @@ export function App() {
                   ),
                 }))
               }
+              onPirMotionChange={(id, motionDetected) =>
+                replace((prev) => ({
+                  ...prev,
+                  components: prev.components.map((c) =>
+                    c.id === id ? { ...c, props: { ...c.props, motionDetected } } : c,
+                  ),
+                }))
+              }
+              showHandProxy={envValues.showHandProxy}
               onHoverPin={setHoverPin}
               captureThumbnailRef={captureThumbnailRef}
             />
           </Suspense>
+
+          {/* Real-time Environment & Chaos Mode bar on Workbench (C1 + C3) */}
+          {viewMode === 'workbench' && (
+            <EnvironmentBar
+              values={{ ...envValues, ambientTempC: telemetry.ambientTempC }}
+              workbenchRealism={workbenchRealism}
+              onChangeEnvironment={handleChangeEnvironment}
+              onChangeRealism={setWorkbenchRealism}
+            />
+          )}
 
           {/* Floating quick-action toolbar for selected part / wire */}
           {viewMode === 'workbench' && (
@@ -1121,7 +1269,10 @@ export function App() {
           {/* Top-left floating status pills inside 3D viewport */}
           <div
             aria-live="polite"
-            className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 pointer-events-none max-w-[440px]"
+            className={cn(
+              'absolute left-2.5 flex flex-col gap-1.5 pointer-events-none max-w-[440px]',
+              viewMode === 'workbench' ? 'top-12' : 'top-2.5',
+            )}
           >
             {hoverPin && (
               <div className="bg-surface-base/90 border border-accent text-text-primary px-2 py-1 rounded-md text-xs">
@@ -1189,6 +1340,10 @@ export function App() {
             probeCaptureSlot={probeCaptureSlot}
             probeA={probeA}
             probeB={probeB}
+            sabotageFaults={activeChallenge?.sabotageFaults}
+            speakerPinKey={speakerPinKey}
+            onSpeakerPinChange={setSpeakerPinKey}
+            onInstrumentUsed={handleInstrumentUsed}
             arenaConfig={arenaConfig}
             robotAssembly={robotAssembly}
             workbenchPhysics={workbenchPhysics}

@@ -66,6 +66,8 @@ interface SceneCanvasProps {
   onPinClick: (componentId: string, pinId: string) => void;
   onButtonPress: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
+  onPirMotionChange?: (componentId: string, motionDetected: boolean) => void;
+  showHandProxy?: boolean;
   onHoverPin: (text: string | null) => void;
   captureThumbnailRef?: React.MutableRefObject<(() => string | null) | null>;
 }
@@ -148,6 +150,8 @@ export function SceneCanvas({
   onPinClick,
   onButtonPress,
   onKeypadPress,
+  onPirMotionChange,
+  showHandProxy = false,
   onHoverPin,
   captureThumbnailRef,
 }: SceneCanvasProps) {
@@ -178,11 +182,17 @@ export function SceneCanvas({
   const armTouchRef = useRef<Record<string, boolean>>({});
 
   const trackTexture = useMemo(() => {
-    const canvas = createTrackCanvas(1024);
+    const canvas = createTrackCanvas(1024, activeArena.customLineTrack);
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 8;
     return tex;
-  }, []);
+  }, [activeArena.customLineTrack]);
+
+  useEffect(() => {
+    return () => {
+      trackTexture.dispose();
+    };
+  }, [trackTexture]);
 
   useEffect(() => {
     const needPhysics = shouldLoadPhysics(viewMode, workbenchPhysics);
@@ -280,6 +290,8 @@ export function SceneCanvas({
               onPinClick={onPinClick}
               onButtonPress={onButtonPress}
               onKeypadPress={onKeypadPress}
+              onPirMotionChange={onPirMotionChange}
+              showHandProxy={showHandProxy}
               onHoverPin={onHoverPin}
               onDraggingChange={setDragging}
             />
@@ -474,6 +486,7 @@ export function SceneCanvas({
                     arenaMode={arenaMode}
                     arenaTerrains={activeArena.terrains}
                     arenaRealism={activeArena.realism}
+                    customLineTrack={activeArena.customLineTrack}
                     dockRig={rapierState.dockRig}
                     onDockStateChange={setDockState}
                     onChassisBodyReady={setChassisBody}

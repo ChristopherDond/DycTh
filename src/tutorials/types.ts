@@ -1,4 +1,5 @@
 import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/components';
+import type { DiagnosticInstrumentKind, DiagnosticInstrumentUsage } from '../sim/sabotage';
 import type { SimTelemetry } from '../sim/simBridge';
 import type { CircuitFault } from '../sim/solver/types';
 
@@ -12,6 +13,7 @@ export type StepCheck =
   | { kind: 'serialContains'; substring: string }
   | { kind: 'servoMoved' }
   | { kind: 'running' }
+  | { kind: 'usedInstrument'; instrument: DiagnosticInstrumentKind }
   | { kind: 'all'; checks: StepCheck[] };
 
 export interface TutorialTarget {
@@ -47,4 +49,5 @@ export interface TutorialValidationContext {
   components: PlacedComponent[];
   wires: WireConnection[];
   telemetry: SimTelemetry;
+  instrumentUsage?: DiagnosticInstrumentUsage;
 }

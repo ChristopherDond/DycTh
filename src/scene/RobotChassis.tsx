@@ -14,7 +14,13 @@ import {
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { DockContactSample, ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
-import { type ArenaMode, type ArenaRealismConfig, getTerrainZoneAt, type TerrainZone } from './arenaConfig';
+import {
+  type ArenaMode,
+  type ArenaRealismConfig,
+  type CustomLineTrackSpec,
+  getTerrainZoneAt,
+  type TerrainZone,
+} from './arenaConfig';
 import {
   applyHcsr04Realism,
   computeWheelMotorGains,
@@ -283,6 +289,7 @@ interface RobotChassisProps {
   arenaMode: ArenaMode;
   arenaTerrains?: TerrainZone[];
   arenaRealism?: ArenaRealismConfig;
+  customLineTrack?: CustomLineTrackSpec | null;
   dockRig?: DockingPhysicsRig | null;
   onDockStateChange?: (state: DockingContactState) => void;
   onChassisBodyReady?: (chassis: RAPIER.RigidBody | null) => void;
@@ -301,6 +308,7 @@ export function RobotChassis({
   arenaMode,
   arenaTerrains,
   arenaRealism,
+  customLineTrack = null,
   dockRig = null,
   onDockStateChange,
   onChassisBodyReady,
@@ -686,7 +694,7 @@ export function RobotChassis({
           0,
         );
         tmpIr.set(tf.localPos[0], 0, tf.localPos[2]).applyQuaternion(tmpQuat).add(tmpPos);
-        reflectance = sampleTrackReflectance(tmpIr.x, tmpIr.z);
+        reflectance = sampleTrackReflectance(tmpIr.x, tmpIr.z, customLineTrack);
       }
       const black = reflectance < 0.5;
       irBlackBySensorId[ir.sensorId] = black;

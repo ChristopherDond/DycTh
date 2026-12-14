@@ -17,7 +17,8 @@ export interface CircuitFault {
     | 'pin_overcurrent'
     | 'reverse_polarity'
     | 'power_overload'
-    | 'overheating';
+    | 'overheating'
+    | 'brownout';
   componentId?: string;
   message: string;
   explanation?: string;
@@ -29,6 +30,8 @@ export interface PowerBudget {
   totalLoadMa: number;
   maxSupplyMa: number;
   overloaded: boolean;
+  effectiveSupplyV?: number;
+  brownout?: boolean;
 }
 
 export interface LedVisualState {

@@ -1,7 +1,18 @@
 import { PlacedComponent, WireConnection } from '../catalog/components';
+import { createSeededRng } from '../scene/arenaRealism';
 import { AnalogTransientEngine, type AnalogTransientSnapshot } from './analogTransient';
 import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
 import { buildCircuitGraph } from './solver/graph';
+import type { SabotageFault } from './sabotage';
+import {
+  applyAdcImperfection,
+  applyGyroDrift,
+  ButtonBounceTracker,
+  DEFAULT_WORKBENCH_REALISM,
+  isAnalogPinId,
+  resolveWorkbenchRealism,
+  type WorkbenchRealismConfig,
+} from './workbenchRealism';
 import { computeHBridgeDrive, MotorCommand, type MotorLoadSample } from './hbridge';
 import { I2cControllerBridge } from './i2c/i2cBus';
 import { Bme280Device } from './i2c/bme280';
@@ -82,6 +93,9 @@ export type SimWorkerInMessage =
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
   | { type: 'setAmbientTemp'; ambientTempC: number }
+  | { type: 'setWorkbenchRealism'; realism: WorkbenchRealismConfig }
+  | { type: 'setSabotageFaults'; faults: SabotageFault[] }
+  | { type: 'setBatterySag'; enabled: boolean }
   | { type: 'reset' };
 
 export interface SimTickSnapshot {
@@ -217,6 +231,22 @@ export function createSimWorkerRuntime(
   let latestMotorLoad: MotorLoadSample | undefined;
   let ambientTempC = DEFAULT_AMBIENT_TEMP_C;
   const thermalTemps = new Map<string, number>();
+  let workbenchRealism: WorkbenchRealismConfig = { ...DEFAULT_WORKBENCH_REALISM };
+  let realismRng = createSeededRng(DEFAULT_WORKBENCH_REALISM.seed);
+  const bounceTracker = new ButtonBounceTracker();
+  let sabotageFaults: SabotageFault[] = [];
+  let batterySagEnabled = false;
+  let simElapsedSec = 0;
+
+  function solveCurrent(comps = components, wrs = wires): SolvedCircuit {
+    const hasOpts = sabotageFaults.length > 0 || batterySagEnabled;
+    return hasOpts
+      ? solveFn(comps, wrs, mcuOutputs, latestMotorLoad, {
+          sabotageFaults: sabotageFaults.length > 0 ? sabotageFaults : undefined,
+          batterySagEnabled,
+        })
+      : solveFn(comps, wrs, mcuOutputs, latestMotorLoad);
+  }
 
   function syncThermalMap(resetAll = false) {
     if (resetAll) thermalTemps.clear();
@@ -485,7 +515,7 @@ export function createSimWorkerRuntime(
     dtSec = 0,
     deltaDisplays = false,
   ): SimTickSnapshot {
-    const solved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
+    const solved = lastSolved ?? solveCurrent();
     lastSolved = solved;
     const motors = solved.halted
       ? { left: 0, right: 0 }
@@ -680,10 +710,28 @@ export function createSimWorkerRuntime(
           }
         }
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'setWorkbenchRealism') {
+        workbenchRealism = msg.realism;
+        const resolved = resolveWorkbenchRealism(workbenchRealism);
+        realismRng = createSeededRng(resolved.seed);
+        if (!resolved.enabled) bounceTracker.reset();
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'setSabotageFaults') {
+        sabotageFaults = msg.faults ?? [];
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
+      } else if (msg.type === 'setBatterySag') {
+        batterySagEnabled = Boolean(msg.enabled);
+        lastSolved = null;
+        postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'reset') {
         mcuOutputs = {};
         pendingUartTxBytes = {};
         latestMotorLoad = undefined;
+        simElapsedSec = 0;
+        bounceTracker.reset();
+        realismRng = createSeededRng(resolveWorkbenchRealism(workbenchRealism).seed);
         clearPeripherals();
         syncThermalMap(true);
         for (const r of runners.values()) r.reset();
@@ -718,14 +766,50 @@ export function createSimWorkerRuntime(
           }
           if (bumperChanged) lastSolved = null;
         }
-        const preSolved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
+        const dtMs = msg.durationUs / 1000;
+        simElapsedSec += msg.durationUs / 1_000_000;
+
+        // C1 Chaos Mode: apply contact bounce on buttons/switches when enabled
+        const resolvedWbRealism = resolveWorkbenchRealism(workbenchRealism);
+        let tickComponents = components;
+        if (resolvedWbRealism.enabled && resolvedWbRealism.buttonBounceMs > 0) {
+          let bounced = false;
+          const mapped = components.map((c) => {
+            if (c.type !== 'button' && c.type !== 'joystick' && c.type !== 'rotary_encoder') return c;
+            const desired = Boolean(c.props?.pressed);
+            const eff = bounceTracker.sample(c.id, desired, dtMs, workbenchRealism);
+            if (eff !== desired) {
+              bounced = true;
+              return { ...c, props: { ...c.props, pressed: eff } };
+            }
+            return c;
+          });
+          if (bounced) {
+            tickComponents = mapped;
+            lastSolved = null;
+          }
+        }
+
+        const preSolved = lastSolved ?? solveCurrent(tickComponents, wires);
         lastSolved = preSolved;
         activeUartLinks = preSolved.uartLinks;
         const serialLines: string[] = [];
         const diagnostics: string[] = [];
 
         if (!preSolved.halted) {
-          syncI2cPeripherals(preSolved, msg.imuMotionBySensorId);
+          // C1 Chaos Mode: apply gradual gyroscope drift on MPU6050 IMU samples
+          let imuSamples = msg.imuMotionBySensorId;
+          if (resolvedWbRealism.enabled && resolvedWbRealism.gyroDriftDegPerSec > 0) {
+            const drifted: Record<string, ImuMotionSample> = {};
+            const baseSamples = imuSamples ?? {};
+            for (const b of preSolved.i2cBindings) {
+              if (b.deviceType !== 'mpu6050' || !b.powered) continue;
+              const raw = baseSamples[b.deviceId] ?? { axG: 0, ayG: 0, azG: 1, gxDegS: 0, gyDegS: 0, gzDegS: 0 };
+              drifted[b.deviceId] = applyGyroDrift(raw, simElapsedSec, workbenchRealism);
+            }
+            imuSamples = { ...baseSamples, ...drifted };
+          }
+          syncI2cPeripherals(preSolved, imuSamples);
           syncSpiPeripherals(preSolved);
           let mcuStepped = false;
           for (const [mcuId, runner] of runners.entries()) {
@@ -747,6 +831,15 @@ export function createSimWorkerRuntime(
               }));
 
             const inputs = { ...(preSolved.mcuInputs[mcuId] ?? {}) };
+            // C1 Chaos Mode: apply Gaussian noise & offset on analog ADC pins
+            if (resolvedWbRealism.enabled && (resolvedWbRealism.adcNoiseMv > 0 || resolvedWbRealism.adcOffsetMv !== 0)) {
+              for (const [pinId, val] of Object.entries(inputs)) {
+                if (isAnalogPinId(pinId)) {
+                  const noisyV = applyAdcImperfection(val.voltage, runner.logicVoltage, realismRng, workbenchRealism);
+                  inputs[pinId] = { voltage: noisyV, high: noisyV >= runner.logicVoltage * 0.5 };
+                }
+              }
+            }
             // Inject quadrature wheel encoder A/B pulses and docking contact sensors if wired to this MCU
             if (preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
               const p = preSolved.robotBindings.pins;

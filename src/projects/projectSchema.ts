@@ -207,8 +207,17 @@ const arenaConfigSchema = z.object({
       hcsr04Noise: z.boolean().optional(),
       wheelSlip: z.boolean().optional(),
       motorMismatchPct: z.number().min(0).max(15).optional(),
+      batterySag: z.boolean().optional(),
       seed: z.number().int().min(0).max(2_147_483_647).optional(),
     })
+    .optional(),
+  customLineTrack: z
+    .object({
+      points: z.array(vec2).max(500),
+      lineWidthM: z.number().min(0.02).max(0.25).optional(),
+      closed: z.boolean().optional(),
+    })
+    .nullable()
     .optional(),
 });
 
@@ -266,6 +275,16 @@ export const projectSchema = z
     arenaConfig: arenaConfigSchema.optional(),
     robotAssembly: robotAssemblySchema.nullable().optional(),
     ambientTempC: z.number().min(-40).max(80).optional(),
+    workbenchRealism: z
+      .object({
+        enabled: z.boolean(),
+        buttonBounceMs: z.number().min(0).max(40).optional(),
+        adcNoiseMv: z.number().min(0).max(150).optional(),
+        adcOffsetMv: z.number().min(-100).max(100).optional(),
+        gyroDriftDegPerSec: z.number().min(0).max(2).optional(),
+        seed: z.number().int().min(1).max(2_147_483_647).optional(),
+      })
+      .optional(),
   })
   .superRefine((proj, ctx) => {
     const byId = new Map<string, ComponentType>();

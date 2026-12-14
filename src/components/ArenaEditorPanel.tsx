@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PlacedComponent } from '../catalog/components';
 import {
   type ArenaConfig,
@@ -15,6 +15,12 @@ import {
   type TerrainKind,
   type TerrainZone,
 } from '../scene/arenaConfig';
+import {
+  ARENA_SIZE_M,
+  createFigure8Track,
+  createSCurveTrack,
+  createTrackCanvas,
+} from '../scene/lineTrack';
 import {
   addChildLinkToAssembly,
   type AssemblyActuatorKind,
@@ -56,6 +62,33 @@ export function ArenaEditorPanel({
   const [snapParentId, setSnapParentId] = useState<string>('');
   const [snapFace, setSnapFace] = useState<AssemblySnapFace>('top');
   const [snapJoint, setSnapJoint] = useState<AssemblyJointKind>('revolute');
+  const trackCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingTrackRef = useRef(false);
+  const draftTrackPtsRef = useRef<Array<[number, number]>>([]);
+
+  useEffect(() => {
+    const canvas = trackCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const preview = createTrackCanvas(180, arenaConfig.customLineTrack);
+    ctx.clearRect(0, 0, 180, 180);
+    ctx.drawImage(preview, 0, 0, 180, 180);
+    // Mark robot origin (0, 0)
+    ctx.fillStyle = '#0ea5e9';
+    ctx.beginPath();
+    ctx.arc(90, 90, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }, [arenaConfig.customLineTrack]);
+
+  const canvasEventToArenaPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const nz = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const wx = +(nx * ARENA_SIZE_M - ARENA_SIZE_M / 2).toFixed(3);
+    const wz = +(nz * ARENA_SIZE_M - ARENA_SIZE_M / 2).toFixed(3);
+    return [Math.max(-2.6, Math.min(2.6, wx)), Math.max(-2.6, Math.min(2.6, wz))];
+  };
   const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 6)}`;
   const servoComps = components.filter((c) => c.type === 'servo');
   const stepperComps = components.filter((c) => c.type === 'stepper_nema17');
@@ -481,6 +514,14 @@ export function ArenaEditorPanel({
                   onChange={(e) => updateRealism({ wheelSlip: e.target.checked })}
                 />
               </label>
+              <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                <span>{tr('Queda de tensão / Brownout', 'Battery voltage sag / Brownout')}</span>
+                <input
+                  type="checkbox"
+                  checked={r.batterySag ?? true}
+                  onChange={(e) => updateRealism({ batterySag: e.target.checked })}
+                />
+              </label>
               <div className="flex items-center justify-between gap-1 text-slate-300">
                 <span>{tr('Assimetria motores', 'Motor mismatch')}</span>
                 <div className="flex gap-0.5">
@@ -499,6 +540,126 @@ export function ArenaEditorPanel({
             </div>
           );
         })()}
+      </div>
+
+      {/* Freehand Line-Follower Track Editor (C4) */}
+      <div className="flex flex-col gap-1.5 px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-text-secondary text-[11px] font-medium">
+            {tr('Pista Seguidor de Linha (Desenho Livre)', 'Line-Follower Track (Freehand)')}
+          </span>
+          {arenaConfig.customLineTrack && (
+            <Button
+              size="xs"
+              onClick={() => onChange({ ...arenaConfig, customLineTrack: null })}
+              className="text-[10px] text-amber-300"
+            >
+              {tr('Padrão', 'Default')}
+            </Button>
+          )}
+        </div>
+        <div className="flex items-start gap-2">
+          <canvas
+            ref={trackCanvasRef}
+            width={180}
+            height={180}
+            aria-label={tr('Desenhar pista do seguidor de linha', 'Draw line-follower track')}
+            className="w-[120px] h-[120px] rounded border border-border-strong cursor-crosshair touch-none shrink-0"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drawingTrackRef.current = true;
+              const pt = canvasEventToArenaPoint(e);
+              draftTrackPtsRef.current = [pt];
+            }}
+            onPointerMove={(e) => {
+              if (!drawingTrackRef.current) return;
+              const pt = canvasEventToArenaPoint(e);
+              const pts = draftTrackPtsRef.current;
+              const last = pts[pts.length - 1];
+              if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 0.08) {
+                pts.push(pt);
+                if (pts.length >= 2) {
+                  onChange({
+                    ...arenaConfig,
+                    customLineTrack: {
+                      points: pts.slice(0, 480),
+                      lineWidthM: arenaConfig.customLineTrack?.lineWidthM ?? 0.08,
+                      closed: arenaConfig.customLineTrack?.closed ?? false,
+                    },
+                  });
+                }
+              }
+            }}
+            onPointerUp={() => {
+              drawingTrackRef.current = false;
+            }}
+          />
+          <div className="flex flex-col gap-1 flex-1 min-w-0 text-[10.5px]">
+            <span className="text-text-muted leading-tight">
+              {tr(
+                'Desenhe com o mouse/toque. Ponto azul = início do robô.',
+                'Draw with mouse/touch. Blue dot = robot start.',
+              )}
+            </span>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="xs"
+                onClick={() => onChange({ ...arenaConfig, customLineTrack: createFigure8Track() })}
+                className="text-[10px]"
+              >
+                {tr('Pista 8', 'Figure-8')}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => onChange({ ...arenaConfig, customLineTrack: createSCurveTrack() })}
+                className="text-[10px]"
+              >
+                {tr('Curva S', 'S-Curve')}
+              </Button>
+              {arenaConfig.customLineTrack && (
+                <Button
+                  size="xs"
+                  onClick={() =>
+                    onChange({
+                      ...arenaConfig,
+                      customLineTrack: {
+                        ...arenaConfig.customLineTrack!,
+                        closed: !arenaConfig.customLineTrack!.closed,
+                      },
+                    })
+                  }
+                  className="text-[10px]"
+                >
+                  {arenaConfig.customLineTrack.closed ? tr('Abrir', 'Open') : tr('Fechar', 'Close')}
+                </Button>
+              )}
+            </div>
+            {arenaConfig.customLineTrack && (
+              <label className="flex items-center justify-between gap-1 text-[10px] text-slate-300">
+                <span>
+                  {tr('Largura', 'Width')}: {Math.round((arenaConfig.customLineTrack.lineWidthM ?? 0.08) * 100)} cm
+                </span>
+                <input
+                  type="range"
+                  min={4}
+                  max={16}
+                  step={1}
+                  value={Math.round((arenaConfig.customLineTrack.lineWidthM ?? 0.08) * 100)}
+                  onChange={(e) =>
+                    onChange({
+                      ...arenaConfig,
+                      customLineTrack: {
+                        ...arenaConfig.customLineTrack!,
+                        lineWidthM: Number(e.target.value) / 100,
+                      },
+                    })
+                  }
+                  className="w-16"
+                />
+              </label>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Quick add buttons */}

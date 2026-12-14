@@ -9,6 +9,7 @@ import type { PhysicalLinkMode } from '../../sim/link/types';
 import { ESP32_PRESETS } from '../../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../../sim/mcu/rp2040Presets';
 import { FIRMWARE_PRESETS } from '../../sim/presets';
+import type { DiagnosticInstrumentKind, SabotageFault } from '../../sim/sabotage';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { Button, type TabItem, Tabs } from '../../ui';
 import type { MqttConnectOptions } from '../IotTelemetryPanel';
@@ -30,6 +31,10 @@ export interface ControlPanelProps {
   probeCaptureSlot: 'A' | 'B' | null;
   probeA: string;
   probeB: string;
+  sabotageFaults?: SabotageFault[];
+  speakerPinKey?: string;
+  onSpeakerPinChange?: (pinKey: string) => void;
+  onInstrumentUsed?: (kind: DiagnosticInstrumentKind) => void;
   arenaConfig: ArenaConfig;
   robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics: boolean;
@@ -74,6 +79,10 @@ export function ControlPanel({
   probeCaptureSlot,
   probeA,
   probeB,
+  sabotageFaults,
+  speakerPinKey,
+  onSpeakerPinChange,
+  onInstrumentUsed,
   arenaConfig,
   robotAssembly = null,
   workbenchPhysics,
@@ -361,6 +370,10 @@ export function ControlPanel({
             probeCaptureSlot={probeCaptureSlot}
             probeA={probeA}
             probeB={probeB}
+            sabotageFaults={sabotageFaults}
+            speakerPinKey={speakerPinKey}
+            onSpeakerPinChange={onSpeakerPinChange}
+            onInstrumentUsed={onInstrumentUsed}
             arenaConfig={arenaConfig}
             robotAssembly={robotAssembly}
             workbenchPhysics={workbenchPhysics}
