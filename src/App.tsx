@@ -598,6 +598,7 @@ export function App() {
     const id = uid('note');
     commit((prev) => {
       const existingNotes = prev.notes ?? [];
+      if (existingNotes.length >= 100) return prev;
       const anchor = selectedComponentId
         ? prev.components.find((c) => c.id === selectedComponentId)
         : undefined;
@@ -1150,6 +1151,7 @@ export function App() {
           {viewMode === 'workbench' && (
             <Button
               onClick={handleAddNote}
+              disabled={notes.length >= 100}
               aria-label={tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')}
               title={
                 selectedComp

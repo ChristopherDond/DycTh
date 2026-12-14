@@ -34,8 +34,16 @@ export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedW
   const [labelDraft, setLabelDraft] = useState(wire.label ?? '');
 
   useEffect(() => {
-    setLabelDraft((prev) => (prev.trim() === (wire.label ?? '') ? prev : (wire.label ?? '')));
+    setLabelDraft(wire.label ?? '');
   }, [wire.id, wire.label]);
+
+  const commitLabel = () => {
+    const next = sanitizeWireLabel(labelDraft);
+    setLabelDraft(next ?? '');
+    if (next !== wire.label) {
+      onUpdateWire?.(wire.id, { label: next });
+    }
+  };
 
   return (
     <Panel className="border-accent gap-1.5 p-2.5 text-xs">
@@ -85,15 +93,17 @@ export function SelectedWireCard({ wire, onUpdateWire, onDeleteWire }: SelectedW
             placeholder="I2C SDA / 5V..."
             maxLength={MAX_WIRE_LABEL_LEN}
             value={labelDraft}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setLabelDraft(raw);
-              const next = sanitizeWireLabel(raw);
-              if (next !== wire.label) {
-                onUpdateWire(wire.id, { label: next });
+            onChange={(e) => setLabelDraft(e.target.value)}
+            onBlur={commitLabel}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitLabel();
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                setLabelDraft(wire.label ?? '');
               }
             }}
-            onBlur={() => setLabelDraft(wire.label ?? '')}
             className="w-full px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px]"
           />
         </>
