@@ -62,6 +62,8 @@ export interface SolvedCircuit {
       encLB?: string;
       encRA?: string;
       encRB?: string;
+      contactL?: string;
+      contactR?: string;
     };
   };
   /** Dynamic bindings for HC-SR04 sensors */

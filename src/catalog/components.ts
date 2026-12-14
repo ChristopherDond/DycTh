@@ -643,6 +643,8 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'ENC_LB', label: 'ENC_LB', localPos: [-0.006, 0.012, 0.042], role: 'passive' },
       { id: 'ENC_RA', label: 'ENC_RA', localPos: [0.006, 0.012, 0.042], role: 'passive' },
       { id: 'ENC_RB', label: 'ENC_RB', localPos: [0.018, 0.012, 0.042], role: 'passive' },
+      { id: 'CONTACT_L', label: 'CONTACT_L', localPos: [-0.032, 0.012, 0.042], role: 'passive' },
+      { id: 'CONTACT_R', label: 'CONTACT_R', localPos: [0.032, 0.012, 0.042], role: 'passive' },
     ],
   },
   battery_5v: {

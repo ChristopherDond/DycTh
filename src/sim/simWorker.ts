@@ -39,6 +39,11 @@ export interface WheelEncoderSample {
   rightB: boolean;
 }
 
+export interface DockContactSample {
+  left: boolean;
+  right: boolean;
+}
+
 export type SimWorkerInMessage =
   | {
       type: 'syncCircuit';
@@ -59,6 +64,7 @@ export type SimWorkerInMessage =
       irBlackBySensorId: Record<string, boolean>;
       imuMotionBySensorId?: Record<string, ImuMotionSample>;
       wheelEncoders?: WheelEncoderSample;
+      dockContacts?: DockContactSample;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
@@ -593,14 +599,20 @@ export function createSimWorkerRuntime(
               }));
 
             const inputs = { ...(preSolved.mcuInputs[mcuId] ?? {}) };
-            // Inject quadrature wheel encoder A/B pulses if wired to this MCU
-            if (msg.wheelEncoders && preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
+            // Inject quadrature wheel encoder A/B pulses and docking contact sensors if wired to this MCU
+            if (preSolved.robotBindings.mcuId === mcuId && preSolved.robotBindings.pins) {
               const p = preSolved.robotBindings.pins;
               const vHigh = runner.logicVoltage;
-              if (p.encLA) inputs[p.encLA] = { voltage: msg.wheelEncoders.leftA ? vHigh : 0, high: msg.wheelEncoders.leftA };
-              if (p.encLB) inputs[p.encLB] = { voltage: msg.wheelEncoders.leftB ? vHigh : 0, high: msg.wheelEncoders.leftB };
-              if (p.encRA) inputs[p.encRA] = { voltage: msg.wheelEncoders.rightA ? vHigh : 0, high: msg.wheelEncoders.rightA };
-              if (p.encRB) inputs[p.encRB] = { voltage: msg.wheelEncoders.rightB ? vHigh : 0, high: msg.wheelEncoders.rightB };
+              if (msg.wheelEncoders) {
+                if (p.encLA) inputs[p.encLA] = { voltage: msg.wheelEncoders.leftA ? vHigh : 0, high: msg.wheelEncoders.leftA };
+                if (p.encLB) inputs[p.encLB] = { voltage: msg.wheelEncoders.leftB ? vHigh : 0, high: msg.wheelEncoders.leftB };
+                if (p.encRA) inputs[p.encRA] = { voltage: msg.wheelEncoders.rightA ? vHigh : 0, high: msg.wheelEncoders.rightA };
+                if (p.encRB) inputs[p.encRB] = { voltage: msg.wheelEncoders.rightB ? vHigh : 0, high: msg.wheelEncoders.rightB };
+              }
+              if (msg.dockContacts) {
+                if (p.contactL) inputs[p.contactL] = { voltage: msg.dockContacts.left ? vHigh : 0, high: msg.dockContacts.left };
+                if (p.contactR) inputs[p.contactR] = { voltage: msg.dockContacts.right ? vHigh : 0, high: msg.dockContacts.right };
+              }
             }
 
             const stepRes = runner.step(

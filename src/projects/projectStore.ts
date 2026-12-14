@@ -2,7 +2,7 @@ import { getDefaultProjectRepository } from './projectRepository';
 import { CURRENT_SCHEMA_VERSION } from './projectSchema';
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent, type WireConnection } from '../catalog/components';
 import { tr } from '../i18n';
-import { type ArenaConfig, createDefaultArenaConfig } from '../scene/arenaConfig';
+import { type ArenaConfig, createDefaultArenaConfig, DEFAULT_DOCKING_STATION } from '../scene/arenaConfig';
 import { ESP32_PRESETS } from '../sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from '../sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from '../sim/mcu/rpiPresets';
@@ -218,6 +218,52 @@ export const STARTER_PROJECTS: SimProject[] = [
       { id: 'wi4', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'ir_r', toPinId: 'VCC', color: '#ef4444' },
       { id: 'wi5', fromComponentId: 'uno', fromPinId: 'GND_TOP', toComponentId: 'ir_r', toPinId: 'GND', color: '#111827' },
       { id: 'wi6', fromComponentId: 'ir_r', fromPinId: 'OUT', toComponentId: 'uno', toPinId: 'A1', color: '#06b6d4' },
+    ],
+  },
+  {
+    id: 'uno-docking-robot',
+    name: 'Robô 3D: Estação de Acoplamento (Trilha Lisa + 2× Contato)',
+    description: 'Seguidor de linha (2× IR) aproximando uma estação de acoplamento com 2 sensores de contato (Esq/Dir) sobre piso liso (μ=0.06).',
+    viewMode: 'line-track',
+    arenaConfig: {
+      ...createDefaultArenaConfig(),
+      dockingStation: { ...DEFAULT_DOCKING_STATION },
+    },
+    components: [
+      {
+        id: 'uno',
+        type: 'arduino_uno',
+        label: 'Arduino Uno',
+        position: [-0.07, 0, 0.02],
+        rotationY: 0,
+        props: {
+          firmwarePresetId: 'line-follower',
+          code: getAvrPreset('line-follower').inoSource,
+          hexOrBin: getAvrPreset('line-follower').hex,
+          binaryFormat: 'hex',
+        },
+      },
+      { id: 'chassis', type: 'robot_chassis', label: 'Chassi 2WD + L298N', position: [0.06, 0, 0.02], rotationY: 0 },
+      { id: 'ir_l', type: 'ir_sensor', label: 'IR Esquerdo', position: [0.03, 0, -0.06], rotationY: 0 },
+      { id: 'ir_r', type: 'ir_sensor', label: 'IR Direito', position: [0.09, 0, -0.06], rotationY: 0 },
+    ],
+    wires: [
+      { id: 'wr1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'chassis', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'wr2', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'chassis', toPinId: 'GND', color: '#111827' },
+      { id: 'wr3', fromComponentId: 'uno', fromPinId: 'D2', toComponentId: 'chassis', toPinId: 'IN1', color: '#3b82f6' },
+      { id: 'wr4', fromComponentId: 'uno', fromPinId: 'D4', toComponentId: 'chassis', toPinId: 'IN2', color: '#3b82f6' },
+      { id: 'wr5', fromComponentId: 'uno', fromPinId: 'D5', toComponentId: 'chassis', toPinId: 'ENA', color: '#eab308' },
+      { id: 'wr6', fromComponentId: 'uno', fromPinId: 'D7', toComponentId: 'chassis', toPinId: 'IN3', color: '#22c55e' },
+      { id: 'wr7', fromComponentId: 'uno', fromPinId: 'D8', toComponentId: 'chassis', toPinId: 'IN4', color: '#22c55e' },
+      { id: 'wr8', fromComponentId: 'uno', fromPinId: 'D6', toComponentId: 'chassis', toPinId: 'ENB', color: '#eab308' },
+      { id: 'wi1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'ir_l', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'wi2', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'ir_l', toPinId: 'GND', color: '#111827' },
+      { id: 'wi3', fromComponentId: 'ir_l', fromPinId: 'OUT', toComponentId: 'uno', toPinId: 'A0', color: '#f97316' },
+      { id: 'wi4', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'ir_r', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'wi5', fromComponentId: 'uno', fromPinId: 'GND_TOP', toComponentId: 'ir_r', toPinId: 'GND', color: '#111827' },
+      { id: 'wi6', fromComponentId: 'ir_r', fromPinId: 'OUT', toComponentId: 'uno', toPinId: 'A1', color: '#06b6d4' },
+      { id: 'wc1', fromComponentId: 'chassis', fromPinId: 'CONTACT_L', toComponentId: 'uno', toPinId: 'D11', color: '#a855f7' },
+      { id: 'wc2', fromComponentId: 'chassis', fromPinId: 'CONTACT_R', toComponentId: 'uno', toPinId: 'D12', color: '#ec4899' },
     ],
   },
   {

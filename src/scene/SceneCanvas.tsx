@@ -14,8 +14,14 @@ import {
   type ArenaGrabbable,
   type ArenaMode,
   DEFAULT_ARENA_CONFIG,
+  DOCK_BACKSTOP_HALF,
+  DOCK_SENSOR_HALF,
+  DOCK_SENSOR_X,
+  DOCK_SENSOR_Y,
+  DOCK_SMOOTH_HALF,
   shouldLoadPhysics,
 } from './arenaConfig';
+import type { DockingContactState, DockingPhysicsRig } from './PhysicsWorld';
 import { createTrackCanvas } from './lineTrack';
 import { PendingWireStart, WorkbenchScene } from './WorkbenchScene';
 
@@ -156,7 +162,9 @@ export function SceneCanvas({
   const [rapierState, setRapierState] = useState<{
     rapier: typeof RAPIER;
     world: RAPIER.World;
+    dockRig: DockingPhysicsRig | null;
   } | null>(null);
+  const [dockState, setDockState] = useState<DockingContactState | null>(null);
 
   const trackTexture = useMemo(() => {
     const canvas = createTrackCanvas(1024);
@@ -169,6 +177,7 @@ export function SceneCanvas({
     const needPhysics = shouldLoadPhysics(viewMode, workbenchPhysics);
     if (!needPhysics) {
       setRapierState(null);
+      setDockState(null);
       return;
     }
     let active = true;
@@ -183,12 +192,18 @@ export function SceneCanvas({
         viewMode === 'workbench'
           ? pw.createWorkbenchPhysicsWorld(rapier)
           : pw.createArenaWorld(rapier, arenaMode, activeArena);
-      setRapierState({ rapier, world: createdWorld });
+      const dockRig =
+        viewMode !== 'workbench' && activeArena.dockingStation
+          ? pw.attachDockingStation(rapier, createdWorld, activeArena.dockingStation)
+          : null;
+      setDockState(dockRig ? { left: false, right: false, docked: false, yawErrorDeg: 0 } : null);
+      setRapierState({ rapier, world: createdWorld, dockRig });
     });
 
     return () => {
       active = false;
       setRapierState(null);
+      setDockState(null);
       const w = createdWorld;
       createdWorld = null;
       if (w && physicsMod) {
@@ -357,6 +372,80 @@ export function SceneCanvas({
                   <meshStandardMaterial color={ramp.color} roughness={0.65} />
                 </mesh>
               ))}
+            {activeArena.dockingStation && (() => {
+              const dock = activeArena.dockingStation;
+              const leftOn = Boolean(dockState?.left);
+              const rightOn = Boolean(dockState?.right);
+              const bothOn = leftOn && rightOn;
+              const oneSide = leftOn !== rightOn;
+              return (
+                <group position={dock.position} rotation={[0, dock.rotationY, 0]}>
+                  {/* Optional low-friction smooth approach pad (translucent so line track stays visible) */}
+                  {dock.smoothApproach && (
+                    <mesh position={[0, 0.0015, -DOCK_SMOOTH_HALF[1]]} receiveShadow>
+                      <boxGeometry args={[DOCK_SMOOTH_HALF[0] * 2, 0.002, DOCK_SMOOTH_HALF[1] * 2]} />
+                      <meshStandardMaterial
+                        color="#bae6fd"
+                        roughness={0.08}
+                        metalness={0.18}
+                        transparent
+                        opacity={0.28}
+                      />
+                    </mesh>
+                  )}
+                  {/* Dock backstop wall */}
+                  <mesh
+                    position={[0, DOCK_BACKSTOP_HALF[1], DOCK_BACKSTOP_HALF[2]]}
+                    castShadow
+                    receiveShadow
+                  >
+                    <boxGeometry
+                      args={[
+                        DOCK_BACKSTOP_HALF[0] * 2,
+                        DOCK_BACKSTOP_HALF[1] * 2,
+                        DOCK_BACKSTOP_HALF[2] * 2,
+                      ]}
+                    />
+                    <meshStandardMaterial color="#1e293b" roughness={0.45} metalness={0.35} />
+                  </mesh>
+                  {/* Top status LED bar */}
+                  <mesh position={[0, DOCK_BACKSTOP_HALF[1] * 2 + 0.006, DOCK_BACKSTOP_HALF[2]]}>
+                    <boxGeometry args={[DOCK_BACKSTOP_HALF[0] * 1.5, 0.012, 0.022]} />
+                    <meshStandardMaterial
+                      color={bothOn ? '#22c55e' : oneSide ? '#f59e0b' : '#475569'}
+                      emissive={bothOn ? '#22c55e' : oneSide ? '#f59e0b' : '#000000'}
+                      emissiveIntensity={bothOn || oneSide ? 0.9 : 0}
+                    />
+                  </mesh>
+                  {/* Left & Right contact sensor pads */}
+                  {([
+                    [-DOCK_SENSOR_X, leftOn, 'dock-sensor-l'],
+                    [DOCK_SENSOR_X, rightOn, 'dock-sensor-r'],
+                  ] as const).map(([sx, closed, key]) => (
+                    <mesh
+                      key={key}
+                      position={[sx, DOCK_SENSOR_Y, -DOCK_SENSOR_HALF[2]]}
+                      castShadow
+                    >
+                      <boxGeometry
+                        args={[
+                          DOCK_SENSOR_HALF[0] * 2,
+                          DOCK_SENSOR_HALF[1] * 2,
+                          DOCK_SENSOR_HALF[2] * 2,
+                        ]}
+                      />
+                      <meshStandardMaterial
+                        color={closed ? '#22c55e' : '#eab308'}
+                        emissive={closed ? '#16a34a' : '#000000'}
+                        emissiveIntensity={closed ? 1.1 : 0}
+                        roughness={0.3}
+                        metalness={0.5}
+                      />
+                    </mesh>
+                  ))}
+                </group>
+              );
+            })()}
             {rapierState && (
               <Suspense fallback={null}>
                 <RobotChassis
@@ -368,6 +457,8 @@ export function SceneCanvas({
                   resetCounter={resetCounter}
                   arenaMode={arenaMode}
                   arenaTerrains={activeArena.terrains}
+                  dockRig={rapierState.dockRig}
+                  onDockStateChange={setDockState}
                 />
                 {arenaMode === 'obstacles' && activeArena.grabbables.length > 0 && (
                   <DynamicGrabbables
@@ -411,6 +502,60 @@ export function SceneCanvas({
           maxDistance={viewMode === 'workbench' ? 1.4 : 12}
         />
       </Canvas>
+
+      {/* Live Docking Station Contact Telemetry */}
+      {viewMode !== 'workbench' && activeArena.dockingStation && dockState && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            zIndex: 15,
+            background: 'rgba(15, 23, 42, 0.92)',
+            border: `1px solid ${dockState.docked ? '#22c55e' : dockState.left !== dockState.right ? '#f59e0b' : '#334155'}`,
+            borderRadius: 8,
+            padding: '8px 10px',
+            color: '#f8fafc',
+            fontSize: 11.5,
+            minWidth: 205,
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <span>{tr('Estação de Acoplamento', 'Docking Station')}</span>
+            <span style={{ color: '#94a3b8', fontWeight: 500 }}>
+              {activeArena.dockingStation.smoothApproach
+                ? tr(`Liso μ=${(activeArena.dockingStation.smoothFriction ?? 0.06).toFixed(2)}`, `Smooth μ=${(activeArena.dockingStation.smoothFriction ?? 0.06).toFixed(2)}`)
+                : tr('Piso padrão', 'Standard floor')}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 10, marginBottom: 4 }}>
+            <span style={{ color: dockState.left ? '#4ade80' : '#94a3b8' }}>
+              ● {tr('Esq', 'Left')}: {dockState.left ? tr('FECHADO', 'CLOSED') : tr('ABERTO', 'OPEN')}
+            </span>
+            <span style={{ color: dockState.right ? '#4ade80' : '#94a3b8' }}>
+              ● {tr('Dir', 'Right')}: {dockState.right ? tr('FECHADO', 'CLOSED') : tr('ABERTO', 'OPEN')}
+            </span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+            <span
+              style={{
+                fontWeight: 600,
+                color: dockState.docked ? '#4ade80' : dockState.left !== dockState.right ? '#fbbf24' : '#cbd5e1',
+              }}
+            >
+              {dockState.docked
+                ? tr('ACOPLADO (L + R)', 'DOCKED (L + R)')
+                : dockState.left
+                  ? tr('EMPURRANDO LADO ESQ', 'PUSHING LEFT SIDE ONLY')
+                  : dockState.right
+                    ? tr('EMPURRANDO LADO DIR', 'PUSHING RIGHT SIDE ONLY')
+                    : tr('APROXIMANDO...', 'APPROACHING...')}
+            </span>
+            <span style={{ color: '#94a3b8' }}>Δyaw {dockState.yawErrorDeg.toFixed(1)}°</span>
+          </div>
+        </div>
+      )}
 
       {/* Quick Workbench Camera Presets */}
       {viewMode === 'workbench' && (

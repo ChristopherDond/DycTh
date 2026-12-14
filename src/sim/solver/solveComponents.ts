@@ -330,6 +330,8 @@ export function solveCircuitInternal(
         ['ENC_LB', 'encLB'],
         ['ENC_RA', 'encRA'],
         ['ENC_RB', 'encRB'],
+        ['CONTACT_L', 'contactL'],
+        ['CONTACT_R', 'contactR'],
       ] as const;
       for (const [pinName, keyName] of encMap) {
         const hit = findConnectedMcuPin(getPinNet(comp.id, pinName));

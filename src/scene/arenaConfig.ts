@@ -37,11 +37,20 @@ export interface ArenaGrabbable {
   color: string;
 }
 
+export interface DockingStationSpec {
+  id: string;
+  position: [number, number, number]; // [x, y, z] center of dock front contact face at floor level
+  rotationY: number; // radians; 0 = faces -Z (receives rover heading +Z)
+  smoothApproach?: boolean; // adds low-friction smooth floor pad in front of dock
+  smoothFriction?: number; // default 0.06
+}
+
 export interface ArenaConfig {
   obstacles: ObstacleBox[];
   terrains: TerrainZone[];
   ramps: RampSpec[];
   grabbables: ArenaGrabbable[];
+  dockingStation?: DockingStationSpec | null;
 }
 
 export type ArenaMode = 'obstacles' | 'line-track';
@@ -144,6 +153,20 @@ export const ARENA_GRABBABLES: ArenaGrabbable[] = [
   { id: 'grab-cube-1', shape: 'cube', position: [0.35, 0.04, 0.55], radius: 0.035, mass: 0.08, color: '#22c55e' },
   { id: 'grab-sphere-1', shape: 'sphere', position: [-0.35, 0.04, 0.65], radius: 0.035, mass: 0.06, color: '#38bdf8' },
 ];
+
+export const DEFAULT_DOCKING_STATION: DockingStationSpec = {
+  id: 'dock-1',
+  position: [0, 0, 0.82],
+  rotationY: 0,
+  smoothApproach: true,
+  smoothFriction: 0.06,
+};
+
+export const DOCK_BACKSTOP_HALF = [0.17, 0.07, 0.02] as const;
+export const DOCK_SENSOR_X = 0.068; // left = -0.068, right = +0.068 in dock-local space
+export const DOCK_SENSOR_Y = 0.052;
+export const DOCK_SENSOR_HALF = [0.022, 0.028, 0.004] as const; // 8mm contact travel proud of backstop face
+export const DOCK_SMOOTH_HALF = [0.45, 0.55] as const; // [hx, hz] centered 0.55m in front of dock (covers spawn cleanly)
 
 export const DEFAULT_ARENA_CONFIG: ArenaConfig = {
   obstacles: ARENA_OBSTACLES,

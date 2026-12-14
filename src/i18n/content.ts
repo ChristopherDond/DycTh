@@ -177,6 +177,10 @@ const BUILTIN_PROJECT_EN: Record<string, { name: string; description: string }> 
     name: '3D Robot: Line Follower (2× IR)',
     description: 'Arduino Uno wired to the L298N Chassis and 2 IR sensors (A0/A1) following the black track.',
   },
+  'uno-docking-robot': {
+    name: '3D Robot: Docking Station (Smooth Track + 2× Contact)',
+    description: 'Line follower (2× IR) approaching a docking station with 2 contact sensors (Left/Right) over a low-friction smooth surface (μ=0.06).',
+  },
   'pico-gpio-lab': {
     name: 'Raspberry Pi Pico: Button GP14 → LED GP15 (RP2040)',
     description: 'Real ARM Cortex-M0+ via rp2040js! Press the 3D button on GP14 to light up the LED on GP15.',

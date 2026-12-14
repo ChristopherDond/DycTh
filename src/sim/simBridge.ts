@@ -20,6 +20,7 @@ import type {
   PhysicalLinkStatus,
 } from './link/types';
 import type {
+  DockContactSample,
   ImuMotionSample,
   SimTickSnapshot,
   SimWorkerInMessage,
@@ -871,6 +872,7 @@ export class SimBridge {
     irBlackBySensorId: Record<string, boolean>,
     imuMotionBySensorId?: Record<string, ImuMotionSample>,
     wheelEncoders?: WheelEncoderSample,
+    dockContacts?: DockContactSample,
   ) {
     const firstDist = Object.values(distancesBySensorId)[0] ?? null;
     this.latestDistanceM = firstDist;
@@ -911,6 +913,7 @@ export class SimBridge {
       irBlackBySensorId,
       imuMotionBySensorId,
       wheelEncoders,
+      dockContacts,
     };
     worker.postMessage(msg);
   }

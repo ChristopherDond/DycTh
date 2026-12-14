@@ -123,6 +123,16 @@ const arenaConfigSchema = z.object({
       }),
     )
     .max(100),
+  dockingStation: z
+    .object({
+      id,
+      position: vec3,
+      rotationY: z.number().min(-1000).max(1000),
+      smoothApproach: z.boolean().optional(),
+      smoothFriction: z.number().min(0).max(10).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const projectSchema = z

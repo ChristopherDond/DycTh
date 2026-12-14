@@ -7,10 +7,16 @@ import type { PlacedComponent } from '../catalog/components';
 import type { SolvedCircuit } from '../sim/circuitSolver';
 import { computeDcMotorDrive } from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
-import type { ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
+import type { DockContactSample, ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
 import { type ArenaMode, getTerrainZoneAt, type TerrainZone } from './arenaConfig';
-import { isWorldAlive } from './PhysicsWorld';
+import {
+  type DockingContactState,
+  type DockingPhysicsRig,
+  isPointInDockSmoothZone,
+  isWorldAlive,
+  sampleDockingContacts,
+} from './PhysicsWorld';
 import { sampleTrackReflectance } from './lineTrack';
 import {
   ArduinoMegaMesh,
@@ -92,17 +98,23 @@ export function createChassisPhysics(
     payloadMassKg?: number;
     startX?: number;
     startZ?: number;
+    startYawRad?: number;
   } = {},
 ): ChassisPhysicsBodies {
   const drive = opts.drive ?? '2wd';
   const payloadMassKg = Math.max(0, opts.payloadMassKg ?? 0);
   const startX = opts.startX ?? 0;
   const startZ = opts.startZ ?? 0;
+  const startYaw = opts.startYawRad ?? 0;
   const startY = 0.052;
+  const cosY = Math.cos(startYaw);
+  const sinY = Math.sin(startYaw);
+  const chassisQuat = { x: 0, y: Math.sin(startYaw / 2), z: 0, w: Math.cos(startYaw / 2) };
 
   const chassis = world.createRigidBody(
     rapier.RigidBodyDesc.dynamic()
       .setTranslation(startX, startY, startZ)
+      .setRotation(chassisQuat)
       .setLinearDamping(0.6)
       .setAngularDamping(1.2),
   );
@@ -129,9 +141,12 @@ export function createChassisPhysics(
   const wheelZPositions = drive === '2wd' ? [0.03] : [0.075, -0.075];
 
   const makeWheel = (xOffset: number, zOffset: number) => {
+    const wx = startX + xOffset * cosY + zOffset * sinY;
+    const wz = startZ - xOffset * sinY + zOffset * cosY;
     const wheel = world.createRigidBody(
       rapier.RigidBodyDesc.dynamic()
-        .setTranslation(startX + xOffset, startY - 0.005, startZ + zOffset)
+        .setTranslation(wx, startY - 0.005, wz)
+        .setRotation(chassisQuat)
         .setAngularDamping(0.5),
     );
     world.createCollider(
@@ -184,6 +199,8 @@ interface RobotChassisProps {
   resetCounter: number;
   arenaMode: ArenaMode;
   arenaTerrains?: TerrainZone[];
+  dockRig?: DockingPhysicsRig | null;
+  onDockStateChange?: (state: DockingContactState) => void;
 }
 
 const RAY_MAX_M = 4.0;
@@ -197,6 +214,8 @@ export function RobotChassis({
   resetCounter,
   arenaMode,
   arenaTerrains,
+  dockRig = null,
+  onDockStateChange,
 }: RobotChassisProps) {
   const chassisMeshRef = useRef<THREE.Group>(null);
   const leftWheelMeshRefs = useRef<Array<THREE.Group | null>>([]);
@@ -255,6 +274,7 @@ export function RobotChassis({
     cleanup();
     leftAngleRef.current = 0;
     rightAngleRef.current = 0;
+    lastDockKeyRef.current = '';
     bodiesRef.current = createChassisPhysics(rapier, world, {
       drive: chassisDrive,
       payloadMassKg,
@@ -279,16 +299,22 @@ export function RobotChassis({
   const tmpAng = useMemo(() => new THREE.Vector3(), []);
   const tmpInvQuat = useMemo(() => new THREE.Quaternion(), []);
   const prevVelRef = useRef(new THREE.Vector3());
+  const lastDockKeyRef = useRef('');
 
   useFrame((_, delta) => {
     const bodies = bodiesRef.current;
     if (!bodies || !isWorldAlive(world)) return;
 
-    const { chassis, leftWheels, rightWheels, leftJoints, rightJoints } = bodies;
+    const { chassis, chassisCollider, leftWheels, rightWheels, leftJoints, rightJoints } = bodies;
     const snap = bridge.latestSnapshot;
     const curPos = chassis.translation();
-    const zone = arenaMode === 'obstacles' ? getTerrainZoneAt(curPos.x, curPos.z, arenaTerrains) : null;
-    chassis.setLinearDamping(zone?.linearDamping ?? 0.6);
+    const inSmoothDock = Boolean(dockRig && isPointInDockSmoothZone(curPos.x, curPos.z, dockRig.spec));
+    const zone = inSmoothDock
+      ? null
+      : arenaMode === 'obstacles'
+        ? getTerrainZoneAt(curPos.x, curPos.z, arenaTerrains)
+        : null;
+    chassis.setLinearDamping(inSmoothDock ? 0.15 : (zone?.linearDamping ?? 0.6));
 
     // 1. Apply DC voltage/load torque curve from solved circuit + H-bridge PWM
     const simStepSec = (1 / 60) * bridge.timeScale;
@@ -314,6 +340,19 @@ export function RobotChassis({
     } else {
       for (const lj of leftJoints) lj.configureMotorVelocity(0, 0);
       for (const rj of rightJoints) rj.configureMotorVelocity(0, 0);
+    }
+
+    let dockContacts: DockContactSample | undefined;
+    if (dockRig) {
+      const dockState = sampleDockingContacts(world, dockRig, chassis, chassisCollider);
+      dockContacts = { left: dockState.left, right: dockState.right };
+      if (onDockStateChange) {
+        const key = `${dockState.left ? 1 : 0}${dockState.right ? 1 : 0}:${dockState.yawErrorDeg.toFixed(1)}`;
+        if (key !== lastDockKeyRef.current) {
+          lastDockKeyRef.current = key;
+          onDockStateChange(dockState);
+        }
+      }
     }
 
     // 2. Sync Three.js meshes from Rapier transforms
@@ -445,7 +484,7 @@ export function RobotChassis({
       rightB: rEnc.b,
     };
 
-    bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId, imuMotionBySensorId, wheelEncoders);
+    bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId, imuMotionBySensorId, wheelEncoders, dockContacts);
   });
 
   return (

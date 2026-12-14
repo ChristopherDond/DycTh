@@ -2,6 +2,7 @@ import {
   type ArenaConfig,
   type ArenaGrabbable,
   createDefaultArenaConfig,
+  DEFAULT_DOCKING_STATION,
   type ObstacleBox,
   type RampSpec,
   type TerrainKind,
@@ -109,6 +110,57 @@ export function ArenaEditorPanel({
           onChange={(e) => onToggleWorkbenchPhysics(e.target.checked)}
         />
       </label>
+
+      {/* Docking station controls */}
+      <div className="flex flex-col gap-1 px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-text-secondary text-[11px] font-medium">
+            {tr('Estação de Acoplamento (2× Contato)', 'Docking Station (2× Contact)')}
+          </span>
+          <Button
+            size="xs"
+            onClick={() =>
+              onChange({
+                ...arenaConfig,
+                dockingStation: arenaConfig.dockingStation ? null : { ...DEFAULT_DOCKING_STATION },
+              })
+            }
+            className="text-[10.5px]"
+          >
+            {arenaConfig.dockingStation ? tr('Remover', 'Remove') : tr('+ Ativar', '+ Enable')}
+          </Button>
+        </div>
+        {arenaConfig.dockingStation && (() => {
+          const dock = arenaConfig.dockingStation;
+          const updateDock = (patch: Partial<typeof dock>) =>
+            onChange({ ...arenaConfig, dockingStation: { ...dock, ...patch } });
+          return (
+            <div className="flex flex-col gap-1 pt-0.5 text-[10.5px]">
+              <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                <span>{tr('Área lisa na abordagem (μ = 0.06)', 'Smooth approach area (μ = 0.06)')}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(dock.smoothApproach)}
+                  onChange={(e) => updateDock({ smoothApproach: e.target.checked })}
+                />
+              </label>
+              <div className="flex items-center justify-between gap-1 text-slate-300">
+                <span>
+                  ({dock.position[0].toFixed(2)}, {dock.position[2].toFixed(2)}) · {((dock.rotationY * 180) / Math.PI).toFixed(0)}°
+                </span>
+                <div className="flex gap-0.5">
+                  <Button size="xs" onClick={() => updateDock({ position: [+(dock.position[0] - 0.05).toFixed(2), dock.position[1], dock.position[2]] })} className="px-1.5 py-0.5 text-[10px]">←</Button>
+                  <Button size="xs" onClick={() => updateDock({ position: [+(dock.position[0] + 0.05).toFixed(2), dock.position[1], dock.position[2]] })} className="px-1.5 py-0.5 text-[10px]">→</Button>
+                  <Button size="xs" onClick={() => updateDock({ position: [dock.position[0], dock.position[1], +(dock.position[2] + 0.1).toFixed(2)] })} className="px-1.5 py-0.5 text-[10px]">↑</Button>
+                  <Button size="xs" onClick={() => updateDock({ position: [dock.position[0], dock.position[1], +(dock.position[2] - 0.1).toFixed(2)] })} className="px-1.5 py-0.5 text-[10px]">↓</Button>
+                  <Button size="xs" onClick={() => updateDock({ rotationY: +(dock.rotationY - (5 * Math.PI) / 180).toFixed(4) })} title={tr('Girar -5°', 'Rotate -5°')} className="px-1 py-0.5 text-[10px]">-5°</Button>
+                  <Button size="xs" onClick={() => updateDock({ rotationY: +(dock.rotationY + (5 * Math.PI) / 180).toFixed(4) })} title={tr('Girar +5°', 'Rotate +5°')} className="px-1 py-0.5 text-[10px]">+5°</Button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
 
       {/* Quick add buttons */}
       <div className="flex flex-wrap gap-1">
