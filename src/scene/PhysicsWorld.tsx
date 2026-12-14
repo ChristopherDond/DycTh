@@ -7,8 +7,10 @@ import {
   type ArenaConfig,
   type ArenaGrabbable,
   type ArenaMode,
+  type ArenaRealismConfig,
   createDefaultArenaConfig,
   DEFAULT_ARENA_CONFIG,
+  DEFAULT_ARENA_REALISM,
   DEFAULT_DOCKING_STATION,
   DOCK_BACKSTOP_HALF,
   DOCK_SENSOR_HALF,
@@ -22,6 +24,7 @@ import {
   type TerrainKind,
   type TerrainZone,
 } from './arenaConfig';
+import { getArenaGroundFriction } from './arenaRealism';
 
 export {
   ARENA_GRABBABLES,
@@ -31,8 +34,10 @@ export {
   type ArenaConfig,
   type ArenaGrabbable,
   type ArenaMode,
+  type ArenaRealismConfig,
   createDefaultArenaConfig,
   DEFAULT_ARENA_CONFIG,
+  DEFAULT_ARENA_REALISM,
   DEFAULT_DOCKING_STATION,
   type DockingStationSpec,
   getTerrainZoneAt,
@@ -90,9 +95,10 @@ export function createArenaWorld(
 
   // Ground floor
   const groundBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+  const groundFriction = getArenaGroundFriction(mode, cfg.realism);
   const groundCol = rapier.ColliderDesc.cuboid(3, 0.05, 3)
     .setTranslation(0, -0.05, 0)
-    .setFriction(1.0)
+    .setFriction(groundFriction)
     .setFrictionCombineRule(rapier.CoefficientCombineRule.Min);
   world.createCollider(groundCol, groundBody);
 

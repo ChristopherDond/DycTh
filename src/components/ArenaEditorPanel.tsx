@@ -1,7 +1,9 @@
 import {
   type ArenaConfig,
   type ArenaGrabbable,
+  type ArenaRealismConfig,
   createDefaultArenaConfig,
+  DEFAULT_ARENA_REALISM,
   DEFAULT_DOCKING_STATION,
   type ObstacleBox,
   type RampSpec,
@@ -155,6 +157,69 @@ export function ArenaEditorPanel({
                   <Button size="xs" onClick={() => updateDock({ position: [dock.position[0], dock.position[1], +(dock.position[2] - 0.1).toFixed(2)] })} className="px-1.5 py-0.5 text-[10px]">↓</Button>
                   <Button size="xs" onClick={() => updateDock({ rotationY: +(dock.rotationY - (5 * Math.PI) / 180).toFixed(4) })} title={tr('Girar -5°', 'Rotate -5°')} className="px-1 py-0.5 text-[10px]">-5°</Button>
                   <Button size="xs" onClick={() => updateDock({ rotationY: +(dock.rotationY + (5 * Math.PI) / 180).toFixed(4) })} title={tr('Girar +5°', 'Rotate +5°')} className="px-1 py-0.5 text-[10px]">+5°</Button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Realistic physics & sensor imperfections (opt-in) */}
+      <div className="flex flex-col gap-1 px-2 py-1.5 rounded-md bg-surface-base border border-border-subtle">
+        <label className="flex items-center justify-between gap-1 cursor-pointer">
+          <span className="text-text-secondary text-[11px] font-medium">
+            {tr('Física e sensores realistas', 'Realistic physics & sensors')}
+          </span>
+          <input
+            type="checkbox"
+            checked={Boolean(arenaConfig.realism?.enabled)}
+            onChange={(e) =>
+              onChange({
+                ...arenaConfig,
+                realism: {
+                  ...DEFAULT_ARENA_REALISM,
+                  ...arenaConfig.realism,
+                  enabled: e.target.checked,
+                },
+              })
+            }
+          />
+        </label>
+        {arenaConfig.realism?.enabled && (() => {
+          const r: ArenaRealismConfig = { ...DEFAULT_ARENA_REALISM, ...arenaConfig.realism };
+          const updateRealism = (patch: Partial<ArenaRealismConfig>) =>
+            onChange({ ...arenaConfig, realism: { ...r, ...patch } });
+          return (
+            <div className="flex flex-col gap-1 pt-0.5 text-[10.5px]">
+              <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                <span>{tr('Ruído + eco rasante HC-SR04', 'HC-SR04 noise + grazing dropout')}</span>
+                <input
+                  type="checkbox"
+                  checked={r.hcsr04Noise ?? true}
+                  onChange={(e) => updateRealism({ hcsr04Noise: e.target.checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                <span>{tr('Deslizamento das rodas', 'Wheel slip (lower grip)')}</span>
+                <input
+                  type="checkbox"
+                  checked={r.wheelSlip ?? true}
+                  onChange={(e) => updateRealism({ wheelSlip: e.target.checked })}
+                />
+              </label>
+              <div className="flex items-center justify-between gap-1 text-slate-300">
+                <span>{tr('Assimetria motores', 'Motor mismatch')}</span>
+                <div className="flex gap-0.5">
+                  {[0, 2, 4, 8].map((pct) => (
+                    <Button
+                      key={pct}
+                      size="xs"
+                      onClick={() => updateRealism({ motorMismatchPct: pct })}
+                      className={`px-1.5 py-0.5 text-[10px] ${(r.motorMismatchPct ?? 4) === pct ? 'bg-accent-solid text-white' : ''}`}
+                    >
+                      ±{pct}%
+                    </Button>
+                  ))}
                 </div>
               </div>
             </div>

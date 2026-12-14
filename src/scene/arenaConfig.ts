@@ -45,12 +45,25 @@ export interface DockingStationSpec {
   smoothFriction?: number; // default 0.06
 }
 
+export interface ArenaRealismConfig {
+  enabled: boolean;
+  /** Gaussian range jitter + grazing-angle specular dropout on HC-SR04 */
+  hcsr04Noise?: boolean;
+  /** Lower floor/tire friction so aggressive turns visibly slip */
+  wheelSlip?: boolean;
+  /** Deterministic left/right DC motor gain asymmetry in percent (0..15) */
+  motorMismatchPct?: number;
+  /** Seed for reproducible PRNG noise and motor asymmetry */
+  seed?: number;
+}
+
 export interface ArenaConfig {
   obstacles: ObstacleBox[];
   terrains: TerrainZone[];
   ramps: RampSpec[];
   grabbables: ArenaGrabbable[];
   dockingStation?: DockingStationSpec | null;
+  realism?: ArenaRealismConfig;
 }
 
 export type ArenaMode = 'obstacles' | 'line-track';
@@ -160,6 +173,14 @@ export const DEFAULT_DOCKING_STATION: DockingStationSpec = {
   rotationY: 0,
   smoothApproach: true,
   smoothFriction: 0.06,
+};
+
+export const DEFAULT_ARENA_REALISM: Required<ArenaRealismConfig> = {
+  enabled: false,
+  hcsr04Noise: true,
+  wheelSlip: true,
+  motorMismatchPct: 4,
+  seed: 1337,
 };
 
 export const DOCK_BACKSTOP_HALF = [0.17, 0.07, 0.02] as const;

@@ -133,6 +133,15 @@ const arenaConfigSchema = z.object({
     })
     .nullable()
     .optional(),
+  realism: z
+    .object({
+      enabled: z.boolean(),
+      hcsr04Noise: z.boolean().optional(),
+      wheelSlip: z.boolean().optional(),
+      motorMismatchPct: z.number().min(0).max(15).optional(),
+      seed: z.number().int().min(0).max(2_147_483_647).optional(),
+    })
+    .optional(),
 });
 
 export const projectSchema = z

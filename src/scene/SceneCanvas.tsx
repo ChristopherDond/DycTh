@@ -458,6 +458,7 @@ export function SceneCanvas({
                   resetCounter={resetCounter}
                   arenaMode={arenaMode}
                   arenaTerrains={activeArena.terrains}
+                  arenaRealism={activeArena.realism}
                   dockRig={rapierState.dockRig}
                   onDockStateChange={setDockState}
                 />
@@ -469,6 +470,7 @@ export function SceneCanvas({
                     resetCounter={resetCounter}
                     stepWorldSelf={!hasChassis}
                     running={telemetry.running}
+                    bridge={bridge}
                   />
                 )}
                 {arenaMode === 'obstacles' && armComp && (

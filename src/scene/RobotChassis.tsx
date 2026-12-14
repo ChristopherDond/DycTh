@@ -9,7 +9,14 @@ import { computeDcMotorDrive } from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { DockContactSample, ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
-import { type ArenaMode, getTerrainZoneAt, type TerrainZone } from './arenaConfig';
+import { type ArenaMode, type ArenaRealismConfig, getTerrainZoneAt, type TerrainZone } from './arenaConfig';
+import {
+  applyHcsr04Realism,
+  computeWheelMotorGains,
+  createSeededRng,
+  getChassisWheelFriction,
+  resolveArenaRealism,
+} from './arenaRealism';
 import {
   type DockingContactState,
   type DockingPhysicsRig,
@@ -99,6 +106,7 @@ export function createChassisPhysics(
     startX?: number;
     startZ?: number;
     startYawRad?: number;
+    realism?: ArenaRealismConfig;
   } = {},
 ): ChassisPhysicsBodies {
   const drive = opts.drive ?? '2wd';
@@ -137,7 +145,7 @@ export function createChassisPhysics(
     );
   }
 
-  const wheelFriction = drive === 'tracked' ? 2.4 : 1.5;
+  const wheelFriction = getChassisWheelFriction(drive, opts.realism);
   const wheelZPositions = drive === '2wd' ? [0.03] : [0.075, -0.075];
 
   const makeWheel = (xOffset: number, zOffset: number) => {
@@ -199,6 +207,7 @@ interface RobotChassisProps {
   resetCounter: number;
   arenaMode: ArenaMode;
   arenaTerrains?: TerrainZone[];
+  arenaRealism?: ArenaRealismConfig;
   dockRig?: DockingPhysicsRig | null;
   onDockStateChange?: (state: DockingContactState) => void;
 }
@@ -214,6 +223,7 @@ export function RobotChassis({
   resetCounter,
   arenaMode,
   arenaTerrains,
+  arenaRealism,
   dockRig = null,
   onDockStateChange,
 }: RobotChassisProps) {
@@ -242,6 +252,10 @@ export function RobotChassis({
   const chassisDrive: ChassisDriveMode = chassisComp?.props?.chassisDrive ?? '2wd';
 
   const bodiesRef = useRef<ChassisPhysicsBodies | null>(null);
+  const resolvedRealism = useMemo(() => resolveArenaRealism(arenaRealism), [arenaRealism]);
+  const motorGains = useMemo(() => computeWheelMotorGains(arenaRealism), [arenaRealism]);
+  const rngRef = useRef<() => number>(createSeededRng(resolvedRealism.seed));
+  const wheelSlipActive = resolvedRealism.enabled && resolvedRealism.wheelSlip;
 
   const rayGeom = useMemo(() => {
     const geom = new THREE.BufferGeometry();
@@ -275,14 +289,16 @@ export function RobotChassis({
     leftAngleRef.current = 0;
     rightAngleRef.current = 0;
     lastDockKeyRef.current = '';
+    rngRef.current = createSeededRng(resolvedRealism.seed);
     bridge.clearPendingPhysics();
     bodiesRef.current = createChassisPhysics(rapier, world, {
       drive: chassisDrive,
       payloadMassKg,
+      realism: arenaRealism,
     });
 
     return cleanup;
-  }, [rapier, world, resetCounter, chassisDrive]);
+  }, [rapier, world, resetCounter, chassisDrive, wheelSlipActive, resolvedRealism.seed]);
 
   useEffect(() => {
     const bodies = bodiesRef.current;
@@ -324,8 +340,18 @@ export function RobotChassis({
       const supplyVoltage = snap.robotBindings?.supplyVoltage ?? 0;
       const totalMassKg = (chassisDrive === '2wd' ? 0.95 : 1.25) + payloadMassKg;
       const tractionBoost = chassisDrive === 'tracked' ? 1.15 : 1.0;
-      const leftDrive = computeDcMotorDrive(cmd.left, supplyVoltage, totalMassKg, zone?.rollingDragFactor);
-      const rightDrive = computeDcMotorDrive(cmd.right, supplyVoltage, totalMassKg, zone?.rollingDragFactor);
+      const leftDrive = computeDcMotorDrive(
+        Math.max(-1, Math.min(1, cmd.left * motorGains.leftGain)),
+        supplyVoltage,
+        totalMassKg,
+        zone?.rollingDragFactor,
+      );
+      const rightDrive = computeDcMotorDrive(
+        Math.max(-1, Math.min(1, cmd.right * motorGains.rightGain)),
+        supplyVoltage,
+        totalMassKg,
+        zone?.rollingDragFactor,
+      );
       for (const lj of leftJoints) {
         lj.configureMotorVelocity(leftDrive.targetOmega, leftDrive.dampingFactor * tractionBoost);
       }
@@ -415,8 +441,20 @@ export function RobotChassis({
         { x: tmpOrigin.x, y: tmpOrigin.y, z: tmpOrigin.z },
         { x: tmpForward.x, y: tmpForward.y, z: tmpForward.z },
       );
-      const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
-      const distanceM = hit ? hit.timeOfImpact : null;
+      let rawDistanceM: number | null = null;
+      let incidenceCosAbs: number | null = null;
+      if (resolvedRealism.enabled && resolvedRealism.hcsr04Noise) {
+        const hitNormal = world.castRayAndGetNormal(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
+        if (hitNormal) {
+          rawDistanceM = hitNormal.timeOfImpact;
+          const n = hitNormal.normal;
+          incidenceCosAbs = Math.abs(n.x * tmpForward.x + n.y * tmpForward.y + n.z * tmpForward.z);
+        }
+      } else {
+        const hit = world.castRay(ray, RAY_MAX_M, true, undefined, undefined, undefined, chassis);
+        rawDistanceM = hit ? hit.timeOfImpact : null;
+      }
+      const distanceM = applyHcsr04Realism(rawDistanceM, incidenceCosAbs, rngRef.current, arenaRealism);
       const visualDist = distanceM ?? RAY_MAX_M;
 
       const posAttr = rayGeom.getAttribute('position') as THREE.BufferAttribute;
