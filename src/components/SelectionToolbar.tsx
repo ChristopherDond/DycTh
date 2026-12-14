@@ -61,7 +61,7 @@ export function SelectionToolbar({
     <div
       role="toolbar"
       aria-label={tr('Ações da seleção', 'Selection actions')}
-      className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-base/95 border border-accent shadow-[0_8px_24px_rgba(2,6,23,0.6)] text-text-primary text-xs"
+      className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 max-w-[96%] px-2.5 py-1.5 rounded-lg bg-surface-base/95 border border-accent shadow-[0_8px_24px_rgba(2,6,23,0.6)] text-text-primary text-xs"
     >
       {isMultiSelect ? (
         <>
@@ -136,7 +136,7 @@ export function SelectionToolbar({
         </>
       ) : selectedWire ? (
         <>
-          <span className="font-semibold text-accent pr-1">
+          <span className="font-semibold text-accent pr-1 whitespace-nowrap shrink-0">
             {tr('Fio', 'Wire')} {selectedWire.fromPinId} ↔ {selectedWire.toPinId}
           </span>
           {onUpdateWire && (

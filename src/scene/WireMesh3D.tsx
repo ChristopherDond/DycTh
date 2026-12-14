@@ -119,7 +119,12 @@ export function WireMesh3D({
 
       {/* Discrete tooltip above selected wire, or compact always-visible bus label badge */}
       {selected ? (
-        <Html position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.012, routeInfo.midPt[2]]} center distanceFactor={0.65}>
+        <Html
+          position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.012, routeInfo.midPt[2]]}
+          center
+          distanceFactor={0.65}
+          zIndexRange={[10, 0]}
+        >
           <div
             style={{
               background: 'rgba(15, 23, 42, 0.94)',
@@ -143,6 +148,7 @@ export function WireMesh3D({
           position={[routeInfo.midPt[0], routeInfo.midPt[1] + 0.01, routeInfo.midPt[2]]}
           center
           distanceFactor={0.65}
+          zIndexRange={[10, 0]}
         >
           <div
             style={{

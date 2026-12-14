@@ -36,8 +36,9 @@ export function Note3DMesh({
   const [draftColor, setDraftColor] = useState(note.color ?? NOTE_COLORS[0]);
 
   const pos = resolveNoteWorldPosition(note, components);
+  const cardPos: [number, number, number] = [pos[0], pos[1] + 0.014, pos[2]];
   const bottomY = Math.max(0, pos[1] - 0.025);
-  const stemHeight = Math.max(0.004, pos[1] - bottomY);
+  const stemHeight = Math.max(0.004, cardPos[1] - bottomY);
   const stemMidY = bottomY + stemHeight / 2;
   const cardBg = editing ? draftColor : (note.color ?? NOTE_COLORS[0]);
 
@@ -66,7 +67,7 @@ export function Note3DMesh({
         <meshStandardMaterial color={cardBg} roughness={0.4} />
       </mesh>
 
-      <Html position={pos} center distanceFactor={0.65} zIndexRange={[15, 0]}>
+      <Html position={cardPos} center distanceFactor={0.65} zIndexRange={[15, 0]}>
         {editing ? (
           <div
             role="dialog"
@@ -219,10 +220,12 @@ export function Note3DMesh({
               fontSize: 10.5,
               fontWeight: 600,
               lineHeight: 1.3,
-              maxWidth: 165,
+              width: 'max-content',
+              minWidth: 44,
+              maxWidth: 180,
               textAlign: 'left',
               whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
+              overflowWrap: 'break-word',
               cursor: 'pointer',
               boxShadow: '0 4px 12px rgba(2, 6, 23, 0.4)',
             }}

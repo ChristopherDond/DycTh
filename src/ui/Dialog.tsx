@@ -40,7 +40,8 @@ export function Dialog({ open, onClose, title, children, className }: DialogProp
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          'w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-xl border border-border-strong bg-surface-base p-4 shadow-2xl text-text-primary',
+          'w-full max-h-[85vh] overflow-y-auto rounded-xl border border-border-strong bg-surface-base p-4 shadow-2xl text-text-primary',
+          !/\bmax-w-/.test(className ?? '') && 'max-w-lg',
           className,
         )}
       >
