@@ -143,6 +143,8 @@ export interface WireConnection {
   color: string;
   /** Optional 3D routing mode: 'curved' (default) or 'orthogonal' 90-degree */
   routeStyle?: WireRouteStyle;
+  /** Optional parallel routing lane offset (-8..8) assigned by Organize Wires */
+  routeLane?: number;
   /** Optional bus/signal label shown above wire (e.g. "I2C SDA", "5V") */
   label?: string;
 }

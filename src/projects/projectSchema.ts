@@ -107,6 +107,7 @@ const wireSchema = z.object({
   toPinId: id,
   color: hexColor,
   routeStyle: z.enum(['curved', 'orthogonal']).optional(),
+  routeLane: z.number().int().min(-8).max(8).optional(),
   label: z.string().max(48).optional(),
 });
 

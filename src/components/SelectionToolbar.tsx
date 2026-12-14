@@ -6,12 +6,15 @@ import { Button, cn } from '../ui';
 
 interface SelectionToolbarProps {
   selectedComponent: PlacedComponent | null;
+  selectedComponentIds?: string[];
   selectedWire: WireConnection | null;
   onRotate: (id: string) => void;
   onDuplicate: (id: string) => void;
   onDeleteComponent: (id: string) => void;
+  onDeleteSelectedComponents?: (ids: string[]) => void;
   onUpdateWire?: (id: string, patch: Partial<WireConnection>) => void;
   onDeleteWire: (id: string) => void;
+  onOrganizeWires?: () => void;
 }
 
 const WIRE_SWATCHES = [
@@ -25,12 +28,15 @@ const WIRE_SWATCHES = [
 
 export function SelectionToolbar({
   selectedComponent,
+  selectedComponentIds = [],
   selectedWire,
   onRotate,
   onDuplicate,
   onDeleteComponent,
+  onDeleteSelectedComponents,
   onUpdateWire,
   onDeleteWire,
+  onOrganizeWires,
 }: SelectionToolbarProps) {
   const { tr } = useI18n();
   const [labelDraft, setLabelDraft] = useState(selectedWire?.label ?? '');
@@ -48,7 +54,8 @@ export function SelectionToolbar({
     }
   };
 
-  if (!selectedComponent && !selectedWire) return null;
+  const isMultiSelect = selectedComponentIds.length > 1;
+  if (!isMultiSelect && !selectedComponent && !selectedWire) return null;
 
   return (
     <div
@@ -56,7 +63,37 @@ export function SelectionToolbar({
       aria-label={tr('Ações da seleção', 'Selection actions')}
       className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-base/95 border border-accent shadow-[0_8px_24px_rgba(2,6,23,0.6)] text-text-primary text-xs"
     >
-      {selectedComponent ? (
+      {isMultiSelect ? (
+        <>
+          <span className="font-semibold text-accent pr-1 whitespace-nowrap">
+            {tr(
+              `${selectedComponentIds.length} peças selecionadas`,
+              `${selectedComponentIds.length} parts selected`,
+            )}
+          </span>
+          {onOrganizeWires && (
+            <Button
+              size="xs"
+              onClick={onOrganizeWires}
+              title={tr('Recalcular rotas e separar vias paralelas dos fios selecionados', 'Recalculate routes and separate parallel lanes for selected wires')}
+              className="text-[11.5px]"
+            >
+              {tr('Organizar fios', 'Organize wires')}
+            </Button>
+          )}
+          {onDeleteSelectedComponents && (
+            <Button
+              variant="danger"
+              size="xs"
+              onClick={() => onDeleteSelectedComponents(selectedComponentIds)}
+              title={tr('Excluir peças selecionadas e seus fios (Delete)', 'Delete selected parts and their wires (Delete)')}
+              className="gap-1.5 text-[11.5px]"
+            >
+              {tr('Excluir grupo', 'Delete group')} <kbd className="text-[10px] text-white">Del</kbd>
+            </Button>
+          )}
+        </>
+      ) : selectedComponent ? (
         <>
           <span className="font-semibold text-accent pr-1 max-w-[160px] truncate">
             {selectedComponent.label}
@@ -77,6 +114,16 @@ export function SelectionToolbar({
           >
             {tr('Duplicar', 'Duplicate')} <kbd className="text-[10px] text-text-muted">Ctrl+D</kbd>
           </Button>
+          {onOrganizeWires && (
+            <Button
+              size="xs"
+              onClick={onOrganizeWires}
+              title={tr('Organizar fios ligados a esta peça', 'Organize wires attached to this part')}
+              className="text-[11.5px]"
+            >
+              {tr('Organizar fios', 'Organize wires')}
+            </Button>
+          )}
           <Button
             variant="danger"
             size="xs"
@@ -106,6 +153,16 @@ export function SelectionToolbar({
               >
                 {selectedWire.routeStyle === 'orthogonal' ? tr('Curvo', 'Curved') : '90°'}
               </Button>
+              {onOrganizeWires && (
+                <Button
+                  size="xs"
+                  onClick={onOrganizeWires}
+                  title={tr('Organizar este fio automaticamente', 'Auto-organize this wire')}
+                  className="text-[11.5px]"
+                >
+                  {tr('Organizar fios', 'Organize wires')}
+                </Button>
+              )}
               <div className="flex gap-1" role="group" aria-label={tr('Cor do fio', 'Wire color')}>
                 {WIRE_SWATCHES.map((swatch) => {
                   const colorLabel = tr(swatch.labelPt, swatch.labelEn);

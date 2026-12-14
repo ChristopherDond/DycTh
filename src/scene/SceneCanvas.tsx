@@ -26,6 +26,7 @@ import type { DockingContactState, DockingPhysicsRig } from './PhysicsWorld';
 import type { RobotAssemblySpec } from './robotAssembly';
 import { createTrackCanvas } from './lineTrack';
 import { PendingWireStart, WorkbenchScene } from './WorkbenchScene';
+import { findComponentsInScreenRect, type ScreenRect } from './workbenchSelection';
 
 const RobotChassis = lazy(() =>
   import('./RobotChassis').then((m) => ({ default: m.RobotChassis })),
@@ -55,14 +56,24 @@ interface SceneCanvasProps {
   robotAssembly?: RobotAssemblySpec | null;
   workbenchPhysics?: boolean;
   selectedComponentId: string | null;
+  selectedComponentIds?: string[];
   selectedWireId: string | null;
+  boxSelectMode?: boolean;
+  cameraPresetRequest?: { preset: 'perspective' | 'top'; seq: number };
   highlightedIds?: string[];
   highlightedTarget?: { componentType?: ComponentType; pinId?: string } | null;
   pendingWireStart: PendingWireStart | null;
   wireColor: string;
-  onSelectComponent: (id: string | null) => void;
+  onSelectComponent: (id: string | null, shiftKey?: boolean) => void;
+  onBoxSelectComponents?: (ids: string[]) => void;
   onSelectWire: (id: string | null) => void;
   onMoveComponent: (id: string, pos: [number, number, number]) => void;
+  onMoveSelectedComponents?: (
+    selectedIds: string[],
+    deltaX: number,
+    deltaZ: number,
+    baseComponents: PlacedComponent[],
+  ) => void;
   onDragStart?: () => void;
   onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
@@ -131,6 +142,31 @@ function ThumbnailCaptureBridge({
   return null;
 }
 
+function ProjectPointBridge({
+  projectRef,
+}: {
+  projectRef: React.MutableRefObject<
+    ((pos: [number, number, number]) => { x: number; y: number } | null) | null
+  >;
+}) {
+  const { camera, size } = useThree();
+  useEffect(() => {
+    const vec = new THREE.Vector3();
+    projectRef.current = (pos: [number, number, number]) => {
+      vec.set(pos[0], pos[1], pos[2]).project(camera);
+      if (vec.z < -1 || vec.z > 1) return null;
+      return {
+        x: (vec.x + 1) * 0.5 * size.width,
+        y: (1 - vec.y) * 0.5 * size.height,
+      };
+    };
+    return () => {
+      projectRef.current = null;
+    };
+  }, [camera, size.width, size.height, projectRef]);
+  return null;
+}
+
 export function SceneCanvas({
   viewMode,
   components,
@@ -143,14 +179,19 @@ export function SceneCanvas({
   robotAssembly = null,
   workbenchPhysics = false,
   selectedComponentId,
+  selectedComponentIds = [],
   selectedWireId,
+  boxSelectMode = false,
+  cameraPresetRequest,
   highlightedIds = [],
   highlightedTarget = null,
   pendingWireStart,
   wireColor,
   onSelectComponent,
+  onBoxSelectComponents,
   onSelectWire,
   onMoveComponent,
+  onMoveSelectedComponents,
   onDragStart,
   onDragEnd,
   onPinClick,
@@ -166,9 +207,76 @@ export function SceneCanvas({
 }: SceneCanvasProps) {
   const { tr } = useI18n();
   const [dragging, setDragging] = useState(false);
+  const [boxPointerActive, setBoxPointerActive] = useState(false);
+  const [boxRect, setBoxRect] = useState<ScreenRect | null>(null);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const projectPointRef = useRef<
+    ((pos: [number, number, number]) => { x: number; y: number } | null) | null
+  >(null);
+  const boxDragRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    rectLeft: number;
+    rectTop: number;
+    moved: boolean;
+    rect: ScreenRect;
+  } | null>(null);
+  const componentsRef = useRef(components);
+  componentsRef.current = components;
+  const onBoxSelectRef = useRef(onBoxSelectComponents);
+  onBoxSelectRef.current = onBoxSelectComponents;
+
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('perspective');
   const [cameraPresetSeq, setCameraPresetSeq] = useState(0);
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
+
+  useEffect(() => {
+    if (!cameraPresetRequest || cameraPresetRequest.seq === 0) return;
+    setCameraPreset(cameraPresetRequest.preset);
+    setCameraPresetSeq((n) => n + 1);
+  }, [cameraPresetRequest]);
+
+  useEffect(() => {
+    if (!boxPointerActive) return;
+    const onWinMove = (ev: PointerEvent) => {
+      const drag = boxDragRef.current;
+      if (!drag) return;
+      const dist = Math.hypot(ev.clientX - drag.startClientX, ev.clientY - drag.startClientY);
+      const nextRect: ScreenRect = {
+        x1: drag.rect.x1,
+        y1: drag.rect.y1,
+        x2: ev.clientX - drag.rectLeft,
+        y2: ev.clientY - drag.rectTop,
+      };
+      drag.rect = nextRect;
+      if (dist > 6) {
+        drag.moved = true;
+        setBoxRect(nextRect);
+      }
+    };
+    const finishBoxDrag = () => {
+      const drag = boxDragRef.current;
+      boxDragRef.current = null;
+      setBoxPointerActive(false);
+      setBoxRect(null);
+      if (drag?.moved && projectPointRef.current && onBoxSelectRef.current) {
+        const matched = findComponentsInScreenRect(
+          drag.rect,
+          componentsRef.current,
+          projectPointRef.current,
+        );
+        onBoxSelectRef.current(matched);
+      }
+    };
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', finishBoxDrag);
+    window.addEventListener('pointercancel', finishBoxDrag);
+    return () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', finishBoxDrag);
+      window.removeEventListener('pointercancel', finishBoxDrag);
+    };
+  }, [boxPointerActive]);
   const arenaMode: ArenaMode = viewMode === 'line-track' ? 'line-track' : 'obstacles';
   const activeArena = arenaConfig ?? DEFAULT_ARENA_CONFIG;
   const armComp = useMemo(() => components.find((c) => c.type === 'robot_arm_3dof') ?? null, [components]);
@@ -252,7 +360,36 @@ export function SceneCanvas({
     viewMode === 'workbench' ? [0, 0.34, 0.24] : [1.8, 1.8, 2.2];
 
   return (
-    <div style={{ flex: 1, height: '100%', position: 'relative', background: '#0b1120', touchAction: 'none' }}>
+    <div
+      ref={wrapperRef}
+      onPointerDownCapture={(e) => {
+        if (viewMode !== 'workbench' || e.button !== 0 || pendingWireStart) return;
+        if (!e.shiftKey && !boxSelectMode) return;
+        if (!(e.target instanceof HTMLCanvasElement)) return;
+        const bounds = wrapperRef.current?.getBoundingClientRect();
+        if (!bounds) return;
+        const x1 = e.clientX - bounds.left;
+        const y1 = e.clientY - bounds.top;
+        boxDragRef.current = {
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          rectLeft: bounds.left,
+          rectTop: bounds.top,
+          moved: false,
+          rect: { x1, y1, x2: x1, y2: y1 },
+        };
+        if (orbitRef.current) orbitRef.current.enabled = false;
+        setBoxPointerActive(true);
+      }}
+      style={{
+        flex: 1,
+        height: '100%',
+        position: 'relative',
+        background: '#0b1120',
+        touchAction: 'none',
+        cursor: viewMode === 'workbench' && boxSelectMode ? 'crosshair' : undefined,
+      }}
+    >
       <Canvas
         key={viewMode === 'workbench' ? 'cam-wb' : 'cam-arena'}
         shadows
@@ -261,6 +398,7 @@ export function SceneCanvas({
       >
         <color attach="background" args={['#0b1120']} />
         {captureThumbnailRef && <ThumbnailCaptureBridge captureRef={captureThumbnailRef} />}
+        {viewMode === 'workbench' && <ProjectPointBridge projectRef={projectPointRef} />}
         <ambientLight intensity={0.45} />
         <directionalLight
           position={viewMode === 'workbench' ? [0.4, 0.85, 0.5] : [4, 6, 3]}
@@ -287,7 +425,9 @@ export function SceneCanvas({
               telemetry={telemetry}
               bridge={bridge}
               selectedComponentId={selectedComponentId}
+              selectedComponentIds={selectedComponentIds}
               selectedWireId={selectedWireId}
+              boxSelectMode={boxSelectMode}
               highlightedIds={highlightedIds}
               highlightedTarget={highlightedTarget}
               pendingWireStart={pendingWireStart}
@@ -295,6 +435,7 @@ export function SceneCanvas({
               onSelectComponent={onSelectComponent}
               onSelectWire={onSelectWire}
               onMoveComponent={onMoveComponent}
+              onMoveSelectedComponents={onMoveSelectedComponents}
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
               onPinClick={onPinClick}
@@ -573,13 +714,27 @@ export function SceneCanvas({
         <OrbitControls
           ref={orbitRef}
           makeDefault
-          enabled={!dragging}
+          enabled={!dragging && !boxPointerActive}
           touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
           maxPolarAngle={Math.PI / 2 - 0.04}
           minDistance={viewMode === 'workbench' ? 0.08 : 0.5}
           maxDistance={viewMode === 'workbench' ? 1.4 : 12}
         />
       </Canvas>
+
+      {/* Box Select Marquee Overlay */}
+      {boxRect && (
+        <div
+          aria-hidden="true"
+          className="absolute z-20 border border-accent bg-accent/15 pointer-events-none rounded-[2px]"
+          style={{
+            left: Math.min(boxRect.x1, boxRect.x2),
+            top: Math.min(boxRect.y1, boxRect.y2),
+            width: Math.abs(boxRect.x2 - boxRect.x1),
+            height: Math.abs(boxRect.y2 - boxRect.y1),
+          }}
+        />
+      )}
 
       {/* Live Docking Station Contact Telemetry */}
       {viewMode !== 'workbench' && activeArena.dockingStation && dockState && (

@@ -33,10 +33,14 @@ export function WireMesh3D({
     const p1 = getPinWorldPos(fromComp, wire.fromPinId);
     const p2 = getPinWorldPos(toComp, wire.toPinId);
     const style = wire.routeStyle ?? 'curved';
-    const points = computeWireRoute(p1, p2, obstacles, style, [
-      wire.fromComponentId,
-      wire.toComponentId,
-    ]);
+    const points = computeWireRoute(
+      p1,
+      p2,
+      obstacles,
+      style,
+      [wire.fromComponentId, wire.toComponentId],
+      wire.routeLane ?? 0,
+    );
     const vectors = points.map((pt) => new THREE.Vector3(...pt));
     const midPt = points[Math.floor(points.length / 2)] ?? p1;
     const lengthMm = computeRouteLengthMm(points);

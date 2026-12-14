@@ -33,14 +33,22 @@ interface WorkbenchSceneProps {
   telemetry: SimTelemetry;
   bridge: SimBridge;
   selectedComponentId: string | null;
+  selectedComponentIds?: string[];
   selectedWireId: string | null;
+  boxSelectMode?: boolean;
   highlightedIds?: string[];
   highlightedTarget?: { componentType?: ComponentType; pinId?: string } | null;
   pendingWireStart: PendingWireStart | null;
   wireColor: string;
-  onSelectComponent: (id: string | null) => void;
+  onSelectComponent: (id: string | null, shiftKey?: boolean) => void;
   onSelectWire: (id: string | null) => void;
   onMoveComponent: (id: string, position: [number, number, number]) => void;
+  onMoveSelectedComponents?: (
+    selectedIds: string[],
+    deltaX: number,
+    deltaZ: number,
+    baseComponents: PlacedComponent[],
+  ) => void;
   onDragStart?: () => void;
   onDragEnd?: (moved: boolean) => void;
   onPinClick: (componentId: string, pinId: string) => void;
@@ -65,7 +73,9 @@ export function WorkbenchScene({
   telemetry,
   bridge,
   selectedComponentId,
+  selectedComponentIds = [],
   selectedWireId,
+  boxSelectMode = false,
   highlightedIds = [],
   highlightedTarget = null,
   pendingWireStart,
@@ -73,6 +83,7 @@ export function WorkbenchScene({
   onSelectComponent,
   onSelectWire,
   onMoveComponent,
+  onMoveSelectedComponents,
   onDragStart,
   onDragEnd,
   onPinClick,
@@ -89,7 +100,16 @@ export function WorkbenchScene({
   const { camera, gl } = useThree();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [pointerPressed, setPointerPressed] = useState(false);
-  const pendingDragRef = useRef<{ id: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const pendingDragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    wasInMultiSelect: boolean;
+    groupIds: string[];
+    startWorldXZ: [number, number] | null;
+    baseComponents: PlacedComponent[] | null;
+  } | null>(null);
   const wireDragRef = useRef<PinPressState | null>(null);
   const [isWirePressing, setIsWirePressing] = useState(false);
   const suppressClickRef = useRef(false);
@@ -180,6 +200,22 @@ export function WorkbenchScene({
       return;
     }
     if (draggingId) {
+      const pending = pendingDragRef.current;
+      if (
+        pending &&
+        pending.groupIds.length > 1 &&
+        pending.baseComponents &&
+        onMoveSelectedComponents
+      ) {
+        if (!pending.startWorldXZ) {
+          pending.startWorldXZ = [pt.x, pt.z];
+        }
+        const dx = pt.x - pending.startWorldXZ[0];
+        const dz = pt.z - pending.startWorldXZ[1];
+        onMoveSelectedComponents(pending.groupIds, dx, dz, pending.baseComponents);
+        return;
+      }
+
       const comp = components.find((c) => c.id === draggingId);
       if (!comp) return;
       const clampedX = Math.max(-0.26, Math.min(0.26, pt.x));
@@ -233,11 +269,13 @@ export function WorkbenchScene({
       if (pending) {
         if (pending.moved) {
           scheduleClickUnsuppress();
+        } else if (pending.wasInMultiSelect) {
+          onSelectComponent(pending.id, false);
         }
         onDragEnd?.(pending.moved);
       }
     }
-  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onHoverPinTarget, onDraggingChange, onDragEnd, scheduleClickUnsuppress]);
+  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onHoverPinTarget, onDraggingChange, onDragEnd, onSelectComponent, scheduleClickUnsuppress]);
 
   useEffect(() => {
     if (!pointerPressed && !isDragging) return;
@@ -396,24 +434,46 @@ export function WorkbenchScene({
       {components.map((comp) => {
         const matchesTargetType = Boolean(highlightedTarget?.componentType && comp.type === highlightedTarget.componentType);
         const isHighlighted = highlightedIds.includes(comp.id) || matchesTargetType;
+        const isSelected = selectedComponentId === comp.id || selectedComponentIds.includes(comp.id);
         return (
           <PartMesh3D
             key={comp.id}
             component={comp}
             telemetry={telemetry}
             bridge={bridge}
-            selected={selectedComponentId === comp.id}
+            selected={isSelected}
             highlighted={isHighlighted}
             highlightedPinId={matchesTargetType ? highlightedTarget?.pinId : undefined}
             activeWirePinId={pendingWireStart?.componentId === comp.id ? pendingWireStart.pinId : undefined}
             wiringActive={Boolean(pendingWireStart)}
             draggingActive={isDragging}
-            onSelect={(id) => {
+            onSelect={(id, shiftKey) => {
+              if (boxSelectMode) return;
               onSelectWire(null);
-              onSelectComponent(id);
+              if (!shiftKey && selectedComponentIds.length > 1 && selectedComponentIds.includes(id)) {
+                return;
+              }
+              onSelectComponent(id, shiftKey);
             }}
             onStartDrag={(id, clientX, clientY) => {
-              pendingDragRef.current = { id, startX: clientX, startY: clientY, moved: false };
+              if (boxSelectMode) return;
+              const isGroupDrag = selectedComponentIds.length > 1 && selectedComponentIds.includes(id);
+              const projected = projectPointerToWirePlane(
+                clientX,
+                clientY,
+                gl.domElement.getBoundingClientRect(),
+                camera,
+              );
+              pendingDragRef.current = {
+                id,
+                startX: clientX,
+                startY: clientY,
+                moved: false,
+                wasInMultiSelect: isGroupDrag,
+                groupIds: isGroupDrag ? [...selectedComponentIds] : [id],
+                startWorldXZ: projected ? [projected[0], projected[2]] : null,
+                baseComponents: isGroupDrag ? components : null,
+              };
               setPointerPressed(true);
               onHoverPinTarget?.(null);
               onDraggingChange(true);

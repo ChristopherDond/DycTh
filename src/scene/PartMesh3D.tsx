@@ -22,7 +22,7 @@ interface PartMesh3DProps {
   activeWirePinId?: string;
   wiringActive: boolean;
   draggingActive?: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, shiftKey?: boolean) => void;
   onStartDrag: (id: string, clientX: number, clientY: number) => void;
   onPinPointerDown?: (componentId: string, pinId: string, clientX: number, clientY: number) => void;
   onPinPointerUp?: (componentId: string, pinId: string) => void;
@@ -89,8 +89,8 @@ export function PartMesh3D({
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.intersections.some((hit) => Boolean(hit.object.userData?.isPinTarget))) return;
     e.stopPropagation();
-    onSelect(component.id);
-    if (!wiringActive && e.button === 0) {
+    onSelect(component.id, e.shiftKey);
+    if (!wiringActive && e.button === 0 && !e.shiftKey) {
       onStartDrag(component.id, e.clientX, e.clientY);
     }
   };

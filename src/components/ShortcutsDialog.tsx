@@ -8,10 +8,12 @@ export interface ShortcutItem {
 }
 
 export const SHORTCUT_ITEMS: readonly ShortcutItem[] = [
+  { keys: 'Ctrl + K', description: 'Abrir Paleta de Comandos (peças e ações)', descriptionEn: 'Open Command Palette (parts and actions)' },
+  { keys: 'Shift + Arrastar', description: 'Selecionar várias peças por caixa (ou Shift + Clique)', descriptionEn: 'Box-select multiple parts (or Shift + Click)' },
   { keys: '?', description: 'Abrir ou fechar este painel de atalhos', descriptionEn: 'Open or close this shortcuts panel' },
   { keys: 'R', description: 'Girar peça selecionada em 90°', descriptionEn: 'Rotate selected part by 90°' },
   { keys: 'Ctrl + D', description: 'Duplicar peça selecionada', descriptionEn: 'Duplicate selected part' },
-  { keys: 'Delete / Backspace', description: 'Excluir peça ou fio selecionado', descriptionEn: 'Delete selected part or wire' },
+  { keys: 'Delete / Backspace', description: 'Excluir peça, grupo ou fio selecionado', descriptionEn: 'Delete selected part, group, or wire' },
   { keys: 'Ctrl + Z', description: 'Desfazer última alteração', descriptionEn: 'Undo last change' },
   { keys: 'Ctrl + Y / Ctrl + Shift + Z', description: 'Refazer alteração desfeita', descriptionEn: 'Redo undone change' },
   { keys: 'Esc', description: 'Cancelar ligação de fio / captura 3D / limpar seleção', descriptionEn: 'Cancel wire routing / 3D probe capture / clear selection' },
@@ -44,7 +46,11 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
                 {isEn && item.descriptionEn ? item.descriptionEn : item.description}
               </span>
               <kbd className="px-1.5 py-0.5 rounded bg-surface-elevated border border-border-strong text-[11px] font-mono text-accent shrink-0">
-                {isEn && item.keys.includes('lista de peças') ? '↑ / ↓ (parts list)' : item.keys}
+                {isEn && item.keys.includes('lista de peças')
+                  ? '↑ / ↓ (parts list)'
+                  : isEn && item.keys === 'Shift + Arrastar'
+                    ? 'Shift + Drag'
+                    : item.keys}
               </kbd>
             </li>
           ))}

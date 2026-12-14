@@ -7,6 +7,7 @@ import {
   type WireRouteStyle,
 } from './catalog/components';
 import { ChallengeOverlay } from './components/ChallengeOverlay';
+import { CommandPalette } from './components/CommandPalette';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ControlPanel } from './components/ControlPanel';
 import { EnvironmentBar, type WorkbenchEnvironmentValues } from './components/EnvironmentBar';
@@ -35,6 +36,8 @@ import {
   SHARE_HASH_PREFIX,
 } from './projects/shareLink';
 import { findBreadboardPinContacts, snapComponentToBreadboards } from './scene/breadboardSnap';
+import { organizeWireRoutes } from './scene/wireRouting';
+import { deleteSelectedComponents, translateSelectedComponents } from './scene/workbenchSelection';
 import type { PendingWireStart } from './scene/WorkbenchScene';
 import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
@@ -125,6 +128,12 @@ export function App() {
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [schematicOpen, setSchematicOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [boxSelectMode, setBoxSelectMode] = useState(false);
+  const [cameraPresetRequest, setCameraPresetRequest] = useState<{
+    preset: 'perspective' | 'top';
+    seq: number;
+  }>({ preset: 'perspective', seq: 0 });
   const [inspectorState, setInspectorState] = useState(() => readInspectParam());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
@@ -164,7 +173,8 @@ export function App() {
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
-  const [selectedComponentId, setSelectedComponentId] = useState<string | null>('uno');
+  const [selectedComponentIds, setSelectedComponentIds] = useState<string[]>(['uno']);
+  const selectedComponentId = selectedComponentIds.length === 1 ? selectedComponentIds[0] : null;
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [pendingWireStart, setPendingWireStart] = useState<PendingWireStart | null>(null);
   const [wireColor, setWireColor] = useState<string>('#ef4444');
@@ -181,9 +191,28 @@ export function App() {
     });
   }, []);
 
+  const handleSelectComponent = useCallback((id: string | null, shiftKey = false) => {
+    if (!id) {
+      setSelectedComponentIds([]);
+      return;
+    }
+    if (shiftKey) {
+      setSelectedComponentIds((prev) =>
+        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+      );
+      return;
+    }
+    setSelectedComponentIds([id]);
+  }, []);
+
+  const handleBoxSelectComponents = useCallback((ids: string[]) => {
+    setSelectedComponentIds(ids);
+    if (ids.length > 0) setSelectedWireId(null);
+  }, []);
+
   const handleProjectLoaded = useCallback(
     (firstComponentId: string | null) => {
-      setSelectedComponentId(firstComponentId);
+      setSelectedComponentIds(firstComponentId ? [firstComponentId] : []);
       setSelectedWireId(null);
       setPendingWireStart(null);
       setHoverPin(null);
@@ -459,13 +488,15 @@ export function App() {
 
   // Keep selection valid after undo/redo or clear
   useEffect(() => {
-    if (selectedComponentId && !components.some((c) => c.id === selectedComponentId)) {
-      setSelectedComponentId(null);
-    }
+    const validIds = new Set(components.map((c) => c.id));
+    setSelectedComponentIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
     if (selectedWireId && !wires.some((w) => w.id === selectedWireId)) {
       setSelectedWireId(null);
     }
-  }, [components, wires, selectedComponentId, selectedWireId]);
+  }, [components, wires, selectedWireId]);
 
   const applyComponentPatch = useCallback(
     (prev: PlacedComponent[], id: string, patch: Partial<PlacedComponent>): PlacedComponent[] => {
@@ -542,7 +573,7 @@ export function App() {
         return { ...prev, components: [...prev.components, copy] };
       });
       if (created) {
-        setSelectedComponentId(newId);
+        setSelectedComponentIds([newId]);
         setSelectedWireId(null);
       }
     },
@@ -568,9 +599,78 @@ export function App() {
         components: prev.components.filter((c) => c.id !== id),
         wires: prev.wires.filter((w) => w.fromComponentId !== id && w.toComponentId !== id),
       }));
-      setSelectedComponentId((curr) => (curr === id ? null : curr));
+      setSelectedComponentIds((curr) => curr.filter((item) => item !== id));
     },
-    [activeChallenge, commit, setAlertBanner],
+    [activeChallenge, commit, setAlertBanner, tr],
+  );
+
+  const handleDeleteSelectedComponents = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const locked = activeChallenge?.lockedComponentIds ?? [];
+      const deletable = ids.filter((id) => !locked.includes(id));
+      if (deletable.length < ids.length) {
+        setAlertBanner({
+          title: tr('Peça travada no desafio', 'Part locked by challenge'),
+          details: [
+            tr(
+              'Algumas peças fazem parte da base do desafio e não podem ser removidas.',
+              'Some parts belong to the challenge template and cannot be removed.',
+            ),
+          ],
+        });
+      }
+      if (deletable.length === 0) return;
+      const idSet = new Set(deletable);
+      commit((prev) => {
+        const next = deleteSelectedComponents(prev.components, prev.wires, idSet);
+        return { ...prev, components: next.components, wires: next.wires };
+      });
+      setSelectedComponentIds((curr) => curr.filter((item) => !idSet.has(item)));
+    },
+    [activeChallenge, commit, setAlertBanner, tr],
+  );
+
+  const handleMoveSelectedComponents = useCallback(
+    (ids: string[], deltaX: number, deltaZ: number, baseComponents: PlacedComponent[]) => {
+      const idSet = new Set(ids);
+      replace((prev) => ({
+        ...prev,
+        components: translateSelectedComponents(baseComponents, idSet, deltaX, deltaZ),
+      }));
+    },
+    [replace],
+  );
+
+  const handleOrganizeWires = useCallback(
+    (targetWireIds?: ReadonlySet<string>) => {
+      const preview = organizeWireRoutes(wires, components, targetWireIds);
+      if (preview.updatedCount > 0) {
+        commit((prev) => ({
+          ...prev,
+          wires: organizeWireRoutes(prev.wires, prev.components, targetWireIds).wires,
+        }));
+      }
+      setShareToast({
+        tone: 'info',
+        title:
+          preview.updatedCount > 0
+            ? tr(
+                `${preview.updatedCount} ${preview.updatedCount === 1 ? 'fio organizado' : 'fios organizados'}.`,
+                `Organized ${preview.updatedCount} ${preview.updatedCount === 1 ? 'wire' : 'wires'}.`,
+              )
+            : tr('Os fios já estão organizados.', 'Wires are already organized.'),
+      });
+    },
+    [wires, components, commit, tr],
+  );
+
+  const handleCameraPreset = useCallback(
+    (preset: 'perspective' | 'top') => {
+      setViewMode('workbench');
+      setCameraPresetRequest((prev) => ({ preset, seq: prev.seq + 1 }));
+    },
+    [setViewMode],
   );
 
   const handleDeleteWire = useCallback(
@@ -643,21 +743,25 @@ export function App() {
   const handleEscape = useCallback(() => {
     setPendingWireStart(null);
     setProbeCaptureSlot(null);
-    setSelectedComponentId(null);
+    setSelectedComponentIds([]);
     setSelectedWireId(null);
+    setBoxSelectMode(false);
   }, [setProbeCaptureSlot]);
 
   useGlobalShortcuts({
-    enabled: view === 'bench' && !inspectorState.open && !schematicOpen,
+    enabled: view === 'bench' && !inspectorState.open && !schematicOpen && !commandPaletteOpen,
     selectedComponentId,
+    selectedComponentIds,
     selectedWireId,
     undo,
     redo,
     onDuplicateComponent: handleDuplicateComponent,
     onDeleteComponent: handleDeleteComponent,
+    onDeleteSelectedComponents: handleDeleteSelectedComponents,
     onDeleteWire: handleDeleteWire,
     onRotateComponent: handleRotateComponent,
     onToggleShortcutsHelp: () => setShortcutsOpen((v) => !v),
+    onOpenCommandPalette: () => setCommandPaletteOpen((v) => !v),
     onEscape: handleEscape,
   });
 
@@ -708,7 +812,7 @@ export function App() {
       };
       return { ...prev, components: [...prev.components, comp] };
     });
-    setSelectedComponentId(id);
+    setSelectedComponentIds([id]);
     setSelectedWireId(null);
   };
 
@@ -859,7 +963,7 @@ export function App() {
     if (components.length === 0 && wires.length === 0 && notes.length === 0) return;
     bridge.setRunning(false);
     commit({ components: [], wires: [], notes: [] });
-    setSelectedComponentId(null);
+    setSelectedComponentIds([]);
     setSelectedWireId(null);
     setPendingWireStart(null);
   };
@@ -1149,19 +1253,46 @@ export function App() {
             </Button>
           </div>
           {viewMode === 'workbench' && (
-            <Button
-              onClick={handleAddNote}
-              disabled={notes.length >= 100}
-              aria-label={tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')}
-              title={
-                selectedComp
-                  ? tr(`Adicionar nota 3D ancorada em ${selectedComp.label}`, `Add 3D note anchored to ${selectedComp.label}`)
-                  : tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')
-              }
-            >
-              {tr('Nota 3D', '3D Note')}
-            </Button>
+            <>
+              <Button
+                variant={boxSelectMode ? 'primary' : 'default'}
+                aria-pressed={boxSelectMode}
+                onClick={() => setBoxSelectMode((v) => !v)}
+                aria-label={tr('Alternar modo de seleção por caixa', 'Toggle box select mode')}
+                title={tr('Seleção por caixa (ou segure Shift e arraste)', 'Box select mode (or hold Shift and drag)')}
+              >
+                {tr('Caixa', 'Box')}
+              </Button>
+              <Button
+                onClick={() => handleOrganizeWires()}
+                disabled={wires.length === 0}
+                aria-label={tr('Organizar fios da bancada', 'Organize workbench wires')}
+                title={tr('Recalcular rotas 90° e separar fios paralelos', 'Recalculate 90° routes and separate parallel wires')}
+              >
+                {tr('Organizar fios', 'Organize wires')}
+              </Button>
+              <Button
+                onClick={handleAddNote}
+                disabled={notes.length >= 100}
+                aria-label={tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')}
+                title={
+                  selectedComp
+                    ? tr(`Adicionar nota 3D ancorada em ${selectedComp.label}`, `Add 3D note anchored to ${selectedComp.label}`)
+                    : tr('Adicionar nota 3D na bancada', 'Add 3D sticky note to workbench')
+                }
+              >
+                {tr('Nota 3D', '3D Note')}
+              </Button>
+            </>
           )}
+          <Button
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label={tr('Abrir paleta de comandos (Ctrl+K)', 'Open command palette (Ctrl+K)')}
+            title={tr('Paleta de Comandos — buscar peças e ações (Ctrl+K)', 'Command Palette — search parts & actions (Ctrl+K)')}
+            className="font-mono"
+          >
+            Ctrl+K
+          </Button>
           <Button
             onClick={() => setSchematicOpen(true)}
             aria-label={tr('Abrir visualizador de esquemático 2D', 'Open 2D schematic viewer')}
@@ -1242,14 +1373,19 @@ export function App() {
               robotAssembly={robotAssembly}
               workbenchPhysics={workbenchPhysics}
               selectedComponentId={selectedComponentId}
+              selectedComponentIds={selectedComponentIds}
               selectedWireId={selectedWireId}
+              boxSelectMode={boxSelectMode}
+              cameraPresetRequest={cameraPresetRequest}
               highlightedIds={highlightedIds}
               highlightedTarget={activeStep?.target ?? null}
               pendingWireStart={pendingWireStart}
               wireColor={wireColor}
-              onSelectComponent={setSelectedComponentId}
+              onSelectComponent={handleSelectComponent}
+              onBoxSelectComponents={handleBoxSelectComponents}
               onSelectWire={setSelectedWireId}
               onMoveComponent={handleMoveComponent}
+              onMoveSelectedComponents={handleMoveSelectedComponents}
               onDragStart={beginDrag}
               onDragEnd={endDrag}
               onPinClick={handlePinClick}
@@ -1300,12 +1436,35 @@ export function App() {
           {viewMode === 'workbench' && (
             <SelectionToolbar
               selectedComponent={selectedComp}
+              selectedComponentIds={selectedComponentIds}
               selectedWire={selectedWire}
               onRotate={handleRotateComponent}
               onDuplicate={handleDuplicateComponent}
               onDeleteComponent={handleDeleteComponent}
+              onDeleteSelectedComponents={handleDeleteSelectedComponents}
               onUpdateWire={handleUpdateWire}
               onDeleteWire={handleDeleteWire}
+              onOrganizeWires={
+                wires.length > 0
+                  ? () => {
+                      if (selectedWire) {
+                        handleOrganizeWires(new Set([selectedWire.id]));
+                        return;
+                      }
+                      if (selectedComponentIds.length > 0) {
+                        const selSet = new Set(selectedComponentIds);
+                        const touching = new Set(
+                          wires
+                            .filter((w) => selSet.has(w.fromComponentId) || selSet.has(w.toComponentId))
+                            .map((w) => w.id),
+                        );
+                        handleOrganizeWires(touching.size > 0 ? touching : undefined);
+                        return;
+                      }
+                      handleOrganizeWires();
+                    }
+                  : undefined
+              }
             />
           )}
 
@@ -1523,7 +1682,7 @@ export function App() {
             }}
             onPhysicalLinkModeChange={(mode) => bridge.setPhysicalLinkMode(mode)}
             onSendSerialInput={(text, targetMcuId) => bridge.sendSerialInput(text, targetMcuId)}
-            onSelectComponent={setSelectedComponentId}
+            onSelectComponent={(id) => handleSelectComponent(id, false)}
             onSelectWire={setSelectedWireId}
             onUpdateComponent={handleUpdateComponent}
             onLiveUpdateComponent={handleLiveUpdateComponent}
@@ -1533,7 +1692,7 @@ export function App() {
             onDeleteWire={handleDeleteWire}
             onShowIn3D={(targets) => {
               setHighlightedIds(targets);
-              if (targets[0]) setSelectedComponentId(targets[0]);
+              if (targets[0]) setSelectedComponentIds([targets[0]]);
             }}
             onAmbientTempChange={(tempC) => bridge.setAmbientTempC(tempC)}
           />
@@ -1541,6 +1700,35 @@ export function App() {
       </div>
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        running={telemetry.running}
+        boxSelectMode={boxSelectMode}
+        theme={theme}
+        onAddComponent={(type) => {
+          setViewMode('workbench');
+          handleAddComponent(type);
+        }}
+        onToggleRun={() => bridge.setRunning(!telemetry.running)}
+        onResetSimulation={() => {
+          bridge.reset();
+          setResetCounter((c) => c + 1);
+        }}
+        onCameraPreset={handleCameraPreset}
+        onOpenSchematic={() => setSchematicOpen(true)}
+        onAddNote={() => {
+          setViewMode('workbench');
+          handleAddNote();
+        }}
+        onOrganizeWires={() => handleOrganizeWires()}
+        onToggleBoxSelect={() => {
+          setViewMode('workbench');
+          setBoxSelectMode((v) => !v);
+        }}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
       {schematicOpen && (
         <Suspense fallback={null}>
           <SchematicModal

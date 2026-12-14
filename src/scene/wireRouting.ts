@@ -1,4 +1,10 @@
-import { COMPONENT_CATALOG, type PlacedComponent, type WireRouteStyle } from '../catalog/components';
+import {
+  COMPONENT_CATALOG,
+  getPinWorldPos,
+  type PlacedComponent,
+  type WireConnection,
+  type WireRouteStyle,
+} from '../catalog/components';
 
 export type Vec3 = [number, number, number];
 
@@ -99,6 +105,7 @@ export function computeWireRoute(
   obstacles: ObstacleAABB[] = [],
   style: WireRouteStyle = 'curved',
   excludeIds: string[] = [],
+  laneOffset = 0,
 ): Vec3[] {
   const excluded = new Set(excludeIds);
   const dx = end[0] - start[0];
@@ -107,10 +114,12 @@ export function computeWireRoute(
   const dist = Math.hypot(dx, dy, dz);
   const baseY = Math.max(start[1], end[1]);
   const clearance = 0.012;
+  const laneLateral = laneOffset * 0.004;
+  const laneLift = Math.abs(laneOffset) * 0.002;
 
   if (style === 'orthogonal') {
-    const midX = (start[0] + end[0]) / 2;
-    const midZ = (start[2] + end[2]) / 2;
+    const midX = (start[0] + end[0]) / 2 + laneLateral;
+    const midZ = (start[2] + end[2]) / 2 + laneLateral;
 
     // Evaluate both L/Z Manhattan candidates (X-first vs Z-first) and pick the lower-obstacle path
     const hXFirst = Math.max(
@@ -126,7 +135,7 @@ export function computeWireRoute(
 
     const useXFirst = hXFirst <= hZFirst;
     const obsY = useXFirst ? hXFirst : hZFirst;
-    const routeY = Math.max(baseY + 0.014, obsY + clearance);
+    const routeY = Math.max(baseY + 0.014, obsY + clearance) + laneLift;
 
     if (useXFirst) {
       return [
@@ -151,14 +160,102 @@ export function computeWireRoute(
   // Curved elevated route: lift arch safely above any crossed board/module AABB
   const obsY = highestObstacleAlongSegment(start[0], start[2], end[0], end[2], obstacles, excluded);
   const naturalArch = Math.max(0.016, Math.min(0.055, dist * 0.42));
-  const peakY = Math.max(baseY + naturalArch, obsY + clearance + 0.008);
-  const shoulderY = Math.max(baseY + naturalArch * 0.78, obsY + clearance);
+  const peakY = Math.max(baseY + naturalArch, obsY + clearance + 0.008) + laneLift;
+  const shoulderY = Math.max(baseY + naturalArch * 0.78, obsY + clearance) + laneLift;
 
-  const c1: Vec3 = [start[0] + dx * 0.14, shoulderY, start[2] + dz * 0.14];
-  const mid: Vec3 = [start[0] + dx * 0.5, peakY, start[2] + dz * 0.5];
-  const c2: Vec3 = [start[0] + dx * 0.86, shoulderY, start[2] + dz * 0.86];
+  const xzLen = Math.hypot(dx, dz);
+  const perpX = xzLen > 1e-6 ? -dz / xzLen : 1;
+  const perpZ = xzLen > 1e-6 ? dx / xzLen : 0;
+  const latX = perpX * laneLateral;
+  const latZ = perpZ * laneLateral;
+
+  const c1: Vec3 = [start[0] + dx * 0.14 + latX, shoulderY, start[2] + dz * 0.14 + latZ];
+  const mid: Vec3 = [start[0] + dx * 0.5 + latX, peakY, start[2] + dz * 0.5 + latZ];
+  const c2: Vec3 = [start[0] + dx * 0.86 + latX, shoulderY, start[2] + dz * 0.86 + latZ];
 
   return [start, c1, mid, c2, end];
+}
+
+function centeredLaneOffset(index: number, count: number): number {
+  if (count <= 1) return 0;
+  const raw =
+    count % 2 === 1
+      ? index - Math.floor(count / 2)
+      : index < count / 2
+        ? index - count / 2
+        : index - count / 2 + 1;
+  return Math.max(-8, Math.min(8, raw));
+}
+
+/**
+ * Recalculates routeStyle and parallel routeLane offsets for target wires
+ * (or all wires when targetWireIds is omitted/empty).
+ */
+export function organizeWireRoutes(
+  wires: WireConnection[],
+  components: PlacedComponent[],
+  targetWireIds?: ReadonlySet<string>,
+): { wires: WireConnection[]; updatedCount: number } {
+  if (wires.length === 0) return { wires, updatedCount: 0 };
+
+  const filterActive = Boolean(targetWireIds && targetWireIds.size > 0);
+  const compById = new Map(components.map((c) => [c.id, c]));
+  const obstacles = computeComponentAABBs(components);
+
+  const pairGroups = new Map<string, number[]>();
+  wires.forEach((w, idx) => {
+    if (filterActive && !targetWireIds!.has(w.id)) return;
+    const [a, b] =
+      w.fromComponentId <= w.toComponentId
+        ? [w.fromComponentId, w.toComponentId]
+        : [w.toComponentId, w.fromComponentId];
+    const key = `${a}::${b}`;
+    const list = pairGroups.get(key);
+    if (list) list.push(idx);
+    else pairGroups.set(key, [idx]);
+  });
+
+  const laneByIndex = new Map<number, number>();
+  for (const indices of pairGroups.values()) {
+    indices.forEach((wireIdx, pos) => {
+      laneByIndex.set(wireIdx, centeredLaneOffset(pos, indices.length));
+    });
+  }
+
+  let updatedCount = 0;
+  const nextWires = wires.map((w, idx) => {
+    if (filterActive && !targetWireIds!.has(w.id)) return w;
+    const fromComp = compById.get(w.fromComponentId);
+    const toComp = compById.get(w.toComponentId);
+    if (!fromComp || !toComp) return w;
+
+    const p1 = getPinWorldPos(fromComp, w.fromPinId);
+    const p2 = getPinWorldPos(toComp, w.toPinId);
+    const straightDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]);
+    const hasObstacle =
+      highestObstacleAlongSegment(
+        p1[0],
+        p1[2],
+        p2[0],
+        p2[2],
+        obstacles,
+        new Set([w.fromComponentId, w.toComponentId]),
+      ) > 0;
+
+    const nextStyle: WireRouteStyle = straightDist >= 0.03 || hasObstacle ? 'orthogonal' : 'curved';
+    const nextLane = laneByIndex.get(idx) ?? 0;
+
+    const prevStyle: WireRouteStyle = w.routeStyle ?? 'curved';
+    const prevLane = w.routeLane ?? 0;
+    if (prevStyle === nextStyle && prevLane === nextLane) {
+      return w;
+    }
+
+    updatedCount += 1;
+    return { ...w, routeStyle: nextStyle, routeLane: nextLane };
+  });
+
+  return { wires: nextWires, updatedCount };
 }
 
 /** Computes total polyline length of a 3D route in millimeters. */
