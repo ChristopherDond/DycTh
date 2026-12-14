@@ -191,7 +191,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade', () => {
     expect(dialogScan.violations).toEqual([]);
   });
 
-  test('(g) modo de inspeção 3D (?inspect=1) audita os 35 componentes do catálogo sem erros nem violações axe', async ({
+  test('(g) modo de inspeção 3D (?inspect=1) audita os 69 componentes do catálogo sem erros nem violações axe', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -206,9 +206,9 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade', () => {
     const inspectScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(inspectScan.violations).toEqual([]);
 
-    await page.getByRole('button', { name: 'Auditar Todos (35)' }).click();
-    await expect(page.getByText('Auditados: 35/35')).toBeVisible({ timeout: 30_000 });
-    const exportBtn = page.getByRole('button', { name: 'Exportar JSON (35)' });
+    await page.getByRole('button', { name: 'Auditar Todos (69)' }).click();
+    await expect(page.getByText('Auditados: 69/69')).toBeVisible({ timeout: 45_000 });
+    const exportBtn = page.getByRole('button', { name: 'Exportar JSON (69)' });
     await expect(exportBtn).toBeEnabled();
 
     const [download] = await Promise.all([page.waitForEvent('download'), exportBtn.click()]);
@@ -219,10 +219,10 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade', () => {
       summary: { auditedCount: number; totalCatalog: number; outOfToleranceCount: number };
       reports: Array<{ type: string; maxOverallDeviationMm: number; deviations: Array<{ label: string; deltaMm: number }> }>;
     };
-    expect(reportJson.summary.auditedCount).toBe(35);
-    expect(reportJson.summary.totalCatalog).toBe(35);
+    expect(reportJson.summary.auditedCount).toBe(69);
+    expect(reportJson.summary.totalCatalog).toBe(69);
     expect(reportJson.summary.outOfToleranceCount).toBe(0);
-    expect(reportJson.reports).toHaveLength(35);
+    expect(reportJson.reports).toHaveLength(69);
 
     await page.getByRole('button', { name: 'Voltar à Bancada' }).click();
     await expect(page.getByText('DycTh 3D')).toBeVisible();
