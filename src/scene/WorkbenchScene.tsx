@@ -3,6 +3,7 @@ import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COMPONENT_CATALOG, type ComponentType, getPinWorldPos, PlacedComponent, WireConnection } from '../catalog/components';
 import { tr } from '../i18n';
+import type { PinHoverTarget } from '../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { snapComponentToBreadboards } from './breadboardSnap';
 import {
@@ -45,6 +46,7 @@ interface WorkbenchSceneProps {
   onPirMotionChange?: (componentId: string, motionDetected: boolean) => void;
   showHandProxy?: boolean;
   onHoverPin: (text: string | null) => void;
+  onHoverPinTarget?: (target: PinHoverTarget | null) => void;
   onDraggingChange: (dragging: boolean) => void;
 }
 
@@ -73,6 +75,7 @@ export function WorkbenchScene({
   onPirMotionChange,
   showHandProxy = false,
   onHoverPin,
+  onHoverPinTarget,
   onDraggingChange,
 }: WorkbenchSceneProps) {
   const { camera, gl } = useThree();
@@ -185,6 +188,7 @@ export function WorkbenchScene({
             })
             .filter((m): m is [number, number, number] => m !== null);
           setSnapHoleMarkers(markers);
+          onHoverPinTarget?.(null);
           onHoverPin(
             `${tr('Encaixe Protoboard:', 'Breadboard Snap:')} ${snap.contacts.map((c) => c.breadboardPinId).join(' ↔ ')}`,
           );
@@ -216,6 +220,7 @@ export function WorkbenchScene({
       setDraggingTarget(false);
       setSnapHoleMarkers([]);
       onHoverPin(null);
+      onHoverPinTarget?.(null);
       onDraggingChange(false);
       if (pending) {
         if (pending.moved) {
@@ -224,7 +229,7 @@ export function WorkbenchScene({
         onDragEnd?.(pending.moved);
       }
     }
-  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onDraggingChange, onDragEnd, scheduleClickUnsuppress]);
+  }, [draggingId, draggingTarget, pointerPressed, onHoverPin, onHoverPinTarget, onDraggingChange, onDragEnd, scheduleClickUnsuppress]);
 
   useEffect(() => {
     if (!pointerPressed && !isDragging) return;
@@ -402,6 +407,7 @@ export function WorkbenchScene({
             onStartDrag={(id, clientX, clientY) => {
               pendingDragRef.current = { id, startX: clientX, startY: clientY, moved: false };
               setPointerPressed(true);
+              onHoverPinTarget?.(null);
               onDraggingChange(true);
             }}
             onPinPointerDown={handlePinPointerDown}
@@ -410,6 +416,7 @@ export function WorkbenchScene({
             onKeypadPress={onKeypadPress}
             onHoverPin={onHoverPin}
             onHoverPinWorld={setHoveredPinWorld}
+            onHoverPinTarget={onHoverPinTarget}
           />
         );
       })}
@@ -455,6 +462,7 @@ export function WorkbenchScene({
             onDraggingChange(true);
           }}
           onPointerOver={() => {
+            onHoverPinTarget?.(null);
             onHoverPin(tr('Mão / Obstáculo 3D (arraste perto de HC-SR04 ou PIR)', '3D Hand / Obstacle (drag near HC-SR04 or PIR)'));
           }}
           onPointerOut={() => {

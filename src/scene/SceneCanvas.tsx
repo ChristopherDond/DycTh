@@ -8,6 +8,7 @@ import type { ComponentType, PlacedComponent, WireConnection } from '../catalog/
 import { useI18n } from '../i18n';
 import type { WorkspaceViewMode } from '../projects/projectStore';
 import { resizeCanvasToThumbnail } from '../projects/thumbnail';
+import type { PinHoverTarget } from '../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import {
   type ArenaConfig,
@@ -69,6 +70,7 @@ interface SceneCanvasProps {
   onPirMotionChange?: (componentId: string, motionDetected: boolean) => void;
   showHandProxy?: boolean;
   onHoverPin: (text: string | null) => void;
+  onHoverPinTarget?: (target: PinHoverTarget | null) => void;
   captureThumbnailRef?: React.MutableRefObject<(() => string | null) | null>;
 }
 
@@ -153,6 +155,7 @@ export function SceneCanvas({
   onPirMotionChange,
   showHandProxy = false,
   onHoverPin,
+  onHoverPinTarget,
   captureThumbnailRef,
 }: SceneCanvasProps) {
   const { tr } = useI18n();
@@ -293,6 +296,7 @@ export function SceneCanvas({
               onPirMotionChange={onPirMotionChange}
               showHandProxy={showHandProxy}
               onHoverPin={onHoverPin}
+              onHoverPinTarget={onHoverPinTarget}
               onDraggingChange={setDragging}
             />
             {workbenchPhysics && rapierState && (

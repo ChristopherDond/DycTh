@@ -3,6 +3,7 @@ import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import type * as THREE from 'three';
 import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/components';
+import type { PinHoverTarget } from '../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { applyGlbDynamicState, GlbDynamicOverlay } from './parts/GlbDynamicLayer';
@@ -29,6 +30,7 @@ interface PartMesh3DProps {
   onKeypadPress?: (componentId: string, key: string | null) => void;
   onHoverPin: (text: string | null) => void;
   onHoverPinWorld?: (pos: [number, number, number] | null) => void;
+  onHoverPinTarget?: (target: PinHoverTarget | null) => void;
 }
 
 export function PartMesh3D({
@@ -49,6 +51,7 @@ export function PartMesh3D({
   onKeypadPress,
   onHoverPin,
   onHoverPinWorld,
+  onHoverPinTarget,
 }: PartMesh3DProps) {
   const def = COMPONENT_CATALOG[component.type];
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
@@ -128,6 +131,7 @@ export function PartMesh3D({
             onPinPointerUp={onPinPointerUp}
             onHoverPin={onHoverPin}
             onHoverPinWorld={onHoverPinWorld}
+            onHoverPinTarget={onHoverPinTarget}
             onButtonPress={onButtonPress}
             onKeypadPress={onKeypadPress}
           />
@@ -155,9 +159,10 @@ export function PartMesh3D({
           onPinPointerDown={onPinPointerDown}
           onPinPointerUp={onPinPointerUp}
           onHoverPin={onHoverPin}
-          onHoverHole={(pinId) =>
-            onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null)
-          }
+          onHoverHole={(pinId) => {
+            onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null);
+            onHoverPinTarget?.(pinId ? { componentId: component.id, pinId } : null);
+          }}
         />
       )}
 
@@ -279,11 +284,13 @@ export function PartMesh3D({
                   setHoveredPin(pin.id);
                   onHoverPin(`${component.label}: ${pin.label}`);
                   onHoverPinWorld?.(getPinWorldPos(component, pin.id));
+                  onHoverPinTarget?.({ componentId: component.id, pinId: pin.id });
                 }}
                 onPointerOut={() => {
                   setHoveredPin(null);
                   onHoverPin(null);
                   onHoverPinWorld?.(null);
+                  onHoverPinTarget?.(null);
                 }}
               >
                 <sphereGeometry args={[hitRadius, 8, 8]} />

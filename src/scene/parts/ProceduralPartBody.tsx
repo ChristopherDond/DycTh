@@ -1,4 +1,5 @@
 import { getPinWorldPos, type PlacedComponent } from '../../catalog/components';
+import type { PinHoverTarget } from '../../sim/pinXray';
 import type { SimBridge, SimTelemetry } from '../../sim/simBridge';
 import { BreadboardMesh } from './BreadboardMesh';
 import {
@@ -49,6 +50,7 @@ export interface ProceduralPartBodyProps {
   onPinPointerUp?: (componentId: string, pinId: string) => void;
   onHoverPin?: (text: string | null) => void;
   onHoverPinWorld?: (pos: [number, number, number] | null) => void;
+  onHoverPinTarget?: (target: PinHoverTarget | null) => void;
   onButtonPress?: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
 }
@@ -67,6 +69,7 @@ export function ProceduralPartBody({
   onPinPointerUp,
   onHoverPin,
   onHoverPinWorld,
+  onHoverPinTarget,
   onButtonPress,
   onKeypadPress,
 }: ProceduralPartBodyProps) {
@@ -102,8 +105,11 @@ export function ProceduralPartBody({
           onPinPointerUp={onPinPointerUp}
           onHoverPin={onHoverPin ?? (() => {})}
           onHoverHole={
-            onHoverPinWorld
-              ? (pinId) => onHoverPinWorld(pinId ? getPinWorldPos(component, pinId) : null)
+            onHoverPinWorld || onHoverPinTarget
+              ? (pinId) => {
+                  onHoverPinWorld?.(pinId ? getPinWorldPos(component, pinId) : null);
+                  onHoverPinTarget?.(pinId ? { componentId: component.id, pinId } : null);
+                }
               : undefined
           }
         />

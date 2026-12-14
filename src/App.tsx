@@ -38,6 +38,7 @@ import { ESP32_PRESETS } from './sim/mcu/esp32Presets';
 import { RP2040_PRESETS } from './sim/mcu/rp2040Presets';
 import { RPI_PYTHON_PRESETS } from './sim/mcu/rpiPresets';
 import { FIRMWARE_PRESETS } from './sim/presets';
+import { computePinXray, type PinHoverTarget } from './sim/pinXray';
 import {
   type DiagnosticInstrumentKind,
   type DiagnosticInstrumentUsage,
@@ -161,12 +162,24 @@ export function App() {
   const [wireColor, setWireColor] = useState<string>('#ef4444');
   const [wireRouteStyle, setWireRouteStyle] = useState<WireRouteStyle>('curved');
   const [hoverPin, setHoverPin] = useState<string | null>(null);
+  const [hoverPinTarget, setHoverPinTarget] = useState<PinHoverTarget | null>(null);
+  const handleHoverPinTarget = useCallback((next: PinHoverTarget | null) => {
+    setHoverPinTarget((prev) => {
+      if (prev === next) return prev;
+      if (prev && next && prev.componentId === next.componentId && prev.pinId === next.pinId) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   const handleProjectLoaded = useCallback(
     (firstComponentId: string | null) => {
       setSelectedComponentId(firstComponentId);
       setSelectedWireId(null);
       setPendingWireStart(null);
+      setHoverPin(null);
+      setHoverPinTarget(null);
       setProbeCaptureSlot(null);
       setResetCounter((c) => c + 1);
     },
@@ -318,6 +331,14 @@ export function App() {
         ? evaluateChallenge(activeChallenge, { components, wires, telemetry, instrumentUsage })
         : null,
     [activeChallenge, components, wires, telemetry, instrumentUsage],
+  );
+
+  const pinXray = useMemo(
+    () =>
+      viewMode === 'workbench' && hoverPinTarget
+        ? computePinXray(hoverPinTarget, components, wires, telemetry, activeChallenge?.sabotageFaults)
+        : null,
+    [viewMode, hoverPinTarget, components, wires, telemetry, activeChallenge?.sabotageFaults],
   );
 
   const activeTutorial: TutorialDefinition | null = useMemo(
@@ -1179,6 +1200,7 @@ export function App() {
               }
               showHandProxy={envValues.showHandProxy}
               onHoverPin={setHoverPin}
+              onHoverPinTarget={handleHoverPinTarget}
               captureThumbnailRef={captureThumbnailRef}
             />
           </Suspense>
@@ -1274,10 +1296,49 @@ export function App() {
               viewMode === 'workbench' ? 'top-12' : 'top-2.5',
             )}
           >
-            {hoverPin && (
-              <div className="bg-surface-base/90 border border-accent text-text-primary px-2 py-1 rounded-md text-xs">
-                {hoverPin}
+            {pinXray ? (
+              <div className="bg-surface-base/95 border border-accent text-text-primary px-2.5 py-1.5 rounded-md text-xs shadow-lg flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {pinXray.componentLabel} · {pinXray.pinLabel}
+                  </span>
+                  {pinXray.activeFunction && (
+                    <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-border-strong text-[11px] font-medium text-text-primary">
+                      {pinXray.activeFunction}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-text-secondary font-mono text-[11px]">
+                  <span>{pinXray.voltageV !== null ? `${pinXray.voltageV.toFixed(2)} V` : '—'}</span>
+                  {pinXray.currentMa !== null && (
+                    <span>{pinXray.currentMa.toFixed(1)} mA</span>
+                  )}
+                  <span
+                    className={cn(
+                      'px-1.5 py-0.5 rounded font-sans font-semibold text-[11px]',
+                      pinXray.logicState === 'HIGH'
+                        ? 'bg-emerald-700 text-white'
+                        : pinXray.logicState === 'PWM'
+                          ? 'bg-sky-700 text-white'
+                          : pinXray.logicState === 'LOW'
+                            ? 'bg-slate-700 text-slate-100'
+                            : 'bg-amber-700 text-amber-50',
+                    )}
+                  >
+                    {pinXray.logicState === 'PWM' && pinXray.pwmDutyPct !== null
+                      ? `PWM ${pinXray.pwmDutyPct}%`
+                      : pinXray.logicState === 'FLOATING'
+                        ? tr('Flutuante', 'Floating')
+                        : pinXray.logicState}
+                  </span>
+                </div>
               </div>
+            ) : (
+              hoverPin && (
+                <div className="bg-surface-base/90 border border-accent text-text-primary px-2 py-1 rounded-md text-xs">
+                  {hoverPin}
+                </div>
+              )
             )}
 
             {pendingWireStart && (
