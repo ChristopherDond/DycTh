@@ -1,6 +1,6 @@
 import { PlacedComponent, WireConnection } from '../catalog/components';
 import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
-import { computeHBridgeDrive, MotorCommand } from './hbridge';
+import { computeHBridgeDrive, MotorCommand, type MotorLoadSample } from './hbridge';
 import { I2cControllerBridge } from './i2c/i2cBus';
 import { Lcd1602Device, type Lcd1602State } from './i2c/lcd1602';
 import { Mpu6050Device } from './i2c/mpu6050';
@@ -65,6 +65,7 @@ export type SimWorkerInMessage =
       imuMotionBySensorId?: Record<string, ImuMotionSample>;
       wheelEncoders?: WheelEncoderSample;
       dockContacts?: DockContactSample;
+      motorLoad?: MotorLoadSample;
     }
   | { type: 'mqttPublish'; topic: string; payload: string }
   | { type: 'serialRx'; mcuId?: string; rxPin?: string; bytes: number[] }
@@ -189,6 +190,7 @@ export function createSimWorkerRuntime(
   let mcuOutputs: Record<string, Record<string, McuPinDrive>> = {};
   let pendingUartTxBytes: Record<string, number[]> = {};
   let lastSolved: SolvedCircuit | null = null;
+  let latestMotorLoad: MotorLoadSample | undefined;
   let ambientTempC = DEFAULT_AMBIENT_TEMP_C;
   const thermalTemps = new Map<string, number>();
 
@@ -413,7 +415,7 @@ export function createSimWorkerRuntime(
     diagnostics: string[],
     dtSec = 0,
   ): SimTickSnapshot {
-    const solved = lastSolved ?? solveFn(components, wires, mcuOutputs);
+    const solved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
     lastSolved = solved;
     const motors = solved.halted
       ? { left: 0, right: 0 }
@@ -564,13 +566,28 @@ export function createSimWorkerRuntime(
       } else if (msg.type === 'reset') {
         mcuOutputs = {};
         pendingUartTxBytes = {};
+        latestMotorLoad = undefined;
         clearPeripherals();
         syncThermalMap(true);
         for (const r of runners.values()) r.reset();
         lastSolved = null;
         postMessage({ type: 'ready', snapshot: buildSnapshot([], []) });
       } else if (msg.type === 'tick') {
-        const preSolved = lastSolved ?? solveFn(components, wires, mcuOutputs);
+        if (msg.motorLoad) {
+          const prev = latestMotorLoad;
+          if (
+            !prev ||
+            Math.abs(prev.left - msg.motorLoad.left) > 0.02 ||
+            Math.abs(prev.right - msg.motorLoad.right) > 0.02
+          ) {
+            lastSolved = null;
+          }
+          latestMotorLoad = msg.motorLoad;
+        } else if (latestMotorLoad !== undefined) {
+          latestMotorLoad = undefined;
+          lastSolved = null;
+        }
+        const preSolved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
         lastSolved = preSolved;
         activeUartLinks = preSolved.uartLinks;
         const serialLines: string[] = [];

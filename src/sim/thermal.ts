@@ -1,5 +1,5 @@
 import { COMPONENT_CATALOG, type ComponentType, type PlacedComponent } from '../catalog/components';
-import { computeHBridgeDrive } from './hbridge';
+import { computeDcMotorCurrentA, computeHBridgeDrive, type MotorLoadSample } from './hbridge';
 import type { CircuitFault, LedVisualState, McuPinDrive, NetDriver, SolvedCircuit } from './solver/types';
 
 export const DEFAULT_AMBIENT_TEMP_C = 25;
@@ -315,6 +315,7 @@ export interface ThermalPowerSolveInput {
   servoBindings: SolvedCircuit['servoBindings'];
   stepperBindings: SolvedCircuit['stepperBindings'];
   armAngles: SolvedCircuit['armAngles'];
+  motorLoad?: MotorLoadSample;
 }
 
 /**
@@ -488,9 +489,12 @@ export function computeComponentPowerW(input: ThermalPowerSolveInput): Record<st
       const b = l298nById.get(comp.id);
       if (b) {
         const cmd = hbridgeCmd(b.mcuId, b.pins);
-        const vScale = b.supplyVoltage / 5.0;
-        const iLeft = Math.abs(cmd.left) * 0.55 * vScale;
-        const iRight = Math.abs(cmd.right) * 0.55 * vScale;
+        const iLeft = input.motorLoad
+          ? computeDcMotorCurrentA(cmd.left, b.supplyVoltage, input.motorLoad.left)
+          : Math.abs(cmd.left) * 0.55 * (b.supplyVoltage / 5.0);
+        const iRight = input.motorLoad
+          ? computeDcMotorCurrentA(cmd.right, b.supplyVoltage, input.motorLoad.right)
+          : Math.abs(cmd.right) * 0.55 * (b.supplyVoltage / 5.0);
         powerW[comp.id] = 0.18 + 2.0 * (iLeft + iRight);
         recordSupplyLoad(comp.id, 'VCC', 0.036 + iLeft + iRight);
       }
@@ -498,10 +502,21 @@ export function computeComponentPowerW(input: ThermalPowerSolveInput): Record<st
       if (robotBindings.chassisId === comp.id && (robotBindings.supplyVoltage ?? 0) >= 3.0) {
         const vSup = robotBindings.supplyVoltage!;
         const cmd = hbridgeCmd(robotBindings.mcuId, robotBindings.pins);
-        const driveSum = Math.abs(cmd.left) + Math.abs(cmd.right);
         const payloadScale = 1 + 0.4 * (comp.props?.payloadMassKg ?? 0);
-        powerW[comp.id] = 0.15 + driveSum * (0.55 + 0.12 * vSup) * payloadScale;
-        recordSupplyLoad(comp.id, 'VCC', 0.05 + driveSum * 0.25);
+        if (input.motorLoad) {
+          const slipL = Math.max(0, Math.min(1, input.motorLoad.left));
+          const slipR = Math.max(0, Math.min(1, input.motorLoad.right));
+          const iLeft = computeDcMotorCurrentA(cmd.left, vSup, slipL);
+          const iRight = computeDcMotorCurrentA(cmd.right, vSup, slipR);
+          // At free spin ~25% of electrical input dissipates as heat; at full stall 100% becomes winding heat
+          const windingLossW = vSup * (iLeft * (0.25 + 0.75 * slipL) + iRight * (0.25 + 0.75 * slipR));
+          powerW[comp.id] = 0.15 + windingLossW * payloadScale;
+          recordSupplyLoad(comp.id, 'VCC', 0.05 + iLeft + iRight);
+        } else {
+          const driveSum = Math.abs(cmd.left) + Math.abs(cmd.right);
+          powerW[comp.id] = 0.15 + driveSum * (0.55 + 0.12 * vSup) * payloadScale;
+          recordSupplyLoad(comp.id, 'VCC', 0.05 + driveSum * 0.25);
+        }
       }
     } else if (comp.type === 'a4988') {
       const sb = stepperBindings.find((s) => s.driverId === comp.id);

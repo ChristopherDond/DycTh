@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PlacedComponent } from '../catalog/components';
 import type { SolvedCircuit } from '../sim/circuitSolver';
-import { computeDcMotorDrive } from '../sim/hbridge';
+import { computeDcMotorDrive, computeMotorLoadFactor, type MotorLoadSample } from '../sim/hbridge';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import type { DockContactSample, ImuMotionSample, WheelEncoderSample } from '../sim/simWorker';
 import { sampleQuadratureEncoder } from '../sim/stepper';
@@ -235,6 +235,7 @@ export function RobotChassis({
   const rayLineRef = useRef<THREE.Line>(null);
   const leftAngleRef = useRef(0);
   const rightAngleRef = useRef(0);
+  const motorLoadRef = useRef<MotorLoadSample>({ left: 0, right: 0 });
 
   const hw = useMemo(
     () => resolveMountedRobotHardware(components, telemetry),
@@ -288,6 +289,7 @@ export function RobotChassis({
     cleanup();
     leftAngleRef.current = 0;
     rightAngleRef.current = 0;
+    motorLoadRef.current = { left: 0, right: 0 };
     lastDockKeyRef.current = '';
     rngRef.current = createSeededRng(resolvedRealism.seed);
     bridge.clearPendingPhysics();
@@ -369,10 +371,22 @@ export function RobotChassis({
           if (rightWheels[0]) rightAngleRef.current += rightWheels[0].angvel().x * plan.stepDt;
         }
         physicsAdvancedSec = plan.advancedSec;
+        // Smooth electromechanical slip/stall factor from commanded vs actual wheel angular speed
+        const rawLeftLoad = leftWheels[0]
+          ? computeMotorLoadFactor(leftDrive.targetOmega, leftWheels[0].angvel().x)
+          : 0;
+        const rawRightLoad = rightWheels[0]
+          ? computeMotorLoadFactor(rightDrive.targetOmega, rightWheels[0].angvel().x)
+          : 0;
+        motorLoadRef.current = {
+          left: motorLoadRef.current.left * 0.65 + rawLeftLoad * 0.35,
+          right: motorLoadRef.current.right * 0.65 + rawRightLoad * 0.35,
+        };
       }
     } else {
       for (const lj of leftJoints) lj.configureMotorVelocity(0, 0);
       for (const rj of rightJoints) rj.configureMotorVelocity(0, 0);
+      motorLoadRef.current = { left: 0, right: 0 };
     }
 
     let dockContacts: DockContactSample | undefined;
@@ -533,7 +547,15 @@ export function RobotChassis({
       rightB: rEnc.b,
     };
 
-    bridge.stepFrame(delta, distancesBySensorId, irBlackBySensorId, imuMotionBySensorId, wheelEncoders, dockContacts);
+    bridge.stepFrame(
+      delta,
+      distancesBySensorId,
+      irBlackBySensorId,
+      imuMotionBySensorId,
+      wheelEncoders,
+      dockContacts,
+      motorLoadRef.current,
+    );
   });
 
   return (

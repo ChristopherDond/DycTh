@@ -7,7 +7,7 @@ import {
   planPhysicsSubsteps,
 } from '../scene/physicsStepSync';
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
-import type { MotorCommand } from './hbridge';
+import type { MotorCommand, MotorLoadSample } from './hbridge';
 import type { Lcd1602State } from './i2c/lcd1602';
 import type { IotEvent } from './iot/mqttBridge';
 import {
@@ -889,6 +889,7 @@ export class SimBridge {
     imuMotionBySensorId?: Record<string, ImuMotionSample>,
     wheelEncoders?: WheelEncoderSample,
     dockContacts?: DockContactSample,
+    motorLoad?: MotorLoadSample,
   ) {
     const firstDist = Object.values(distancesBySensorId)[0] ?? null;
     this.latestDistanceM = firstDist;
@@ -930,6 +931,7 @@ export class SimBridge {
       imuMotionBySensorId,
       wheelEncoders,
       dockContacts,
+      motorLoad,
     };
     worker.postMessage(msg);
   }

@@ -3,6 +3,11 @@ export interface MotorCommand {
   right: number; // Normalized [-1, 1]
 }
 
+export interface MotorLoadSample {
+  left: number;  // Mechanical slip/stall factor [0 = free at target, 1 = stalled]
+  right: number;
+}
+
 export interface DcMotorDriveResult {
   targetOmega: number;   // No-load target angular velocity (rad/s)
   dampingFactor: number; // AccelerationBased gain proportional to V / totalMass
@@ -17,6 +22,8 @@ const BASE_ROBOT_MASS_KG = 0.95;
 const BASE_MAX_OMEGA = 10;
 const BASE_MOTOR_DAMPING = 90;
 const NOMINAL_STALL_TORQUE_NM = 0.12;
+export const DC_MOTOR_NO_LOAD_CURRENT_A = 0.14;
+export const DC_MOTOR_STALL_CURRENT_A = 0.85;
 
 /**
  * Behavioral L298N H-bridge model: converts digital direction pins + PWM duty cycle
@@ -58,4 +65,34 @@ export function computeDcMotorDrive(
     dampingFactor: BASE_MOTOR_DAMPING * Math.min(1.5, vScale) * massScale,
     stallTorqueNm: NOMINAL_STALL_TORQUE_NM * vScale * Math.abs(cmd),
   };
+}
+
+/**
+ * Estimates normalized electromechanical load/stall factor [0..1] from commanded
+ * target wheel angular velocity vs measured Rapier wheel angular velocity.
+ */
+export function computeMotorLoadFactor(targetOmega: number, actualOmega: number): number {
+  if (!Number.isFinite(targetOmega) || !Number.isFinite(actualOmega) || Math.abs(targetOmega) < 0.2) {
+    return 0;
+  }
+  const alignedOmega = actualOmega * Math.sign(targetOmega);
+  return clamp01(1 - alignedOmega / Math.abs(targetOmega));
+}
+
+/**
+ * Computes DC motor current draw (A) interpolating between no-load current and
+ * stall current proportional to PWM duty, effective voltage, and mechanical load.
+ */
+export function computeDcMotorCurrentA(
+  cmd: number,
+  supplyVoltage: number,
+  loadFactor = 0,
+): number {
+  if (!Number.isFinite(supplyVoltage) || supplyVoltage < 1.5 || Math.abs(cmd) < 1e-4) {
+    return 0;
+  }
+  const vScale = Math.min(2.0, Math.max(0, (supplyVoltage - MOTOR_V_DROP) / (MOTOR_V_NOM - MOTOR_V_DROP)));
+  const duty = clamp01(Math.abs(cmd));
+  const slip = clamp01(loadFactor);
+  return duty * vScale * (DC_MOTOR_NO_LOAD_CURRENT_A + slip * (DC_MOTOR_STALL_CURRENT_A - DC_MOTOR_NO_LOAD_CURRENT_A));
 }

@@ -244,4 +244,35 @@ describe('Thermal RC network model & power solver', () => {
     expect(solved.componentPowerW.srv).toBeCloseTo(0.45, 2);
     expect(solved.componentPowerW.rob).toBeGreaterThan(1.0);
   });
+
+  it('raises powerBudget current, triggers power_overload, and increases chassis thermal dissipation under wheel stall', () => {
+    const components: PlacedComponent[] = [
+      { id: 'bat', type: 'battery_5v', label: '5V', position: [0, 0, 0], rotationY: 0 },
+      { id: 'uno', type: 'arduino_uno', label: 'Uno', position: [0.1, 0, 0], rotationY: 0 },
+      { id: 'rob', type: 'robot_chassis', label: 'Chassis', position: [0.2, 0, 0], rotationY: 0 },
+    ];
+    const wires: WireConnection[] = [
+      { id: 'w1', fromComponentId: 'bat', fromPinId: 'VCC', toComponentId: 'rob', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'w2', fromComponentId: 'bat', fromPinId: 'GND', toComponentId: 'rob', toPinId: 'GND', color: '#111827' },
+      { id: 'w3', fromComponentId: 'uno', fromPinId: 'D5', toComponentId: 'rob', toPinId: 'IN1', color: '#3b82f6' },
+      { id: 'w4', fromComponentId: 'uno', fromPinId: 'D6', toComponentId: 'rob', toPinId: 'IN3', color: '#22c55e' },
+    ];
+    const mcuDrive = {
+      uno: {
+        D5: { outputActive: true, high: true, voltage: 5, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+        D6: { outputActive: true, high: true, voltage: 5, duty: 1, pulseWidthUs: 0, freqHz: 0 },
+      },
+    };
+
+    const freeSpin = solveCircuit(components, wires, mcuDrive, { left: 0, right: 0 });
+    const stalled = solveCircuit(components, wires, mcuDrive, { left: 1, right: 1 });
+
+    // Free spinning stays well within 1500mA supply (battery_5v 1000mA + Uno 500mA)
+    expect(freeSpin.powerBudget.overloaded).toBe(false);
+    expect(stalled.powerBudget.totalLoadMa).toBeGreaterThan(freeSpin.powerBudget.totalLoadMa + 1000);
+    expect(stalled.powerBudget.overloaded).toBe(true);
+    expect(stalled.faults.some((f) => f.kind === 'power_overload')).toBe(true);
+    // Stalled windings dissipate dramatically more heat than free-spinning motors
+    expect(stalled.componentPowerW.rob).toBeGreaterThan(freeSpin.componentPowerW.rob * 5);
+  });
 });

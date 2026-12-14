@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../../catalog/components';
+import { computeDcMotorCurrentA, computeHBridgeDrive, type MotorLoadSample } from '../hbridge';
 import { computeComponentPowerW } from '../thermal';
 import { buildCircuitGraph, keyOf, UART_PAIRS } from './graph';
 import type { LedVisualState, McuPinDrive, SolvedCircuit } from './types';
@@ -25,6 +26,7 @@ export function solveCircuitInternal(
   wires: WireConnection[],
   mcuOutputs: Record<string, Record<string, McuPinDrive>>,
   useCache: boolean,
+  motorLoad?: MotorLoadSample,
 ): SolvedCircuit {
   const {
     base,
@@ -606,7 +608,40 @@ export function solveCircuitInternal(
       (comp.type === 'robot_chassis' || comp.type === 'l298n_module') &&
       isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))
     ) {
-      totalLoadMa += 250;
+      if (motorLoad) {
+        const readDrive = (mcuId?: string, pins?: Record<string, string>) => {
+          if (!mcuId || !pins) return { left: 0, right: 0 };
+          const drv = mcuOutputs[mcuId] ?? {};
+          const hi = (p?: string) => (p ? Boolean(drv[p]?.high) : false);
+          const duty = (p?: string) => (p ? (drv[p]?.duty ?? 1) : 1);
+          return computeHBridgeDrive(hi(pins.in1), hi(pins.in2), duty(pins.ena), hi(pins.in3), hi(pins.in4), duty(pins.enb));
+        };
+        if (comp.type === 'robot_chassis' && robotBindings.chassisId === comp.id) {
+          const vSup = robotBindings.supplyVoltage ?? 5.0;
+          const cmd = readDrive(robotBindings.mcuId, robotBindings.pins);
+          const iMa =
+            (computeDcMotorCurrentA(cmd.left, vSup, motorLoad.left) +
+              computeDcMotorCurrentA(cmd.right, vSup, motorLoad.right)) *
+            1000;
+          totalLoadMa += 50 + iMa;
+        } else if (comp.type === 'l298n_module') {
+          const b = l298nBindings.find((x) => x.moduleId === comp.id);
+          if (b) {
+            const cmd = readDrive(b.mcuId, b.pins);
+            const iMa =
+              (computeDcMotorCurrentA(cmd.left, b.supplyVoltage, motorLoad.left) +
+                computeDcMotorCurrentA(cmd.right, b.supplyVoltage, motorLoad.right)) *
+              1000;
+            totalLoadMa += 36 + iMa;
+          } else {
+            totalLoadMa += 250;
+          }
+        } else {
+          totalLoadMa += 250;
+        }
+      } else {
+        totalLoadMa += 250;
+      }
     } else if (comp.type === 'robot_arm_3dof' && isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))) {
       totalLoadMa += 320;
     } else if (comp.type === 'a4988' && isPoweredPair(getPinNet(comp.id, 'VMOT'), getPinNet(comp.id, 'GND'))) {
@@ -660,6 +695,7 @@ export function solveCircuitInternal(
     servoBindings,
     stepperBindings,
     armAngles,
+    motorLoad,
   });
 
   return {

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { computeDcMotorDrive, computeHBridgeDrive } from '../hbridge';
+import {
+  computeDcMotorCurrentA,
+  computeDcMotorDrive,
+  computeHBridgeDrive,
+  computeMotorLoadFactor,
+  DC_MOTOR_NO_LOAD_CURRENT_A,
+  DC_MOTOR_STALL_CURRENT_A,
+} from '../hbridge';
 
 describe('computeHBridgeDrive', () => {
   it('drives forward and reverse with PWM scaling', () => {
@@ -44,5 +51,24 @@ describe('computeDcMotorDrive', () => {
 
     expect(heavy.dampingFactor).toBeLessThan(light.dampingFactor);
     expect(grass.targetOmega).toBeLessThan(light.targetOmega);
+  });
+});
+
+describe('computeMotorLoadFactor & computeDcMotorCurrentA (F3 stall feedback)', () => {
+  it('computes 0 load when spinning freely at target speed and 1 when stalled or reversed', () => {
+    expect(computeMotorLoadFactor(0, 0)).toBe(0);
+    expect(computeMotorLoadFactor(10, 10)).toBeCloseTo(0, 6);
+    expect(computeMotorLoadFactor(10, 5)).toBeCloseTo(0.5, 6);
+    expect(computeMotorLoadFactor(10, 0)).toBeCloseTo(1, 6);
+    expect(computeMotorLoadFactor(-10, 2)).toBeCloseTo(1, 6);
+    expect(computeMotorLoadFactor(-10, -10)).toBeCloseTo(0, 6);
+  });
+
+  it('interpolates DC motor current between no-load and stall current with duty and voltage', () => {
+    expect(computeDcMotorCurrentA(0, 5.0, 1)).toBe(0);
+    expect(computeDcMotorCurrentA(1, 1.0, 1)).toBe(0);
+    expect(computeDcMotorCurrentA(1, 5.0, 0)).toBeCloseTo(DC_MOTOR_NO_LOAD_CURRENT_A, 6);
+    expect(computeDcMotorCurrentA(1, 5.0, 1)).toBeCloseTo(DC_MOTOR_STALL_CURRENT_A, 6);
+    expect(computeDcMotorCurrentA(0.5, 5.0, 1)).toBeCloseTo(DC_MOTOR_STALL_CURRENT_A * 0.5, 6);
   });
 });
