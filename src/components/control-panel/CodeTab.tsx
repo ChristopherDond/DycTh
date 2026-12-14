@@ -1,4 +1,4 @@
-import type { ChangeEvent, MutableRefObject } from 'react';
+import { type ChangeEvent, type MutableRefObject, Suspense, lazy, useState } from 'react';
 import type { PlacedComponent } from '../../catalog/components';
 import { type Locale, tr, useI18n } from '../../i18n';
 import { getPresetDisplayName, localizeCodeExample } from '../../i18n/content';
@@ -11,6 +11,10 @@ import { getCodeLibraryForBoard } from '../../sim/codeLibrary';
 import type { SimTelemetry } from '../../sim/simBridge';
 import { cn, Panel } from '../../ui';
 import { CodeEditorPanel } from '../CodeEditorPanel';
+
+const BlocksEditorPanel = lazy(() =>
+  import('../BlocksEditorPanel').then((m) => ({ default: m.BlocksEditorPanel })),
+);
 
 interface CodeTabProps {
   activeMcu: PlacedComponent | null;
@@ -126,6 +130,7 @@ export function CodeTab({
   onLiveUpdate,
 }: CodeTabProps) {
   const { locale, tr: t } = useI18n();
+  const [editorMode, setEditorMode] = useState<'code' | 'blocks'>('code');
   if (!activeMcu) {
     return (
       <div className="p-3.5 rounded-lg bg-surface-panel border border-dashed border-border-strong text-text-muted text-xs text-center">
@@ -172,7 +177,43 @@ export function CodeTab({
 
   return (
     <Panel>
-      <div className="text-xs font-semibold text-accent">Firmware: {activeMcu.label}</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-semibold text-accent">Firmware: {activeMcu.label}</div>
+        {presetCfg && !isRpi && (
+          <div
+            className="inline-flex rounded-md border border-border-strong overflow-hidden shrink-0"
+            role="group"
+            aria-label={t('Modo de edição de código', 'Code editing mode')}
+          >
+            <button
+              type="button"
+              aria-pressed={editorMode === 'code'}
+              onClick={() => setEditorMode('code')}
+              className={cn(
+                'px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors',
+                editorMode === 'code'
+                  ? 'bg-accent-solid text-white font-semibold'
+                  : 'bg-surface-elevated text-text-secondary hover:bg-slate-700',
+              )}
+            >
+              {t('Código', 'Code')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={editorMode === 'blocks'}
+              onClick={() => setEditorMode('blocks')}
+              className={cn(
+                'px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors',
+                editorMode === 'blocks'
+                  ? 'bg-accent-solid text-white font-semibold'
+                  : 'bg-surface-elevated text-text-secondary hover:bg-slate-700',
+              )}
+            >
+              {t('Blocos', 'Blocks')}
+            </button>
+          </div>
+        )}
+      </div>
 
       {presetCfg && (
         <select
@@ -237,6 +278,22 @@ export function CodeTab({
             );
           })}
         </select>
+      )}
+
+      {presetCfg && !isRpi && editorMode === 'blocks' && (
+        <Suspense
+          fallback={
+            <div className="p-3 rounded-lg bg-surface-base border border-border-subtle text-text-muted text-[11px] text-center">
+              {t('Carregando editor de blocos...', 'Loading blocks editor...')}
+            </div>
+          }
+        >
+          <BlocksEditorPanel
+            key={activeMcu.id}
+            board={presetCfg.board}
+            onGeneratedCode={(ino) => onLiveUpdate(activeMcu.id, { props: { ...activeMcu.props, code: ino } })}
+          />
+        </Suspense>
       )}
 
       <CodeEditorPanel
