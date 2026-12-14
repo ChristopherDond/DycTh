@@ -315,7 +315,7 @@ export function spawnGrabbableBody(
     spec.shape === 'sphere'
       ? rapier.ColliderDesc.ball(spec.radius)
       : rapier.ColliderDesc.cuboid(spec.radius, spec.radius, spec.radius);
-  col.setMass(spec.mass).setFriction(1.2).setRestitution(0.1);
+  col.setMass(spec.mass).setFriction(spec.friction ?? 1.2).setRestitution(0.1);
   world.createCollider(col, body);
   return body;
 }

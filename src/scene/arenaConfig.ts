@@ -34,6 +34,35 @@ export interface ArenaGrabbable {
   position: [number, number, number];
   radius: number;
   mass: number;
+  friction?: number; // default 1.2
+  color: string;
+}
+
+export interface ArenaPressurePlate {
+  id: string;
+  position: [number, number]; // [x, z]
+  halfExtents: [number, number]; // [hx, hz]
+  linkedGateId?: string;
+  color: string;
+}
+
+export interface ArenaHingedGate {
+  id: string;
+  pivot: [number, number, number]; // [x, y, z] hinge post base
+  width: number; // gate leaf length along +X in gate-local space
+  height: number;
+  thickness?: number; // default 0.03
+  rotationY?: number; // closed yaw angle (rad)
+  openAngleRad?: number; // default Math.PI / 2
+  springReturn?: boolean; // gently returns to closed angle when idle
+  color: string;
+}
+
+export interface ArenaConveyorZone {
+  id: string;
+  center: [number, number]; // [x, z]
+  halfExtents: [number, number]; // [hx, hz]
+  velocity: [number, number]; // [vx, vz] m/s surface drift
   color: string;
 }
 
@@ -64,6 +93,9 @@ export interface ArenaConfig {
   grabbables: ArenaGrabbable[];
   dockingStation?: DockingStationSpec | null;
   realism?: ArenaRealismConfig;
+  plates?: ArenaPressurePlate[];
+  gates?: ArenaHingedGate[];
+  conveyors?: ArenaConveyorZone[];
 }
 
 export type ArenaMode = 'obstacles' | 'line-track';

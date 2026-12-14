@@ -123,10 +123,51 @@ const arenaConfigSchema = z.object({
         position: vec3,
         radius: z.number().positive().max(2),
         mass: z.number().positive().max(100),
+        friction: z.number().min(0).max(10).optional(),
         color: hexColor,
       }),
     )
     .max(100),
+  plates: z
+    .array(
+      z.object({
+        id,
+        position: vec2,
+        halfExtents: vec2,
+        linkedGateId: id.optional(),
+        color: hexColor,
+      }),
+    )
+    .max(32)
+    .optional(),
+  gates: z
+    .array(
+      z.object({
+        id,
+        pivot: vec3,
+        width: z.number().positive().max(4),
+        height: z.number().positive().max(2),
+        thickness: z.number().positive().max(0.5).optional(),
+        rotationY: z.number().min(-1000).max(1000).optional(),
+        openAngleRad: z.number().min(-Math.PI).max(Math.PI).optional(),
+        springReturn: z.boolean().optional(),
+        color: hexColor,
+      }),
+    )
+    .max(32)
+    .optional(),
+  conveyors: z
+    .array(
+      z.object({
+        id,
+        center: vec2,
+        halfExtents: vec2,
+        velocity: vec2,
+        color: hexColor,
+      }),
+    )
+    .max(32)
+    .optional(),
   dockingStation: z
     .object({
       id,

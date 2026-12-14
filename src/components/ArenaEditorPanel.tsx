@@ -2,7 +2,10 @@ import { useState } from 'react';
 import type { PlacedComponent } from '../catalog/components';
 import {
   type ArenaConfig,
+  type ArenaConveyorZone,
   type ArenaGrabbable,
+  type ArenaHingedGate,
+  type ArenaPressurePlate,
   type ArenaRealismConfig,
   createDefaultArenaConfig,
   DEFAULT_ARENA_REALISM,
@@ -89,17 +92,59 @@ export function ArenaEditorPanel({
     onChange({ ...arenaConfig, terrains: [...arenaConfig.terrains, zone] });
   };
 
-  const addGrabbable = (shape: 'cube' | 'sphere') => {
+  const addGrabbable = (shape: 'cube' | 'sphere', heavy = false) => {
     const idx = arenaConfig.grabbables.length;
     const item: ArenaGrabbable = {
-      id: uid(`grab-${shape}`),
+      id: uid(`grab-${heavy ? 'heavy' : shape}`),
       shape,
-      position: [-0.2 + (idx % 4) * 0.14, 0.05, 0.5],
-      radius: 0.035,
-      mass: 0.07,
-      color: shape === 'cube' ? '#22c55e' : '#38bdf8',
+      position: [-0.2 + (idx % 4) * 0.14, heavy ? 0.06 : 0.05, 0.5],
+      radius: heavy ? 0.05 : 0.035,
+      mass: heavy ? 0.35 : 0.07,
+      friction: heavy ? 1.5 : 1.2,
+      color: heavy ? '#b45309' : shape === 'cube' ? '#22c55e' : '#38bdf8',
     };
     onChange({ ...arenaConfig, grabbables: [...arenaConfig.grabbables, item] });
+  };
+
+  const addGate = () => {
+    const existing = arenaConfig.gates ?? [];
+    const gate: ArenaHingedGate = {
+      id: uid('gate'),
+      pivot: [-0.3, 0, 0.95 + existing.length * 0.35],
+      width: 0.6,
+      height: 0.22,
+      thickness: 0.03,
+      rotationY: 0,
+      openAngleRad: Math.PI / 2,
+      springReturn: true,
+      color: '#eab308',
+    };
+    onChange({ ...arenaConfig, gates: [...existing, gate] });
+  };
+
+  const addPlate = () => {
+    const existing = arenaConfig.plates ?? [];
+    const lastGate = (arenaConfig.gates ?? []).slice(-1)[0];
+    const plate: ArenaPressurePlate = {
+      id: uid('plate'),
+      position: [0, 0.45 + existing.length * 0.3],
+      halfExtents: [0.18, 0.18],
+      ...(lastGate ? { linkedGateId: lastGate.id } : {}),
+      color: '#f97316',
+    };
+    onChange({ ...arenaConfig, plates: [...existing, plate] });
+  };
+
+  const addConveyor = () => {
+    const existing = arenaConfig.conveyors ?? [];
+    const conv: ArenaConveyorZone = {
+      id: uid('conv'),
+      center: [0.75, 0.4 + existing.length * 0.4],
+      halfExtents: [0.22, 0.55],
+      velocity: [0, 0.45],
+      color: '#1e293b',
+    };
+    onChange({ ...arenaConfig, conveyors: [...existing, conv] });
   };
 
   const nudgeObstacle = (id: string, dx: number, dz: number) => {
@@ -430,7 +475,11 @@ export function ArenaEditorPanel({
         <Button size="xs" onClick={() => addTerrain('ice')} className="text-[10.5px]">{tr('+ Gelo', '+ Ice')}</Button>
         <Button size="xs" onClick={() => addTerrain('grass')} className="text-[10.5px]">{tr('+ Grama', '+ Grass')}</Button>
         <Button size="xs" onClick={() => addGrabbable('cube')} className="text-[10.5px]">{tr('+ Cubo', '+ Cube')}</Button>
+        <Button size="xs" onClick={() => addGrabbable('cube', true)} className="text-[10.5px]">{tr('+ Caixa Pesada', '+ Heavy Crate')}</Button>
         <Button size="xs" onClick={() => addGrabbable('sphere')} className="text-[10.5px]">{tr('+ Esfera', '+ Sphere')}</Button>
+        <Button size="xs" onClick={addGate} className="text-[10.5px]">{tr('+ Cancela', '+ Hinged Gate')}</Button>
+        <Button size="xs" onClick={addPlate} className="text-[10.5px]">{tr('+ Botão Chão', '+ Floor Plate')}</Button>
+        <Button size="xs" onClick={addConveyor} className="text-[10.5px]">{tr('+ Esteira', '+ Conveyor')}</Button>
       </div>
 
       {/* Editable obstacles */}
@@ -474,8 +523,8 @@ export function ArenaEditorPanel({
       <div className="flex flex-col gap-1">
         <span className="text-text-muted text-[11px]">
           {tr(
-            `Blocos Pegáveis (${arenaConfig.grabbables.length}) · Rampas (${arenaConfig.ramps.length}) · Terrenos (${arenaConfig.terrains.length})`,
-            `Grabbables (${arenaConfig.grabbables.length}) · Ramps (${arenaConfig.ramps.length}) · Terrains (${arenaConfig.terrains.length})`,
+            `Pegáveis (${arenaConfig.grabbables.length}) · Cancelas (${arenaConfig.gates?.length ?? 0}) · Botões (${arenaConfig.plates?.length ?? 0}) · Esteiras (${arenaConfig.conveyors?.length ?? 0})`,
+            `Grabbables (${arenaConfig.grabbables.length}) · Gates (${arenaConfig.gates?.length ?? 0}) · Plates (${arenaConfig.plates?.length ?? 0}) · Conveyors (${arenaConfig.conveyors?.length ?? 0})`,
           )}
         </span>
         {arenaConfig.grabbables.map((g) => (

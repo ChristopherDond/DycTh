@@ -189,6 +189,10 @@ const BUILTIN_PROJECT_EN: Record<string, { name: string; description: string }> 
     name: '3D Robot: Modular Linear Elevator (Servo + Prismatic Joint)',
     description: 'Modular robotAssembly with a fixed tower and prismatic lift carriage driven by the D9 servo via the A0 potentiometer.',
   },
+  'uno-interactive-arena': {
+    name: '3D Robot: Interactive Arena (Pressure Plate, Hinged Gate & Conveyor)',
+    description: '4WD rover in an arena with a floor pressure plate linked to a hinged gate, conveyor belt, and weighted crates.',
+  },
   'pico-gpio-lab': {
     name: 'Raspberry Pi Pico: Button GP14 → LED GP15 (RP2040)',
     description: 'Real ARM Cortex-M0+ via rp2040js! Press the 3D button on GP14 to light up the LED on GP15.',

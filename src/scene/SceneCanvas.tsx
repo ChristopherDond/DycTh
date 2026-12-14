@@ -38,6 +38,9 @@ const ArticulatedArmPhysics = lazy(() =>
 const MechanicalAssemblyPhysics = lazy(() =>
   import('./MechanicalAssemblyPhysics').then((m) => ({ default: m.MechanicalAssemblyPhysics })),
 );
+const ArenaInteractiveProps = lazy(() =>
+  import('./ArenaInteractiveProps').then((m) => ({ default: m.ArenaInteractiveProps })),
+);
 
 interface SceneCanvasProps {
   viewMode: WorkspaceViewMode;
@@ -485,6 +488,19 @@ export function SceneCanvas({
                     stepWorldSelf={!hasChassis}
                   />
                 )}
+                {arenaMode === 'obstacles' &&
+                  ((activeArena.gates?.length ?? 0) > 0 ||
+                    (activeArena.plates?.length ?? 0) > 0 ||
+                    (activeArena.conveyors?.length ?? 0) > 0) && (
+                    <ArenaInteractiveProps
+                      rapier={rapierState.rapier}
+                      world={rapierState.world}
+                      gates={activeArena.gates}
+                      plates={activeArena.plates}
+                      conveyors={activeArena.conveyors}
+                      resetCounter={resetCounter}
+                    />
+                  )}
                 {arenaMode === 'obstacles' && activeArena.grabbables.length > 0 && (
                   <DynamicGrabbables
                     rapier={rapierState.rapier}
