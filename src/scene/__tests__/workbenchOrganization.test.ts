@@ -96,7 +96,7 @@ describe('D5 — Wire routing lane separation & auto-organize', () => {
     const subsetOnly = organizeWireRoutes(wires, components, new Set(['wa']));
     expect(subsetOnly.wires[1]).toBe(wires[1]); // untouched verbatim
     expect(subsetOnly.wires[0].routeStyle).toBe('orthogonal'); // obstacle between pins forces orthogonal
-    expect(subsetOnly.wires[0].routeLane).toBe(0);
+    expect(subsetOnly.wires[0].routeLane).toBe(-1); // separates from sibling wire wb on same pair
 
     const both = organizeWireRoutes(wires, components);
     expect(both.wires.map((w) => w.routeLane)).toEqual([-1, 1]);

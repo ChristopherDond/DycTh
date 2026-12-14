@@ -198,10 +198,24 @@ export function CommandPalette({
     if (!open) return;
     setQuery('');
     setActiveIndex(0);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       inputRef.current?.focus();
     }, 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onWinKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onWinKey, true);
+    return () => window.removeEventListener('keydown', onWinKey, true);
+  }, [open, onClose]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -235,11 +249,7 @@ export function CommandPalette({
         aria-label={tr('Paleta de Comandos', 'Command Palette')}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === 'ArrowDown') {
+          if (e.key === 'ArrowDown') {
             e.preventDefault();
             if (filtered.length > 0) {
               setActiveIndex((i) => (i + 1) % filtered.length);
@@ -319,8 +329,8 @@ export function CommandPalette({
                       className={cn(
                         'px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide shrink-0',
                         entry.category === 'action'
-                          ? 'bg-sky-900/70 text-sky-200 border border-sky-700/60'
-                          : 'bg-emerald-900/70 text-emerald-200 border border-emerald-700/60',
+                          ? 'bg-sky-900 text-sky-100 border border-sky-700'
+                          : 'bg-emerald-900 text-emerald-100 border border-emerald-700',
                       )}
                     >
                       {entry.category === 'action' ? tr('Ação', 'Action') : tr('Peça', 'Part')}

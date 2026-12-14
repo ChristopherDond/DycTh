@@ -204,7 +204,6 @@ export function organizeWireRoutes(
 
   const pairGroups = new Map<string, number[]>();
   wires.forEach((w, idx) => {
-    if (filterActive && !targetWireIds!.has(w.id)) return;
     const [a, b] =
       w.fromComponentId <= w.toComponentId
         ? [w.fromComponentId, w.toComponentId]
