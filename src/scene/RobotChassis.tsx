@@ -275,6 +275,7 @@ export function RobotChassis({
     leftAngleRef.current = 0;
     rightAngleRef.current = 0;
     lastDockKeyRef.current = '';
+    bridge.clearPendingPhysics();
     bodiesRef.current = createChassisPhysics(rapier, world, {
       drive: chassisDrive,
       payloadMassKg,
@@ -316,8 +317,8 @@ export function RobotChassis({
         : null;
     chassis.setLinearDamping(inSmoothDock ? 0.15 : (zone?.linearDamping ?? 0.6));
 
-    // 1. Apply DC voltage/load torque curve from solved circuit + H-bridge PWM
-    const simStepSec = (1 / 60) * bridge.timeScale;
+    // 1. Apply DC voltage/load torque curve and step Rapier in lockstep with completed MCU time
+    let physicsAdvancedSec = 0;
     if (bridge.running && !snap.halted) {
       const cmd = snap.motors;
       const supplyVoltage = snap.robotBindings?.supplyVoltage ?? 0;
@@ -331,12 +332,18 @@ export function RobotChassis({
       for (const rj of rightJoints) {
         rj.configureMotorVelocity(rightDrive.targetOmega, rightDrive.dampingFactor * tractionBoost);
       }
-      world.timestep = simStepSec;
-      world.step();
 
-      // Integrate wheel rotation for quadrature A/B encoders
-      if (leftWheels[0]) leftAngleRef.current += leftWheels[0].angvel().x * simStepSec;
-      if (rightWheels[0]) rightAngleRef.current += rightWheels[0].angvel().x * simStepSec;
+      const plan = bridge.consumePhysicsSubsteps();
+      if (plan.steps > 0) {
+        world.timestep = plan.stepDt;
+        for (let s = 0; s < plan.steps; s++) {
+          world.step();
+          // Integrate wheel rotation per substep for quadrature A/B encoders
+          if (leftWheels[0]) leftAngleRef.current += leftWheels[0].angvel().x * plan.stepDt;
+          if (rightWheels[0]) rightAngleRef.current += rightWheels[0].angvel().x * plan.stepDt;
+        }
+        physicsAdvancedSec = plan.advancedSec;
+      }
     } else {
       for (const lj of leftJoints) lj.configureMotorVelocity(0, 0);
       for (const rj of rightJoints) rj.configureMotorVelocity(0, 0);
@@ -453,14 +460,18 @@ export function RobotChassis({
     if (liveHw.imus.length > 0) {
       const lv = chassis.linvel();
       const av = chassis.angvel();
-      const dt = Math.max(1 / 120, Math.min(0.05, delta));
       tmpVel.set(lv.x, lv.y, lv.z);
       tmpInvQuat.copy(tmpQuat).invert();
       // World proper acceleration = (dv/dt) - g_world = (dv/dt) + (0, +9.81, 0)
-      const worldAx = (tmpVel.x - prevVelRef.current.x) / dt;
-      const worldAy = (tmpVel.y - prevVelRef.current.y) / dt + 9.81;
-      const worldAz = (tmpVel.z - prevVelRef.current.z) / dt;
-      prevVelRef.current.copy(tmpVel);
+      let worldAx = 0;
+      let worldAy = 9.81;
+      let worldAz = 0;
+      if (physicsAdvancedSec > 0) {
+        worldAx = (tmpVel.x - prevVelRef.current.x) / physicsAdvancedSec;
+        worldAy = (tmpVel.y - prevVelRef.current.y) / physicsAdvancedSec + 9.81;
+        worldAz = (tmpVel.z - prevVelRef.current.z) / physicsAdvancedSec;
+        prevVelRef.current.copy(tmpVel);
+      }
 
       tmpVel.set(worldAx, worldAy, worldAz).applyQuaternion(tmpInvQuat).divideScalar(9.81);
       tmpAng.set(av.x, av.y, av.z).applyQuaternion(tmpInvQuat).multiplyScalar(180 / Math.PI);

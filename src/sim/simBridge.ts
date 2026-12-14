@@ -1,4 +1,11 @@
 import { COMPONENT_CATALOG, type PlacedComponent, type WireConnection } from '../catalog/components';
+import {
+  FIXED_PHYSICS_DT_SEC,
+  MAX_PENDING_PHYSICS_SEC,
+  MAX_PHYSICS_SUBSTEPS_PER_FRAME,
+  type PhysicsSubstepPlan,
+  planPhysicsSubsteps,
+} from '../scene/physicsStepSync';
 import type { CircuitFault, LedVisualState, McuPinDrive, SolvedCircuit } from './circuitSolver';
 import type { MotorCommand } from './hbridge';
 import type { Lcd1602State } from './i2c/lcd1602';
@@ -208,6 +215,7 @@ export class SimBridge {
   private now: () => number;
 
   private pendingRealSec = 0;
+  private pendingPhysicsSec = 0;
   private inFlightDurationUs = 0;
   private runStartMs: number | null = null;
   private perfSamples: Array<{ atMs: number; simSec: number }> = [];
@@ -297,6 +305,7 @@ export class SimBridge {
     this.workerBusy = false;
     this.running = false;
     this.pendingRealSec = 0;
+    this.pendingPhysicsSec = 0;
     this.perfSamples = [];
     this.runStartMs = null;
     this.realTimeFactor = null;
@@ -322,6 +331,7 @@ export class SimBridge {
 
   private resetRealtimeWindow(keepLostCounter = false) {
     this.pendingRealSec = 0;
+    this.pendingPhysicsSec = 0;
     this.perfSamples = [];
     this.runStartMs = this.running ? this.now() : null;
     this.realTimeFactor = null;
@@ -466,6 +476,12 @@ export class SimBridge {
         if (this.running) {
           const nowMs = this.now();
           const simUs = msg.simulatedUs ?? this.inFlightDurationUs;
+          if (!msg.snapshot.halted && simUs > 0) {
+            this.pendingPhysicsSec = Math.min(
+              MAX_PENDING_PHYSICS_SEC,
+              this.pendingPhysicsSec + simUs / 1_000_000,
+            );
+          }
           if (this.runStartMs === null) this.runStartMs = nowMs;
           this.perfSamples.push({ atMs: nowMs, simSec: simUs / 1_000_000 });
           const cutoff = nowMs - REALTIME_WINDOW_MS;
@@ -973,6 +989,31 @@ export class SimBridge {
       ambientTempC: this.latestSnapshot.ambientTempC ?? this.ambientTempC,
       error: this.error,
     });
+  }
+
+  /**
+   * Consumes accumulated MCU-simulated time as deterministic fixed Rapier substeps.
+   * Only advances when the worker has actually completed ticks (zero MCU↔physics drift).
+   */
+  consumePhysicsSubsteps(
+    fixedDt = FIXED_PHYSICS_DT_SEC,
+    maxSubsteps = MAX_PHYSICS_SUBSTEPS_PER_FRAME,
+  ): PhysicsSubstepPlan {
+    if (!this.running || this.stalled || this.latestSnapshot.halted) {
+      this.pendingPhysicsSec = 0;
+      return { steps: 0, stepDt: fixedDt, advancedSec: 0, remainingSec: 0 };
+    }
+    const plan = planPhysicsSubsteps(this.pendingPhysicsSec, fixedDt, maxSubsteps);
+    this.pendingPhysicsSec = plan.remainingSec;
+    return plan;
+  }
+
+  getPendingPhysicsSec(): number {
+    return this.pendingPhysicsSec;
+  }
+
+  clearPendingPhysics(): void {
+    this.pendingPhysicsSec = 0;
   }
 
   dispose() {

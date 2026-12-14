@@ -281,6 +281,7 @@ export function SceneCanvas({
                   resetCounter={resetCounter}
                   stepWorldSelf
                   running={telemetry.running}
+                  bridge={bridge}
                 />
                 {armComp && (
                   <ArticulatedArmPhysics

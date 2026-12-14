@@ -276,4 +276,43 @@ describe('SimBridge (watchdog, StrictMode, cheap sync, real-time factor)', () =>
     expect(bridge.lostSimTimeMs).toBeGreaterThan(0);
     bridge.dispose();
   });
+
+  it('keeps Rapier physics in strict lockstep with completed MCU worker ticks (zero drift)', () => {
+    const workers: MockWorker[] = [];
+    const bridge = new SimBridge(undefined, {
+      watchdogTimeoutMs: 2000,
+      workerFactory: () => { const w = new MockWorker(); workers.push(w); return w; },
+    });
+
+    const { components, wires } = makeTestCircuit();
+    bridge.syncCircuit(components, wires, false);
+    workers[0].emit({ type: 'ready', snapshot: makeSnapshot() });
+    bridge.setRunning(true);
+
+    // Worker is busy -> even across multiple render frames, physics must NOT advance
+    bridge.stepFrame(1 / 60, {}, {});
+    bridge.stepFrame(1 / 60, {}, {});
+    expect(bridge.consumePhysicsSubsteps().steps).toBe(0);
+    expect(bridge.getPendingPhysicsSec()).toBe(0);
+
+    // Worker completes 16_667 us (~1/60 s) -> physics advances exactly 2 substeps at 120 Hz
+    workers[0].emit({ type: 'tickResult', simulatedUs: 16_667, snapshot: makeSnapshot() });
+    const plan = bridge.consumePhysicsSubsteps();
+    expect(plan.steps).toBe(2);
+    expect(plan.advancedSec).toBeCloseTo(1 / 60, 5);
+    // Consuming again without a new worker tickResult must advance 0
+    expect(bridge.consumePhysicsSubsteps().steps).toBe(0);
+
+    // Halted snapshot does not accumulate physics time
+    workers[0].emit({ type: 'tickResult', simulatedUs: 20_000, snapshot: makeSnapshot({ halted: true }) });
+    expect(bridge.consumePhysicsSubsteps().steps).toBe(0);
+
+    // Pausing or resetting clears any unconsumed physics remainder
+    workers[0].emit({ type: 'tickResult', simulatedUs: 5_000, snapshot: makeSnapshot() });
+    expect(bridge.getPendingPhysicsSec()).toBeCloseTo(0.005, 6);
+    bridge.setRunning(false);
+    expect(bridge.getPendingPhysicsSec()).toBe(0);
+
+    bridge.dispose();
+  });
 });

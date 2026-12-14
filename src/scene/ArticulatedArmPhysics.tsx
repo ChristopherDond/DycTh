@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import type { SimBridge } from '../sim/simBridge';
 import type { ArenaGrabbable } from './arenaConfig';
 import { isWorldAlive } from './PhysicsWorld';
 
@@ -254,6 +255,7 @@ interface DynamicGrabbablesProps {
   resetCounter: number;
   stepWorldSelf?: boolean;
   running: boolean;
+  bridge?: SimBridge;
 }
 
 export function DynamicGrabbables({
@@ -263,6 +265,7 @@ export function DynamicGrabbables({
   resetCounter,
   stepWorldSelf = false,
   running,
+  bridge,
 }: DynamicGrabbablesProps) {
   const bodiesRef = useRef<RAPIER.RigidBody[]>([]);
   const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
@@ -282,7 +285,17 @@ export function DynamicGrabbables({
   useFrame(() => {
     if (!isWorldAlive(world)) return;
     if (stepWorldSelf && running) {
-      world.step();
+      if (bridge) {
+        const plan = bridge.consumePhysicsSubsteps();
+        if (plan.steps > 0) {
+          world.timestep = plan.stepDt;
+          for (let s = 0; s < plan.steps; s++) {
+            world.step();
+          }
+        }
+      } else {
+        world.step();
+      }
     }
     bodiesRef.current.forEach((b, idx) => {
       const m = meshRefs.current[idx];
