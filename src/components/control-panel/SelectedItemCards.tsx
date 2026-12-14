@@ -631,9 +631,362 @@ export function SelectedComponentCard({
       )}
 
       {comp.type === 'neopixel' && (
-        <div className="flex justify-between">
-          <span className="text-text-muted">{tr('Anel WS2812:', 'WS2812 Ring:')}</span>
-          <strong className="text-purple-400">{tr('8 LEDs Endereçáveis', '8 Addressable LEDs')}</strong>
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Formato WS2812B:', 'WS2812B Layout:')}</span>
+            <select
+              aria-label={tr('Formato do NeoPixel WS2812B', 'NeoPixel WS2812B layout')}
+              value={comp.props?.neopixelLayout ?? 'ring_8'}
+              onChange={(e) =>
+                onUpdateComponent(comp.id, {
+                  props: {
+                    ...comp.props,
+                    neopixelLayout: e.target.value as NonNullable<PlacedComponent['props']>['neopixelLayout'],
+                  },
+                })
+              }
+              className={selectClass}
+            >
+              <option value="single">{tr('Unitário (1 LED)', 'Single (1 LED)')}</option>
+              <option value="ring_8">{tr('Anel 8 LEDs', '8-LED Ring')}</option>
+              <option value="ring_12">{tr('Anel 12 LEDs', '12-LED Ring')}</option>
+              <option value="ring_16">{tr('Anel 16 LEDs', '16-LED Ring')}</option>
+              <option value="strip_8">{tr('Fita 8 LEDs', '8-LED Strip')}</option>
+              <option value="matrix_4x4">{tr('Matriz 4×4 (16 LEDs)', '4×4 Matrix (16 LEDs)')}</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {comp.type === 'dht11' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Temp / Umidade (DHT11):', 'Temp / Humidity (DHT11):')}</span>
+            <strong>
+              {Math.round(comp.props?.temperatureC ?? 24)}°C · {Math.round(comp.props?.humidityPct ?? 50)}%
+            </strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Temperatura DHT11', 'DHT11 Temperature')}
+            min={0}
+            max={50}
+            step={1}
+            value={Math.round(comp.props?.temperatureC ?? 24)}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, temperatureC: Number(e.target.value) } })}
+          />
+          <input
+            type="range"
+            aria-label={tr('Umidade DHT11', 'DHT11 Humidity')}
+            min={20}
+            max={90}
+            step={1}
+            value={Math.round(comp.props?.humidityPct ?? 50)}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, humidityPct: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'ds18b20' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Temperatura One-Wire:', 'One-Wire Temp:')}</span>
+            <strong>{(comp.props?.temperatureC ?? 24).toFixed(1)}°C</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Temperatura DS18B20', 'DS18B20 Temperature')}
+            min={-55}
+            max={125}
+            step={0.5}
+            value={comp.props?.temperatureC ?? 24}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, temperatureC: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'bme280' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">BME280 (I2C 0x76):</span>
+            <strong>
+              {(comp.props?.temperatureC ?? 24).toFixed(1)}°C · {Math.round(comp.props?.pressureHpa ?? 1013)} hPa · {Math.round(comp.props?.humidityPct ?? 50)}%
+            </strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Pressão BME280 (hPa)', 'BME280 Pressure (hPa)')}
+            min={300}
+            max={1100}
+            step={1}
+            value={comp.props?.pressureHpa ?? 1013}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, pressureHpa: Number(e.target.value) } })}
+          />
+          <input
+            type="range"
+            aria-label={tr('Temperatura BME280 (°C)', 'BME280 Temperature (°C)')}
+            min={-40}
+            max={85}
+            step={0.5}
+            value={comp.props?.temperatureC ?? 24}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, temperatureC: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'pir_sensor' && (
+        <Button
+          size="sm"
+          variant={comp.props?.motionDetected ? 'warning' : 'default'}
+          onClick={() =>
+            onLiveUpdate(comp.id, { props: { ...comp.props, motionDetected: !comp.props?.motionDetected } })
+          }
+        >
+          {comp.props?.motionDetected
+            ? tr('Movimento Detectado (OUT=HIGH)', 'Motion Detected (OUT=HIGH)')
+            : tr('Simular Movimento (PIR)', 'Trigger Motion (PIR)')}
+        </Button>
+      )}
+
+      {comp.type === 'mq2_gas' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Gás / Fumaça:', 'Gas / Smoke:')}</span>
+            <strong>{Math.round(comp.props?.gasPpm ?? 80)} ppm</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Nível de gás MQ-2 (ppm)', 'MQ-2 gas level (ppm)')}
+            min={0}
+            max={1000}
+            step={10}
+            value={comp.props?.gasPpm ?? 80}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, gasPpm: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'soil_moisture' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Umidade do Solo:', 'Soil Moisture:')}</span>
+            <strong>{Math.round(comp.props?.soilMoisturePct ?? 45)}%</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Umidade do solo (%)', 'Soil moisture (%)')}
+            min={0}
+            max={100}
+            step={1}
+            value={comp.props?.soilMoisturePct ?? 45}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, soilMoisturePct: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'rfid_mfrc522' && (
+        <div className="flex flex-col gap-1.5 text-[11px]">
+          <Button
+            size="sm"
+            variant={comp.props?.rfidTagPresent ? 'primary' : 'default'}
+            onClick={() =>
+              onLiveUpdate(comp.id, { props: { ...comp.props, rfidTagPresent: !comp.props?.rfidTagPresent } })
+            }
+          >
+            {comp.props?.rfidTagPresent
+              ? tr('Afastar Tag RFID', 'Remove RFID Tag')
+              : tr('Aproximar Cartão RFID (3D)', 'Tap RFID Card (3D)')}
+          </Button>
+          <input
+            type="text"
+            aria-label={tr('UID da Tag RFID (hex)', 'RFID Tag UID (hex)')}
+            value={comp.props?.rfidTagUid ?? 'DE AD BE EF'}
+            onChange={(e) => onUpdateComponent(comp.id, { props: { ...comp.props, rfidTagUid: e.target.value } })}
+            className="px-1.5 py-0.5 rounded bg-surface-deep border border-border-strong text-text-primary text-[11px] font-mono"
+          />
+        </div>
+      )}
+
+      {comp.type === 'hx711_loadcell' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex justify-between">
+            <span className="text-text-muted">{tr('Peso na Célula:', 'Load Cell Weight:')}</span>
+            <strong>{Math.round(comp.props?.weightGrams ?? 0)} g</strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Peso na célula de carga (g)', 'Load cell weight (g)')}
+            min={0}
+            max={5000}
+            step={10}
+            value={comp.props?.weightGrams ?? 0}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, weightGrams: Number(e.target.value) } })}
+          />
+        </div>
+      )}
+
+      {comp.type === 'joystick' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">X / Y:</span>
+            <strong>
+              {(comp.props?.joyX ?? 0).toFixed(2)} / {(comp.props?.joyY ?? 0).toFixed(2)}
+            </strong>
+          </div>
+          <input
+            type="range"
+            aria-label={tr('Eixo X do joystick', 'Joystick X axis')}
+            min={-1}
+            max={1}
+            step={0.05}
+            value={comp.props?.joyX ?? 0}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, joyX: Number(e.target.value) } })}
+          />
+          <input
+            type="range"
+            aria-label={tr('Eixo Y do joystick', 'Joystick Y axis')}
+            min={-1}
+            max={1}
+            step={0.05}
+            value={comp.props?.joyY ?? 0}
+            onChange={(e) => onLiveUpdate(comp.id, { props: { ...comp.props, joyY: Number(e.target.value) } })}
+          />
+          <Button
+            size="xs"
+            variant={comp.props?.pressed ? 'danger' : 'default'}
+            onMouseDown={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: true } })}
+            onMouseUp={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } })}
+            onMouseLeave={() => {
+              if (comp.props?.pressed) onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } });
+            }}
+          >
+            {comp.props?.pressed ? tr('SW Pressionado', 'SW Pressed') : tr('Botão Central (SW)', 'Center Button (SW)')}
+          </Button>
+        </div>
+      )}
+
+      {comp.type === 'rotary_encoder' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Posição (detents):', 'Position (detents):')}</span>
+            <div className="flex items-center gap-1">
+              <Button
+                size="xs"
+                onClick={() =>
+                  onLiveUpdate(comp.id, { props: { ...comp.props, encoderSteps: (comp.props?.encoderSteps ?? 0) - 1 } })
+                }
+              >
+                −
+              </Button>
+              <strong className="w-8 text-center font-mono">{comp.props?.encoderSteps ?? 0}</strong>
+              <Button
+                size="xs"
+                onClick={() =>
+                  onLiveUpdate(comp.id, { props: { ...comp.props, encoderSteps: (comp.props?.encoderSteps ?? 0) + 1 } })
+                }
+              >
+                +
+              </Button>
+            </div>
+          </div>
+          <Button
+            size="xs"
+            variant={comp.props?.pressed ? 'danger' : 'default'}
+            onMouseDown={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: true } })}
+            onMouseUp={() => onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } })}
+            onMouseLeave={() => {
+              if (comp.props?.pressed) onLiveUpdate(comp.id, { props: { ...comp.props, pressed: false } });
+            }}
+          >
+            {comp.props?.pressed ? tr('SW Pressionado', 'SW Pressed') : tr('Botão Encoder (SW)', 'Encoder Button (SW)')}
+          </Button>
+        </div>
+      )}
+
+      {comp.type === 'dip_switch_8' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <span className="text-text-muted">{tr('Chaves 1–8:', 'Switches 1–8:')}</span>
+          <div className="grid grid-cols-8 gap-0.5">
+            {Array.from({ length: 8 }, (_, idx) => {
+              const bits = comp.props?.dipBits ?? 0;
+              const on = ((bits >> idx) & 1) !== 0;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    onUpdateComponent(comp.id, { props: { ...comp.props, dipBits: bits ^ (1 << idx) } })
+                  }
+                  className={cn(
+                    'py-0.5 rounded border text-[10px] font-mono cursor-pointer',
+                    on
+                      ? 'bg-accent-solid border-accent text-white'
+                      : 'bg-surface-elevated border-border-strong text-text-muted',
+                  )}
+                >
+                  {idx + 1}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {comp.type === 'relay_2ch' && (
+        <div className="flex justify-between text-[11px]">
+          <span className="text-text-muted">{tr('Canais 1 / 2:', 'Channels 1 / 2:')}</span>
+          <strong className="text-accent">
+            {telemetry.relay2ChStates?.[comp.id]?.[0] ? 'NO1' : 'NC1'} ·{' '}
+            {telemetry.relay2ChStates?.[comp.id]?.[1] ? 'NO2' : 'NC2'}
+          </strong>
+        </div>
+      )}
+
+      {comp.type === 'dc_motor' && (
+        <div className="flex justify-between text-[11px]">
+          <span className="text-text-muted">{tr('Velocidade:', 'Speed:')}</span>
+          <strong className="text-accent">{Math.round((telemetry.dcMotorSpeeds?.[comp.id] ?? 0) * 100)}%</strong>
+        </div>
+      )}
+
+      {comp.type === 'capacitor' && (
+        <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Tipo:', 'Type:')}</span>
+            <select
+              aria-label={tr('Tipo de capacitor', 'Capacitor type')}
+              value={comp.props?.capacitorKind ?? 'electrolytic'}
+              onChange={(e) =>
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, capacitorKind: e.target.value as 'ceramic' | 'electrolytic' },
+                })
+              }
+              className={selectClass}
+            >
+              <option value="electrolytic">{tr('Eletrolítico (polarizado)', 'Electrolytic (polarized)')}</option>
+              <option value="ceramic">{tr('Cerâmico (não polarizado)', 'Ceramic (non-polarized)')}</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-text-muted">{tr('Capacitância:', 'Capacitance:')}</span>
+            <select
+              aria-label={tr('Capacitância (µF)', 'Capacitance (µF)')}
+              value={comp.props?.capacitanceUf ?? 100}
+              onChange={(e) =>
+                onUpdateComponent(comp.id, {
+                  props: { ...comp.props, capacitanceUf: Number(e.target.value) },
+                })
+              }
+              className={selectClass}
+            >
+              {[0.1, 1, 10, 47, 100, 470, 1000].map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf} µF
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
 

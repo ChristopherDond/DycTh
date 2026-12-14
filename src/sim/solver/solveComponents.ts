@@ -1,4 +1,5 @@
 import { COMPONENT_CATALOG, PlacedComponent, WireConnection } from '../../catalog/components';
+import { quantizeDht11 } from '../digitalLogic';
 import { computeDcMotorCurrentA, computeHBridgeDrive, type MotorLoadSample } from '../hbridge';
 import { computeComponentPowerW } from '../thermal';
 import { buildCircuitGraph, keyOf, UART_PAIRS } from './graph';
@@ -14,10 +15,22 @@ const POLARIZED_MAX_V: Partial<Record<PlacedComponent['type'], number>> = {
   servo: 6.5,
   neopixel: 5.5,
   relay_5v: 5.5,
+  relay_2ch: 5.5,
   l298n_module: 24,
+  tb6612fng: 5.5,
   robot_chassis: 24,
   dht22: 5.5,
+  dht11: 5.5,
+  bme280: 5.5,
   lcd_16x2: 5.5,
+  lcd_20x4: 5.5,
+  max7219_matrix: 5.5,
+  tm1637_display: 5.5,
+  tft_ili9341: 5.5,
+  pir_sensor: 5.5,
+  mq2_gas: 5.5,
+  soil_moisture: 5.5,
+  hx711_loadcell: 5.5,
   robot_arm_3dof: 6.5,
 };
 
@@ -36,6 +49,7 @@ export function solveCircuitInternal(
     effectiveSource,
     faults,
     relayStates,
+    relay2ChStates,
     activeRegulators,
   } = buildCircuitGraph(components, wires, mcuOutputs, useCache);
 
@@ -407,7 +421,15 @@ export function solveCircuitInternal(
 
   const i2cBindings: SolvedCircuit['i2cBindings'] = [];
   for (const comp of components) {
-    if (comp.type !== 'oled_ssd1306' && comp.type !== 'mpu6050' && comp.type !== 'lcd_16x2') continue;
+    if (
+      comp.type !== 'oled_ssd1306' &&
+      comp.type !== 'mpu6050' &&
+      comp.type !== 'lcd_16x2' &&
+      comp.type !== 'lcd_20x4' &&
+      comp.type !== 'bme280'
+    ) {
+      continue;
+    }
     const vccNet = getPinNet(comp.id, 'VCC');
     const gndNet = getPinNet(comp.id, 'GND');
     const sdaHit = findConnectedMcuPin(getPinNet(comp.id, 'SDA'));
@@ -417,7 +439,14 @@ export function solveCircuitInternal(
         deviceId: comp.id,
         deviceType: comp.type,
         mcuId: sdaHit.mcuId,
-        address: comp.type === 'oled_ssd1306' ? 0x3c : comp.type === 'lcd_16x2' ? 0x27 : 0x68,
+        address:
+          comp.type === 'oled_ssd1306'
+            ? 0x3c
+            : comp.type === 'lcd_16x2' || comp.type === 'lcd_20x4'
+              ? 0x27
+              : comp.type === 'bme280'
+                ? 0x76
+                : 0x68,
         powered: isPoweredPair(vccNet, gndNet),
       });
     }
@@ -441,14 +470,26 @@ export function solveCircuitInternal(
 
   const spiBindings: SolvedCircuit['spiBindings'] = [];
   for (const comp of components) {
-    if (comp.type !== 'microsd_module' && comp.type !== 'nrf24_radio') continue;
-    const vccNet = getPinNet(comp.id, 'VCC');
+    if (
+      comp.type !== 'microsd_module' &&
+      comp.type !== 'nrf24_radio' &&
+      comp.type !== 'max7219_matrix' &&
+      comp.type !== 'tft_ili9341' &&
+      comp.type !== 'rfid_mfrc522'
+    ) {
+      continue;
+    }
+    const vccPinName = comp.type === 'rfid_mfrc522' ? '3V3' : 'VCC';
+    const vccNet = getPinNet(comp.id, vccPinName);
     const gndNet = getPinNet(comp.id, 'GND');
-    const mosiHit = findConnectedMcuPin(getPinNet(comp.id, 'MOSI'));
-    const misoHit = findConnectedMcuPin(getPinNet(comp.id, 'MISO'));
-    const sckHit = findConnectedMcuPin(getPinNet(comp.id, 'SCK'));
+    const mosiPinName = comp.type === 'max7219_matrix' ? 'DIN' : 'MOSI';
+    const sckPinName = comp.type === 'max7219_matrix' ? 'CLK' : 'SCK';
     const csPinName = comp.type === 'nrf24_radio' ? 'CSN' : 'CS';
+    const mosiHit = findConnectedMcuPin(getPinNet(comp.id, mosiPinName));
+    const misoHit = comp.type === 'max7219_matrix' ? null : findConnectedMcuPin(getPinNet(comp.id, 'MISO'));
+    const sckHit = findConnectedMcuPin(getPinNet(comp.id, sckPinName));
     const csHit = findConnectedMcuPin(getPinNet(comp.id, csPinName));
+    const dcHit = comp.type === 'tft_ili9341' ? findConnectedMcuPin(getPinNet(comp.id, 'DC')) : null;
     const mcuId = mosiHit?.mcuId ?? misoHit?.mcuId ?? sckHit?.mcuId ?? csHit?.mcuId;
     if (
       mcuId &&
@@ -460,6 +501,7 @@ export function solveCircuitInternal(
         deviceType: comp.type,
         mcuId,
         csPin: csHit?.mcuId === mcuId ? csHit.pinId : '',
+        ...(dcHit?.mcuId === mcuId ? { dcPin: dcHit.pinId } : {}),
         powered: isPoweredPair(vccNet, gndNet),
       });
     }
@@ -526,18 +568,73 @@ export function solveCircuitInternal(
 
   const dht22Bindings: SolvedCircuit['dht22Bindings'] = [];
   for (const comp of components) {
-    if (comp.type !== 'dht22') continue;
+    if (comp.type !== 'dht22' && comp.type !== 'dht11') continue;
     const powered = isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'));
     const dataHit = findConnectedMcuPin(getPinNet(comp.id, 'DATA'));
     if (dataHit) {
+      const rawT = comp.props?.temperatureC ?? 24;
+      const rawH = comp.props?.humidityPct ?? 55;
+      const vals = comp.type === 'dht11' ? quantizeDht11(rawT, rawH) : { temperatureC: rawT, humidityPct: rawH };
       dht22Bindings.push({
         sensorId: comp.id,
         mcuId: dataHit.mcuId,
         dataPin: dataHit.pinId,
-        temperatureC: comp.props?.temperatureC ?? 24,
-        humidityPct: comp.props?.humidityPct ?? 55,
+        temperatureC: vals.temperatureC,
+        humidityPct: vals.humidityPct,
         powered,
       });
+    }
+  }
+
+  // Solve 7-segment 1-digit & 4-digit displays, standalone DC motors, and electrolytic capacitor reverse polarity
+  const sevenSegStates: Record<string, number[]> = {};
+  const dcMotorSpeeds: Record<string, number> = {};
+  const SEG_PINS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'DP'] as const;
+  for (const comp of components) {
+    if (comp.type === 'seven_seg_1') {
+      const comV = effectiveSource(getPinNet(comp.id, 'COM'))?.voltage;
+      let mask = 0;
+      if (comV !== undefined) {
+        SEG_PINS.forEach((p, bit) => {
+          const v = effectiveSource(getPinNet(comp.id, p))?.voltage;
+          if (v !== undefined && v - comV >= 1.6) mask |= 1 << bit;
+        });
+      }
+      sevenSegStates[comp.id] = [mask];
+    } else if (comp.type === 'seven_seg_4') {
+      let segMask = 0;
+      SEG_PINS.forEach((p, bit) => {
+        const v = effectiveSource(getPinNet(comp.id, p))?.voltage;
+        if (v !== undefined && v >= 1.8) segMask |= 1 << bit;
+      });
+      sevenSegStates[comp.id] = ['D1', 'D2', 'D3', 'D4'].map((dPin) => {
+        const dv = effectiveSource(getPinNet(comp.id, dPin))?.voltage;
+        return dv !== undefined && dv <= 0.8 ? segMask : 0;
+      });
+    } else if (comp.type === 'dc_motor') {
+      const vPlus = effectiveSource(getPinNet(comp.id, 'M+'))?.voltage;
+      const vMinus = effectiveSource(getPinNet(comp.id, 'M-'))?.voltage;
+      if (vPlus !== undefined && vMinus !== undefined) {
+        const dv = vPlus - vMinus;
+        dcMotorSpeeds[comp.id] = Math.abs(dv) >= 0.8 ? Math.max(-1, Math.min(1, dv / 5.0)) : 0;
+      } else {
+        dcMotorSpeeds[comp.id] = 0;
+      }
+    } else if (comp.type === 'capacitor' && (comp.props?.capacitorKind ?? 'electrolytic') === 'electrolytic') {
+      const v1 = effectiveSource(getPinNet(comp.id, 'P1'))?.voltage;
+      const v2 = effectiveSource(getPinNet(comp.id, 'P2'))?.voltage;
+      if (v1 !== undefined && v2 !== undefined && v1 - v2 < -0.3) {
+        faults.push({
+          id: `cap-rev-${comp.id}`,
+          severity: 'error',
+          kind: 'reverse_polarity',
+          componentId: comp.id,
+          message: `Polaridade invertida no capacitor eletrolítico ${comp.label} (${(v1 - v2).toFixed(2)}V)!`,
+          explanation: `O terminal negativo (−) de ${comp.label} está em potencial maior que o terminal positivo (+).`,
+          suggestedAction: 'Inverta os fios nos pinos + e − ou altere o tipo para Capacitor Cerâmico no Inspetor.',
+          targets: [comp.id],
+        });
+      }
     }
   }
 
@@ -598,12 +695,22 @@ export function solveCircuitInternal(
       maxSupplyMa += 2000;
     } else if (comp.type === 'regulator_7805' && activeRegulators.has(comp.id)) {
       maxSupplyMa += 1000;
+    } else if (comp.type === 'regulator_ams1117' && activeRegulators.has(comp.id)) {
+      maxSupplyMa += 800;
     } else if (comp.type === 'led') {
       totalLoadMa += ledStates[comp.id]?.currentMa ?? 0;
     } else if (comp.type === 'servo' && isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))) {
       totalLoadMa += 180;
     } else if (comp.type === 'relay_5v' && relayStates[comp.id]) {
       totalLoadMa += 70;
+    } else if (comp.type === 'relay_2ch') {
+      const ch = relay2ChStates[comp.id];
+      if (ch) totalLoadMa += (ch[0] ? 70 : 0) + (ch[1] ? 70 : 0);
+    } else if (comp.type === 'dc_motor') {
+      const spd = Math.abs(dcMotorSpeeds[comp.id] ?? 0);
+      if (spd > 0) totalLoadMa += 140 + spd * 220;
+    } else if (comp.type === 'tb6612fng' && isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))) {
+      totalLoadMa += 40;
     } else if (comp.type === 'neopixel' && isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))) {
       totalLoadMa += 60;
     } else if (
@@ -715,8 +822,11 @@ export function solveCircuitInternal(
     i2cBindings,
     neopixelBindings,
     relayStates,
+    relay2ChStates,
     l298nBindings,
     spiBindings,
+    sevenSegStates,
+    dcMotorSpeeds,
     uartLinks,
     stepperBindings,
     dht22Bindings,

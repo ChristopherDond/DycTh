@@ -1,26 +1,32 @@
 import type { I2cDevice } from './i2cBus';
 
 export interface Lcd1602State {
-  lines: [string, string];
+  lines: string[];
   backlight: boolean;
+  cols?: number;
+  rows?: number;
 }
 
 /**
- * HD44780 16x2 character LCD behind a PCF8574 I2C backpack (default 7-bit address 0x27).
+ * HD44780 16x2 or 20x4 character LCD behind a PCF8574 I2C backpack (default 7-bit address 0x27).
  * Supports standard PCF8574 4-bit nibble strobing (P0=RS, P1=RW, P2=EN, P3=BL, P4..P7=D4..D7).
  */
 export class Lcd1602Device implements I2cDevice {
   readonly address: number;
+  readonly cols: number;
+  readonly rows: number;
 
-  private ddram = new Uint8Array(80).fill(0x20);
+  private ddram = new Uint8Array(128).fill(0x20);
   private addr = 0;
   private backlight = true;
   private highNibble: number | null = null;
   private lastEn = false;
   private dirty = true;
 
-  constructor(address = 0x27) {
+  constructor(address = 0x27, cols = 16, rows = 2) {
     this.address = address;
+    this.cols = cols;
+    this.rows = rows;
   }
 
   start(_read: boolean): boolean {
@@ -65,25 +71,34 @@ export class Lcd1602Device implements I2cDevice {
   }
 
   /** Helper for direct text writing (e.g. from tests or high-level APIs). */
-  setLines(line0: string, line1 = '') {
+  setLines(...rowTexts: string[]) {
     this.ddram.fill(0x20);
-    for (let i = 0; i < Math.min(16, line0.length); i++) this.ddram[i] = line0.charCodeAt(i) & 0x7f;
-    for (let i = 0; i < Math.min(16, line1.length); i++) this.ddram[40 + i] = line1.charCodeAt(i) & 0x7f;
+    const offsets = this.rows === 4 ? [0x00, 0x40, 0x14, 0x54] : [0x00, 0x40];
+    for (let r = 0; r < Math.min(this.rows, rowTexts.length); r++) {
+      const text = rowTexts[r] ?? '';
+      const base = offsets[r];
+      for (let i = 0; i < Math.min(this.cols, text.length); i++) {
+        this.ddram[base + i] = text.charCodeAt(i) & 0x7f;
+      }
+    }
     this.dirty = true;
   }
 
   getState(): Lcd1602State {
     const decodeRow = (offset: number) => {
       let s = '';
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < this.cols; i++) {
         const ch = this.ddram[offset + i];
         s += ch >= 32 && ch <= 126 ? String.fromCharCode(ch) : ' ';
       }
       return s;
     };
+    const offsets = this.rows === 4 ? [0x00, 0x40, 0x14, 0x54] : [0x00, 0x40];
     return {
-      lines: [decodeRow(0), decodeRow(40)],
+      lines: offsets.map(decodeRow),
       backlight: this.backlight,
+      cols: this.cols,
+      rows: this.rows,
     };
   }
 
@@ -111,9 +126,8 @@ export class Lcd1602Device implements I2cDevice {
       // Return home
       this.addr = 0;
     } else if ((cmd & 0x80) !== 0) {
-      // Set DDRAM address: row 0 = 0x00..0x0F, row 1 = 0x40..0x4F -> mapped to 40..55
-      const raw = cmd & 0x7f;
-      this.addr = raw >= 0x40 ? 40 + (raw - 0x40) : raw;
+      // Set DDRAM address: row0=0x00, row1=0x40, row2=0x14, row3=0x54
+      this.addr = cmd & 0x7f;
     }
   }
 }

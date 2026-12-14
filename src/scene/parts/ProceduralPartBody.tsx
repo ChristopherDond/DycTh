@@ -28,6 +28,7 @@ import {
   RobotArm3DofMesh,
   StepperNema17Mesh,
 } from './ModulesE7Meshes';
+import { NeoPixelVariantMesh, PhaseBPartMesh } from './ModulesPhaseBMeshes';
 import { LedMesh, PotentiometerMesh, PushButtonMesh, ResistorMesh } from './PassiveMeshes';
 import {
   Battery5vMesh,
@@ -185,10 +186,19 @@ export function ProceduralPartBody({
     case 'ldr':
       return <LdrMesh lightLevel={component.props?.lightLevel} />;
     case 'neopixel':
-      return <NeoPixelMesh colors={telemetry.neopixelColors[component.id]} />;
+      return component.props?.neopixelLayout && component.props.neopixelLayout !== 'ring_8' ? (
+        <NeoPixelVariantMesh
+          layout={component.props.neopixelLayout}
+          colors={telemetry.neopixelColors[component.id]}
+        />
+      ) : (
+        <NeoPixelMesh colors={telemetry.neopixelColors[component.id]} />
+      );
     case 'relay_5v':
       return <Relay5vMesh active={telemetry.relayStates[component.id]} />;
     case 'l298n_module':
       return <L298NModuleMesh motors={telemetry.l298nMotors[component.id]} />;
+    default:
+      return <PhaseBPartMesh component={component} telemetry={telemetry} />;
   }
 }

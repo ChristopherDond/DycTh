@@ -1001,11 +1001,35 @@ function buildE2SilkOverlay(def: ComponentDefinition, yM: number): GlbSilkOverla
  * stays crisp and readable on top of `.glb` hardware models at zero extra triangle cost.
  */
 export function getGlbSilkOverlay(def: ComponentDefinition): GlbSilkOverlaySpec | null {
-  const yM = GLB_SILK_Y_BY_TYPE[def.type];
-  if (yM === undefined) return null;
-
   const cachedSpec = silkSpecCache.get(def.type);
   if (cachedSpec) return cachedSpec;
+
+  const yM = GLB_SILK_Y_BY_TYPE[def.type];
+  if (yM === undefined) {
+    // Phase B & generic components: crisp top-surface silkscreen aligned 1:1 with def.pins
+    const [wM, hM, dM] = def.size;
+    const widthPx = Math.max(384, Math.min(1024, Math.round(wM * 14000)));
+    const heightPx = Math.max(256, Math.min(1024, Math.round(dM * 14000)));
+    const texture = makeTexture(`glb-silk-${def.type}`, widthPx, heightPx, (ctx, w, h) => {
+      const toPx = (xM: number, zM: number): [number, number] => [
+        ((xM + wM / 2) / wM) * w,
+        ((zM + dM / 2) / dM) * h,
+      ];
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold ${Math.max(16, Math.min(28, Math.round(Math.min(w, h) * 0.1)))}px monospace`;
+      ctx.fillText(def.type.toUpperCase().replace(/_/g, ' ').slice(0, 16), w / 2, h / 2);
+      ctx.font = `bold ${Math.max(12, Math.min(18, Math.round(Math.min(w, h) * 0.065)))}px monospace`;
+      for (const pin of def.pins) {
+        const [px, pz] = toPx(pin.localPos[0], pin.localPos[2]);
+        ctx.fillText(shortPinLabel(pin.id, pin.label), Math.max(24, Math.min(w - 24, px)), Math.max(14, Math.min(h - 14, pz)));
+      }
+    });
+    const spec: GlbSilkOverlaySpec = { texture, widthM: wM, depthM: dM, yM: hM + 0.00018 };
+    silkSpecCache.set(def.type, spec);
+    return spec;
+  }
 
   if (E2_TYPES.has(def.type)) {
     const spec = buildE2SilkOverlay(def, yM);

@@ -1,7 +1,10 @@
 import { PlacedComponent, WireConnection } from '../catalog/components';
+import { AnalogTransientEngine, type AnalogTransientSnapshot } from './analogTransient';
 import { CircuitFault, LedVisualState, McuPinDrive, solveCircuit, SolvedCircuit } from './circuitSolver';
+import { buildCircuitGraph } from './solver/graph';
 import { computeHBridgeDrive, MotorCommand, type MotorLoadSample } from './hbridge';
 import { I2cControllerBridge } from './i2c/i2cBus';
+import { Bme280Device } from './i2c/bme280';
 import { Lcd1602Device, type Lcd1602State } from './i2c/lcd1602';
 import { Mpu6050Device } from './i2c/mpu6050';
 import { Ssd1306Device } from './i2c/ssd1306';
@@ -11,6 +14,13 @@ import { Esp32WasmRunner } from './mcu/esp32Runner';
 import { Rp2040PicoRunner } from './mcu/rp2040Runner';
 import { RpiPythonRunner } from './mcu/rpiPythonRunner';
 import { Hcsr04SensorInput, IrSensorInput, McuRunner } from './mcu/types';
+import {
+  Ili9341SpiDevice,
+  Max7219SpiDevice,
+  type Max7219State,
+  Mfrc522SpiDevice,
+  type TftDisplayState,
+} from './spi/phaseBSpiDevices';
 import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from './spi/spiBus';
 import { advanceA4988Stepper, createStepperState, type StepperMotorState } from './stepper';
 import {
@@ -93,9 +103,14 @@ export interface SimTickSnapshot {
   powerBudget: SolvedCircuit['powerBudget'];
   rfPacketCount: number;
   relayStates: Record<string, boolean>;
+  relay2ChStates?: Record<string, [boolean, boolean]>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
   lcdDisplays: Record<string, Lcd1602State>;
+  max7219States?: Record<string, Max7219State>;
+  tftDisplays?: Record<string, TftDisplayState>;
+  sevenSegStates?: Record<string, number[]>;
+  dcMotorSpeeds?: Record<string, number>;
   stepperAngles: Record<string, number>;
   armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
@@ -106,6 +121,7 @@ export interface SimTickSnapshot {
   uartTxBytes?: Record<string, number[]>;
   thermalStates: Record<string, ComponentThermalState>;
   ambientTempC: number;
+  analogSnapshot?: AnalogTransientSnapshot;
 }
 
 export type SimWorkerOutMessage =
@@ -179,9 +195,15 @@ export function createSimWorkerRuntime(
   const oledDevices = new Map<string, Ssd1306Device>();
   const lcdDevices = new Map<string, Lcd1602Device>();
   const mpuDevices = new Map<string, Mpu6050Device>();
+  const bme280Devices = new Map<string, Bme280Device>();
   const stepperStates = new Map<string, StepperMotorState>();
   const microSdDevices = new Map<string, MicroSdSpiDevice>();
   const nrf24Devices = new Map<string, Nrf24RadioDevice>();
+  const max7219Devices = new Map<string, Max7219SpiDevice>();
+  const tftDevices = new Map<string, Ili9341SpiDevice>();
+  const rfidDevices = new Map<string, Mfrc522SpiDevice>();
+  const analogEngine = new AnalogTransientEngine();
+  let lastAnalogSnapshot: AnalogTransientSnapshot | undefined;
   const rfAir = new VirtualRfAir();
   const mqttBroker = new VirtualMqttBroker();
   const espTcpRouter = createEsp32TcpRouter(mqttBroker);
@@ -307,9 +329,15 @@ export function createSimWorkerRuntime(
     oledDevices.clear();
     lcdDevices.clear();
     mpuDevices.clear();
+    bme280Devices.clear();
     stepperStates.clear();
     microSdDevices.clear();
     nrf24Devices.clear();
+    max7219Devices.clear();
+    tftDevices.clear();
+    rfidDevices.clear();
+    analogEngine.reset();
+    lastAnalogSnapshot = undefined;
     rfAir.clear();
     oledFrames = {};
     lcdFrames = {};
@@ -353,12 +381,25 @@ export function createSimWorkerRuntime(
             oledDevices.set(b.deviceId, dev);
           }
           bridge.registerDevice(dev);
-        } else if (b.deviceType === 'lcd_16x2') {
+        } else if (b.deviceType === 'lcd_16x2' || b.deviceType === 'lcd_20x4') {
           let dev = lcdDevices.get(b.deviceId);
           if (!dev) {
-            dev = new Lcd1602Device(b.address);
+            dev = b.deviceType === 'lcd_20x4' ? new Lcd1602Device(b.address, 20, 4) : new Lcd1602Device(b.address);
             lcdDevices.set(b.deviceId, dev);
           }
+          bridge.registerDevice(dev);
+        } else if (b.deviceType === 'bme280') {
+          let dev = bme280Devices.get(b.deviceId);
+          if (!dev) {
+            dev = new Bme280Device(b.address);
+            bme280Devices.set(b.deviceId, dev);
+          }
+          const comp = components.find((c) => c.id === b.deviceId);
+          dev.setEnvironment(
+            comp?.props?.temperatureC ?? 24,
+            comp?.props?.pressureHpa ?? 1013.25,
+            comp?.props?.humidityPct ?? 50,
+          );
           bridge.registerDevice(dev);
         } else if (b.deviceType === 'mpu6050') {
           let dev = mpuDevices.get(b.deviceId);
@@ -407,6 +448,32 @@ export function createSimWorkerRuntime(
             nrf24Devices.set(b.deviceId, dev);
           }
           bridge.registerDevice(b.csPin, dev);
+        } else if (b.deviceType === 'max7219_matrix') {
+          let dev = max7219Devices.get(b.deviceId);
+          if (!dev) {
+            dev = new Max7219SpiDevice(b.deviceId);
+            max7219Devices.set(b.deviceId, dev);
+          }
+          bridge.registerDevice(b.csPin, dev);
+        } else if (b.deviceType === 'tft_ili9341') {
+          let dev = tftDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new Ili9341SpiDevice(b.deviceId);
+            tftDevices.set(b.deviceId, dev);
+          }
+          if (b.dcPin) {
+            dev.setDataCommand(Boolean(mcuOutputs[mcuId]?.[b.dcPin]?.high));
+          }
+          bridge.registerDevice(b.csPin, dev);
+        } else if (b.deviceType === 'rfid_mfrc522') {
+          let dev = rfidDevices.get(b.deviceId);
+          if (!dev) {
+            dev = new Mfrc522SpiDevice(b.deviceId);
+            rfidDevices.set(b.deviceId, dev);
+          }
+          const comp = components.find((c) => c.id === b.deviceId);
+          dev.setVirtualTag(Boolean(comp?.props?.rfidTagPresent), comp?.props?.rfidTagUid);
+          bridge.registerDevice(b.csPin, dev);
         }
       }
     }
@@ -442,7 +509,7 @@ export function createSimWorkerRuntime(
           oledFrames[b.deviceId] = frame;
           dirtyOledFrames[b.deviceId] = frame;
         }
-      } else if (b.deviceType === 'lcd_16x2' && b.powered) {
+      } else if ((b.deviceType === 'lcd_16x2' || b.deviceType === 'lcd_20x4') && b.powered) {
         const dev = lcdDevices.get(b.deviceId);
         const frame = dev?.getStateIfDirty();
         if (frame) {
@@ -450,6 +517,15 @@ export function createSimWorkerRuntime(
           dirtyLcdFrames[b.deviceId] = frame;
         }
       }
+    }
+
+    const max7219States: Record<string, Max7219State> = {};
+    for (const [id, dev] of max7219Devices.entries()) {
+      max7219States[id] = dev.getState();
+    }
+    const tftDisplays: Record<string, TftDisplayState> = {};
+    for (const [id, dev] of tftDevices.entries()) {
+      tftDisplays[id] = dev.getState();
     }
 
     const stepperAngles: Record<string, number> = {};
@@ -482,6 +558,29 @@ export function createSimWorkerRuntime(
         overheating: tempC > params.tMaxC,
       };
     }
+    const hasAnalog = components.some(
+      (c) =>
+        c.type === 'capacitor' ||
+        c.type === 'transistor_npn' ||
+        c.type === 'transistor_pnp' ||
+        c.type === 'mosfet_n' ||
+        c.type === 'ic_555' ||
+        c.type === 'opamp_lm358',
+    );
+    if (hasAnalog && dtSec > 0 && !solved.halted) {
+      const g = buildCircuitGraph(components, wires, mcuOutputs, false);
+      lastAnalogSnapshot = analogEngine.step(
+        components,
+        wires,
+        g.getPinNet,
+        g.netVoltages,
+        g.effectiveSource,
+        dtSec,
+      );
+    } else if (!hasAnalog) {
+      lastAnalogSnapshot = undefined;
+    }
+
     const overheatFaults = buildOverheatingFaults(components, thermalStates);
     const faults = overheatFaults.length > 0 ? [...solved.faults, ...overheatFaults] : solved.faults;
 
@@ -504,9 +603,14 @@ export function createSimWorkerRuntime(
       powerBudget: solved.powerBudget,
       rfPacketCount: rfAir.packetCount,
       relayStates: solved.relayStates,
+      relay2ChStates: solved.relay2ChStates,
       l298nMotors,
       oledBuffers: deltaDisplays ? dirtyOledFrames : { ...oledFrames },
       lcdDisplays: deltaDisplays ? dirtyLcdFrames : { ...lcdFrames },
+      max7219States,
+      tftDisplays,
+      sevenSegStates: solved.sevenSegStates,
+      dcMotorSpeeds: solved.dcMotorSpeeds,
       stepperAngles,
       armAngles: solved.armAngles,
       neopixelColors: { ...neopixelColors },
@@ -517,6 +621,7 @@ export function createSimWorkerRuntime(
       ...(Object.keys(uartTxBytes).length > 0 ? { uartTxBytes } : {}),
       thermalStates,
       ambientTempC,
+      ...(lastAnalogSnapshot ? { analogSnapshot: lastAnalogSnapshot } : {}),
     };
   }
 

@@ -146,6 +146,142 @@ const COMPONENT_EN: Record<ComponentType, { name: string; description: string }>
     name: '3-DOF Robotic Arm + Gripper',
     description: 'Rapier3D articulated arm (Base, Shoulder, Elbow, Gripper) controlled by servo PWM signals.',
   },
+  max7219_matrix: {
+    name: 'MAX7219 8×8 LED Matrix (SPI)',
+    description: 'Daisy-chainable SPI 8×8 LED matrix (MAX7219 DIN/CS/CLK/DOUT) with intensity control.',
+  },
+  seven_seg_1: {
+    name: '7-Segment Display (1 Digit)',
+    description: 'Common-cathode 1-digit 7-segment LED display (A–G, DP, COM) driven by GPIO or 74HC595.',
+  },
+  seven_seg_4: {
+    name: '7-Segment Display (4 Digits)',
+    description: 'Multiplexed 4-digit 7-segment display (A–G, DP + active-LOW digit selectors D1–D4).',
+  },
+  tm1637_display: {
+    name: 'TM1637 4-Digit Display (4-Wire)',
+    description: '4-digit 7-segment module with 2-wire TM1637 serial controller (CLK, DIO, VCC, GND).',
+  },
+  lcd_20x4: {
+    name: 'LCD 20×4 Display (I2C)',
+    description: '20-column × 4-row alphanumeric LCD with PCF8574 I2C backpack (0x27) rendered in 3D.',
+  },
+  tft_ili9341: {
+    name: 'Color SPI TFT Display (ILI9341)',
+    description: '2.4" SPI color TFT screen (ILI9341) for ESP32/Pico/RPi with live RGB framebuffer.',
+  },
+  dht11: {
+    name: 'DHT11 Sensor (Temp/Hum)',
+    description: 'Integer-precision variant (0..50°C, 20..90%) of the 1-wire DHT environmental sensor.',
+  },
+  ds18b20: {
+    name: 'DS18B20 Temperature Sensor (One-Wire)',
+    description: 'Digital One-Wire thermometer (-55..125°C) in a TO-92 package.',
+  },
+  bme280: {
+    name: 'BME280 / BMP280 Sensor (I2C)',
+    description: 'I2C (0x76) barometric pressure (300..1100 hPa), temperature, and humidity sensor.',
+  },
+  pir_sensor: {
+    name: 'PIR Motion Sensor (HC-SR501)',
+    description: 'Passive infrared motion detector. Drives OUT HIGH (3.3V) when presence is detected.',
+  },
+  mq2_gas: {
+    name: 'MQ-2 Gas / Smoke Sensor',
+    description: 'Combustible gas and smoke detector with analog AO output and digital DO threshold.',
+  },
+  soil_moisture: {
+    name: 'Soil Moisture Sensor',
+    description: 'Capacitive/resistive soil moisture probe with analog AO and digital DO outputs.',
+  },
+  rfid_mfrc522: {
+    name: 'RFID Reader MFRC522 (SPI)',
+    description: '13.56 MHz SPI RFID reader with clickable virtual card/tag proximity in 3D.',
+  },
+  hx711_loadcell: {
+    name: 'HX711 + Load Cell (Weight)',
+    description: '24-bit HX711 bridge ADC + load cell with adjustable weight in grams (0..5000g).',
+  },
+  joystick: {
+    name: 'Analog Joystick (2-Axis + SW)',
+    description: '2-axis analog XY joystick (VRX/VRY) with clickable center push button (SW).',
+  },
+  rotary_encoder: {
+    name: 'Rotary Encoder (KY-040)',
+    description: 'Quadrature incremental rotary encoder (CLK/DT) with detent steps and push switch (SW).',
+  },
+  dip_switch_8: {
+    name: '8-Way DIP Switch',
+    description: '8 independent micro-switches (A1–A8 ↔ B1–B8) for digital configuration inputs.',
+  },
+  relay_2ch: {
+    name: '2-Channel Relay Module (5V)',
+    description: 'Dual independent SPDT relays (IN1/IN2) with real COM↔NO/NC switching and armature animation.',
+  },
+  tb6612fng: {
+    name: 'TB6612FNG H-Bridge (MOSFET)',
+    description: 'High-efficiency dual MOSFET motor driver (PWMA/B, AIN/BIN, STBY) with low voltage drop.',
+  },
+  dc_motor: {
+    name: 'Geared DC Motor',
+    description: 'Standalone workbench DC gearmotor with shaft rotation proportional to M+/M- voltage.',
+  },
+  ic_74hc595: {
+    name: '74HC595 (Output Shift Register)',
+    description: '8-bit serial-in parallel-out shift register (DS, SHCP, STCP, OE, MR → Q0–Q7, Q7S).',
+  },
+  ic_74hc165: {
+    name: '74HC165 (Input Shift Register)',
+    description: '8-bit parallel-in serial-out shift register (PL, CP, CE, D0–D7 → Q7).',
+  },
+  ic_74hc00: {
+    name: '74HC00 (NAND Gates)',
+    description: 'CMOS logic IC with 2-input NAND gates (1A/1B→1Y, 2A/2B→2Y).',
+  },
+  ic_74hc04: {
+    name: '74HC04 (NOT Inverters)',
+    description: 'CMOS logic IC with NOT inverters (1A→1Y, 2A→2Y, 3A→3Y).',
+  },
+  ic_74hc08: {
+    name: '74HC08 (AND Gates)',
+    description: 'CMOS logic IC with 2-input AND gates (1A/1B→1Y, 2A/2B→2Y).',
+  },
+  ic_74hc32: {
+    name: '74HC32 (OR Gates)',
+    description: 'CMOS logic IC with 2-input OR gates (1A/1B→1Y, 2A/2B→2Y).',
+  },
+  ic_74hc86: {
+    name: '74HC86 (XOR Gates)',
+    description: 'CMOS logic IC with 2-input XOR gates (1A/1B→1Y, 2A/2B→2Y).',
+  },
+  regulator_ams1117: {
+    name: 'AMS1117 Regulator (3.3V)',
+    description: '3.3V linear LDO regulator (up to 800 mA) integrated into the power budget and RC thermal model.',
+  },
+  capacitor: {
+    name: 'Capacitor (Electrolytic / Ceramic)',
+    description: 'Time-domain RC transient capacitor with reverse-polarity fault alert in electrolytic mode.',
+  },
+  transistor_npn: {
+    name: 'NPN Transistor (2N2222)',
+    description: 'NPN bipolar junction transistor (B, C, E) for load switching and amplification.',
+  },
+  transistor_pnp: {
+    name: 'PNP Transistor (2N2907)',
+    description: 'PNP bipolar junction transistor (B, C, E) for high-side switching.',
+  },
+  mosfet_n: {
+    name: 'N-Channel MOSFET (IRLZ44N)',
+    description: 'Logic-level N-channel power MOSFET (G, D, S) with low Rds(on).',
+  },
+  ic_555: {
+    name: '555 Timer IC (NE555)',
+    description: 'Classic 8-pin astable/monostable timer IC coupled to the RC transient solver.',
+  },
+  opamp_lm358: {
+    name: 'LM358 Op-Amp',
+    description: 'Operational amplifier / comparator IC (IN+, IN-, OUT, VCC, GND).',
+  },
 };
 
 export function getComponentName(type: ComponentType, locale: Locale = getLocale()): string {

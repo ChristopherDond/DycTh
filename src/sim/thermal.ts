@@ -34,7 +34,16 @@ export const THERMAL_PARAMS: Partial<Record<ComponentType, ThermalParams>> = {
   resistor: { rTh: 220, cTh: 0.015, tMaxC: 125 },
   led: { rTh: 350, cTh: 0.01, tMaxC: 85 },
   regulator_7805: { rTh: 65, cTh: 0.12, tMaxC: 125 },
+  regulator_ams1117: { rTh: 90, cTh: 0.06, tMaxC: 125 },
   l298n_module: { rTh: 38, cTh: 0.15, tMaxC: 130 },
+  tb6612fng: { rTh: 75, cTh: 0.05, tMaxC: 130 },
+  dc_motor: { rTh: 45, cTh: 0.18, tMaxC: 105 },
+  relay_2ch: { rTh: 85, cTh: 0.09, tMaxC: 95 },
+  transistor_npn: { rTh: 200, cTh: 0.02, tMaxC: 125 },
+  transistor_pnp: { rTh: 200, cTh: 0.02, tMaxC: 125 },
+  mosfet_n: { rTh: 62, cTh: 0.1, tMaxC: 150 },
+  ic_555: { rTh: 110, cTh: 0.03, tMaxC: 85 },
+  opamp_lm358: { rTh: 120, cTh: 0.03, tMaxC: 85 },
   a4988: { rTh: 55, cTh: 0.05, tMaxC: 135 },
   robot_chassis: { rTh: 35, cTh: 0.25, tMaxC: 110 },
   stepper_nema17: { rTh: 30, cTh: 0.3, tMaxC: 110 },
@@ -401,9 +410,9 @@ export function computeComponentPowerW(input: ThermalPowerSolveInput): Record<st
       if (iAbs > 0) {
         const s1 = netVoltages.has(r.n1) ? effectiveSource(r.n1)?.driver : undefined;
         const s2 = netVoltages.has(r.n2) ? effectiveSource(r.n2)?.driver : undefined;
-        if (s1?.kind === '5v' && activeRegulators.has(s1.componentId) && v1 > v2) {
+        if ((s1?.kind === '5v' || s1?.kind === '3v3') && activeRegulators.has(s1.componentId) && v1 > v2) {
           regulatorExtraLoadA.set(s1.componentId, (regulatorExtraLoadA.get(s1.componentId) ?? 0) + iAbs);
-        } else if (s2?.kind === '5v' && activeRegulators.has(s2.componentId) && v2 > v1) {
+        } else if ((s2?.kind === '5v' || s2?.kind === '3v3') && activeRegulators.has(s2.componentId) && v2 > v1) {
           regulatorExtraLoadA.set(s2.componentId, (regulatorExtraLoadA.get(s2.componentId) ?? 0) + iAbs);
         }
         if (s1?.kind === 'gpio') addGpioLoad(s1.componentId, s1.pinId, iAbs);
@@ -585,11 +594,29 @@ export function computeComponentPowerW(input: ThermalPowerSolveInput): Record<st
     }
   }
 
-  // 7805 linear regulators: P = (V_in - 5.0) * I_load + V_in * I_q
+  // 7805 (5.0V) and AMS1117 (3.3V) linear regulators: P = (V_in - V_out) * I_load + V_in * I_q
+  const compById = new Map(components.map((c) => [c.id, c]));
   for (const regId of activeRegulators) {
-    const vIn = netVoltages.get(getPinNet(regId, 'IN')) ?? 5.0;
+    const isAms = compById.get(regId)?.type === 'regulator_ams1117';
+    const vOut = isAms ? 3.3 : 5.0;
+    const vIn = netVoltages.get(getPinNet(regId, isAms ? 'VIN' : 'IN')) ?? vOut;
     const iLoadA = (supplyLoadByDriverA.get(regId) ?? 0) + (regulatorExtraLoadA.get(regId) ?? 0);
-    powerW[regId] = Math.max(0, vIn - 5.0) * iLoadA + vIn * 0.005;
+    powerW[regId] = Math.max(0, vIn - vOut) * iLoadA + vIn * 0.005;
+  }
+
+  for (const comp of components) {
+    if (comp.type === 'dc_motor') {
+      const vPlus = netVoltages.get(getPinNet(comp.id, 'M+'));
+      const vMinus = netVoltages.get(getPinNet(comp.id, 'M-'));
+      if (vPlus !== undefined && vMinus !== undefined) {
+        const dv = Math.abs(vPlus - vMinus);
+        if (dv >= 0.8) powerW[comp.id] = dv * (0.14 + (dv / 5.0) * 0.15) * 0.35;
+      }
+    } else if (comp.type === 'relay_2ch' && relayStates[comp.id]) {
+      powerW[comp.id] = 0.35;
+    } else if (comp.type === 'tb6612fng' && isPoweredPair(getPinNet(comp.id, 'VCC'), getPinNet(comp.id, 'GND'))) {
+      powerW[comp.id] = 0.08;
+    }
   }
 
   return powerW;

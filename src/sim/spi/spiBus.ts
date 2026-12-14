@@ -1,6 +1,6 @@
 export interface SpiDevice {
   readonly id: string;
-  readonly type: 'microsd_module' | 'nrf24_radio';
+  readonly type: 'microsd_module' | 'nrf24_radio' | 'max7219_matrix' | 'tft_ili9341' | 'rfid_mfrc522';
   setChipSelect(selected: boolean): void;
   transferByte(mosiByte: number): number;
   reset(): void;

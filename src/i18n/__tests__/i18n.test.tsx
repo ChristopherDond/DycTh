@@ -43,9 +43,9 @@ describe('i18n locale detection & translations', () => {
     expect(detectBrowserLocale(['pt-BR', 'en-US'])).toBe('pt-BR');
   });
 
-  it('translates all 35 catalog components, built-in projects, tutorials, and code examples', () => {
+  it('translates all 69 catalog components, built-in projects, tutorials, and code examples', () => {
     const allTypes = Object.keys(COMPONENT_CATALOG) as ComponentType[];
-    expect(allTypes.length).toBe(35);
+    expect(allTypes.length).toBe(69);
     for (const type of allTypes) {
       const enName = getComponentName(type, 'en');
       const enDesc = getComponentDescription(type, 'en');

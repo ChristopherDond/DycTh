@@ -3,6 +3,7 @@ import type { PlacedComponent } from '../../catalog/components';
 import type { SimBridge, SimTelemetry } from '../../sim/simBridge';
 import { useOledTexture } from './ModulesE3Meshes';
 import { useLcd1602Texture } from './ModulesE7Meshes';
+import { NeoPixelVariantMesh, TftLiveScreenOverlay } from './ModulesPhaseBMeshes';
 import { resistorBandColors, SmokePuff } from './PassiveMeshes';
 
 const KEYPAD_KEYS = [
@@ -268,6 +269,98 @@ export function applyGlbDynamicState(
       break;
     }
 
+    case 'max7219_matrix': {
+      const st = telemetry.max7219States?.[component.id];
+      const rows = st?.rows ?? [0, 0, 0, 0, 0, 0, 0, 0];
+      const scale = st?.shutdown ? 0 : 0.4 + ((st?.intensity ?? 8) / 15) * 2.2;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const lit = ((rows[r] >> (7 - c)) & 1) !== 0 && !st?.shutdown;
+          const mat = getUniqueStandardMat(root.getObjectByName(`dot_${r}_${c}`));
+          if (mat) {
+            mat.color.set(lit ? '#ef4444' : '#450a0a');
+            mat.emissive.set(lit ? '#ef4444' : '#000000');
+            mat.emissiveIntensity = lit ? scale : 0;
+          }
+        }
+      }
+      break;
+    }
+
+    case 'relay_2ch': {
+      const ch = telemetry.relay2ChStates?.[component.id] ?? [false, false];
+      for (let i = 0; i < 2; i++) {
+        const arm = root.getObjectByName(`armature_${i + 1}`);
+        if (arm) {
+          arm.position.x = (i === 0 ? -0.012 : 0.012) + (ch[i] ? 0.0018 : -0.0018);
+          const mat = getUniqueStandardMat(arm);
+          if (mat) {
+            mat.emissive.set(ch[i] ? '#22c55e' : '#000000');
+            mat.emissiveIntensity = ch[i] ? 1.8 : 0;
+          }
+        }
+      }
+      break;
+    }
+
+    case 'joystick': {
+      const cap = root.getObjectByName('joy_cap');
+      const shaft = root.getObjectByName('joy_shaft');
+      const jx = (component.props?.joyX ?? 0) * 0.004;
+      const jy = (component.props?.joyY ?? 0) * 0.004;
+      const pressY = component.props?.pressed ? -0.0015 : 0;
+      if (cap) {
+        cap.position.x = jx;
+        cap.position.z = -0.002 + jy;
+        cap.position.y = 0.023 + pressY;
+      }
+      if (shaft) {
+        shaft.position.x = jx * 0.5;
+        shaft.position.z = -0.002 + jy * 0.5;
+      }
+      break;
+    }
+
+    case 'rotary_encoder': {
+      const shaft = root.getObjectByName('enc_shaft');
+      if (shaft) {
+        shaft.rotation.y = ((component.props?.encoderSteps ?? 0) * Math.PI) / 10;
+        shaft.position.y = 0.0156 + (component.props?.pressed ? -0.0014 : 0);
+      }
+      break;
+    }
+
+    case 'dip_switch_8': {
+      const bits = component.props?.dipBits ?? 0;
+      for (let i = 0; i < 8; i++) {
+        const sw = root.getObjectByName(`dip_sw_${i}`);
+        if (sw) {
+          const on = ((bits >> i) & 1) !== 0;
+          sw.position.z = on ? -0.0014 : 0.0014;
+        }
+      }
+      break;
+    }
+
+    case 'pir_sensor': {
+      const dome = getUniqueStandardMat(root.getObjectByName('pir_dome'));
+      if (dome) {
+        const active = Boolean(component.props?.motionDetected);
+        dome.emissive.set(active ? '#f59e0b' : '#000000');
+        dome.emissiveIntensity = active ? 0.65 : 0;
+      }
+      break;
+    }
+
+    case 'capacitor': {
+      const isCeramic = component.props?.capacitorKind === 'ceramic';
+      const body = getUniqueStandardMat(root.getObjectByName('cap_body'));
+      const stripe = root.getObjectByName('cap_stripe');
+      if (body) body.color.set(isCeramic ? '#d97706' : '#1d4ed8');
+      if (stripe) stripe.visible = !isCeramic;
+      break;
+    }
+
     default:
       break;
   }
@@ -399,6 +492,42 @@ export function GlbDynamicOverlay({
         bridge={bridge}
         deviceId={component.id}
       />
+    );
+  }
+
+  if (component.type === 'lcd_20x4') {
+    return (
+      <group scale={[1.22, 1, 1.85]} position={[0.002, 0.001, 0]} userData={{ ignoreInspection: true }}>
+        <LcdLiveScreenOverlay
+          state={telemetry.lcdDisplays[component.id]}
+          bridge={bridge}
+          deviceId={component.id}
+        />
+      </group>
+    );
+  }
+
+  if (component.type === 'tft_ili9341') {
+    return <TftLiveScreenOverlay state={telemetry.tftDisplays?.[component.id]} y={0.0113} />;
+  }
+
+  if (component.type === 'neopixel' && component.props?.neopixelLayout && component.props.neopixelLayout !== 'ring_8') {
+    return (
+      <group position={[0, 0.001, 0]} userData={{ ignoreInspection: true }}>
+        <NeoPixelVariantMesh
+          layout={component.props.neopixelLayout}
+          colors={telemetry.neopixelColors[component.id]}
+        />
+      </group>
+    );
+  }
+
+  if (component.type === 'rfid_mfrc522' && component.props?.rfidTagPresent) {
+    return (
+      <mesh position={[0, 0.014, -0.006]} raycast={() => null} userData={{ ignoreInspection: true }}>
+        <boxGeometry args={[0.032, 0.0012, 0.022]} />
+        <meshStandardMaterial color="#f8fafc" emissive="#38bdf8" emissiveIntensity={0.4} roughness={0.35} />
+      </mesh>
     );
   }
 

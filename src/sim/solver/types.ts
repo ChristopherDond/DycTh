@@ -88,10 +88,10 @@ export interface SolvedCircuit {
     sigPin: string;
     powered: boolean;
   }>;
-  /** Dynamic bindings for I2C devices (OLED SSD1306, MPU6050, LCD 16x2) */
+  /** Dynamic bindings for I2C devices (OLED SSD1306, MPU6050, LCD 16x2/20x4, BME280) */
   i2cBindings: Array<{
     deviceId: string;
-    deviceType: 'oled_ssd1306' | 'mpu6050' | 'lcd_16x2';
+    deviceType: 'oled_ssd1306' | 'mpu6050' | 'lcd_16x2' | 'lcd_20x4' | 'bme280';
     mcuId: string;
     address: number;
     powered: boolean;
@@ -105,6 +105,8 @@ export interface SolvedCircuit {
   }>;
   /** Active relay coil states (true = energized COM->NO, false = COM->NC) */
   relayStates: Record<string, boolean>;
+  /** Active 2-channel relay states per moduleId */
+  relay2ChStates?: Record<string, [boolean, boolean]>;
   /** Standalone L298N H-bridge bindings */
   l298nBindings: Array<{
     moduleId: string;
@@ -112,14 +114,19 @@ export interface SolvedCircuit {
     supplyVoltage: number;
     pins: Record<string, string>;
   }>;
-  /** Dynamic bindings for SPI devices (MicroSD, nRF24L01) */
+  /** Dynamic bindings for SPI devices (MicroSD, nRF24L01, MAX7219, ILI9341, MFRC522) */
   spiBindings: Array<{
     deviceId: string;
-    deviceType: 'microsd_module' | 'nrf24_radio';
+    deviceType: 'microsd_module' | 'nrf24_radio' | 'max7219_matrix' | 'tft_ili9341' | 'rfid_mfrc522';
     mcuId: string;
     csPin: string;
+    dcPin?: string;
     powered: boolean;
   }>;
+  /** Live 7-segment bitmasks per display componentId (1 or 4 digits, bit0=A..bit6=G, bit7=DP) */
+  sevenSegStates?: Record<string, number[]>;
+  /** Standalone workbench DC motor normalized angular speed [-1..1] */
+  dcMotorSpeeds?: Record<string, number>;
   /** Inter-board UART TX -> RX links between distinct MCUs */
   uartLinks: Array<{
     fromMcuId: string;

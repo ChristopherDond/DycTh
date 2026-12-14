@@ -1,3 +1,11 @@
+import {
+  type NeoPixelLayout,
+  PHASE_B_COMPONENTS,
+  type PhaseBComponentType,
+} from './phaseBComponents';
+
+export type { NeoPixelLayout, PhaseBComponentType };
+
 export type ComponentType =
   | 'arduino_uno'
   | 'arduino_nano'
@@ -33,7 +41,8 @@ export type ComponentType =
   | 'dht22'
   | 'lcd_16x2'
   | 'keypad_4x4'
-  | 'robot_arm_3dof';
+  | 'robot_arm_3dof'
+  | PhaseBComponentType;
 
 export type PinRole = 'power_5v' | 'power_3v3' | 'power_vbat' | 'gnd' | 'gpio' | 'pwm' | 'adc' | 'passive';
 
@@ -91,8 +100,23 @@ export interface PlacedComponent {
     mountOffsetMm?: number; // -90..90 mm offset along mount face
     mountOnChassis?: boolean; // bolts robot_arm_3dof onto top of robot_chassis
     batteryVoltage?: 7.4 | 11.1; // LiPo battery pack voltage (2S / 3S)
-    temperatureC?: number; // DHT22 ambient temperature (-40..80 C)
-    humidityPct?: number; // DHT22 relative humidity (0..100%)
+    temperatureC?: number; // DHT22/DHT11/DS18B20/BME280 temperature (-55..125 C)
+    humidityPct?: number; // DHT22/DHT11/BME280/soil moisture humidity (0..100%)
+    pressureHpa?: number; // BME280 barometric pressure (300..1100 hPa)
+    motionDetected?: boolean; // PIR HC-SR501 presence detection
+    gasPpm?: number; // MQ-2 gas/smoke concentration (0..1000 ppm)
+    soilMoisturePct?: number; // Soil moisture sensor (0..100%)
+    soilSensorMode?: 'capacitive' | 'resistive'; // Soil moisture mode
+    rfidTagPresent?: boolean; // RFID MFRC522 virtual tag near reader
+    rfidTagUid?: string; // RFID MFRC522 4-byte hex UID (e.g. "DE AD BE EF")
+    weightGrams?: number; // HX711 + load cell weight (0..5000 g)
+    neopixelLayout?: NeoPixelLayout; // WS2812B layout variant (single, ring_8/12/16, strip_8, matrix_4x4)
+    joyX?: number; // Joystick X axis (-1..1)
+    joyY?: number; // Joystick Y axis (-1..1)
+    encoderSteps?: number; // KY-040 detent position (integer)
+    dipBits?: number; // 8-bit bitmask for DIP switch 8 (0..255)
+    capacitanceUf?: number; // Capacitor value in uF (0.001..10000)
+    capacitorKind?: 'ceramic' | 'electrolytic'; // Polarized electrolytic vs non-polarized ceramic
     pressedKey?: string | null; // Keypad 4x4 currently held key
     /** Optional thermal cooling modifiers */
     heatsink?: boolean;
@@ -912,6 +936,7 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
       { id: 'TOUCH', label: 'TOQUE', localPos: [0.015, 0.006, 0.034], role: 'passive' },
     ],
   },
+  ...PHASE_B_COMPONENTS,
 };
 
 export function getPinLocalPos(type: ComponentType, pinId: string): [number, number, number] {

@@ -62,9 +62,14 @@ export interface SimTelemetry {
   powerBudget: SolvedCircuit['powerBudget'];
   rfPacketCount: number;
   relayStates: Record<string, boolean>;
+  relay2ChStates?: Record<string, [boolean, boolean]>;
   l298nMotors: Record<string, MotorCommand>;
   oledBuffers: Record<string, Uint8Array>;
   lcdDisplays: Record<string, Lcd1602State>;
+  max7219States?: SimTickSnapshot['max7219States'];
+  tftDisplays?: SimTickSnapshot['tftDisplays'];
+  sevenSegStates?: Record<string, number[]>;
+  dcMotorSpeeds?: Record<string, number>;
   stepperAngles: Record<string, number>;
   armAngles: SolvedCircuit['armAngles'];
   neopixelColors: Record<string, string[]>;
@@ -983,9 +988,14 @@ export class SimBridge {
       powerBudget: this.latestSnapshot.powerBudget,
       rfPacketCount: this.latestSnapshot.rfPacketCount,
       relayStates: this.latestSnapshot.relayStates,
+      relay2ChStates: this.latestSnapshot.relay2ChStates,
       l298nMotors: this.latestSnapshot.l298nMotors,
       oledBuffers: this.latestSnapshot.oledBuffers,
       lcdDisplays: this.latestSnapshot.lcdDisplays,
+      max7219States: this.latestSnapshot.max7219States,
+      tftDisplays: this.latestSnapshot.tftDisplays,
+      sevenSegStates: this.latestSnapshot.sevenSegStates,
+      dcMotorSpeeds: this.latestSnapshot.dcMotorSpeeds,
       stepperAngles: this.latestSnapshot.stepperAngles,
       armAngles: this.latestSnapshot.armAngles,
       neopixelColors: this.latestSnapshot.neopixelColors,
