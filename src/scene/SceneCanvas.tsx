@@ -300,6 +300,8 @@ export function SceneCanvas({
                     world={rapierState.world}
                     origin={[armComp.position[0], 0, armComp.position[2]]}
                     scale={0.32}
+                    bridge={bridge}
+                    armId={armComp.id}
                     angles={
                       telemetry.armAngles[armComp.id] ?? {
                         baseDeg: 90,
@@ -519,6 +521,8 @@ export function SceneCanvas({
                     origin={[0.35, 0, 0.35]}
                     scale={armComp.props?.mountOnChassis ? 0.68 : 1.0}
                     parentBody={armComp.props?.mountOnChassis ? chassisBody : null}
+                    bridge={bridge}
+                    armId={armComp.id}
                     angles={
                       telemetry.armAngles[armComp.id] ?? {
                         baseDeg: 90,

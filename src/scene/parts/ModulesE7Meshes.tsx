@@ -1,7 +1,9 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Lcd1602State } from '../../sim/i2c/lcd1602';
+import type { SimBridge } from '../../sim/simBridge';
 
 export function StepperNema17Mesh({ angleDeg = 0 }: { angleDeg?: number }) {
   const rad = (angleDeg * Math.PI) / 180;
@@ -72,7 +74,42 @@ export function Dht22Mesh() {
   );
 }
 
-export function useLcd1602Texture(state?: Lcd1602State): THREE.CanvasTexture {
+function paintLcdCanvas(
+  canvas: HTMLCanvasElement,
+  tex: THREE.CanvasTexture,
+  state?: Lcd1602State,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const lit = state ? state.backlight : true;
+  ctx.fillStyle = lit ? '#84cc16' : '#365314';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle 16x2 character cell grid
+  ctx.fillStyle = lit ? 'rgba(20, 83, 45, 0.14)' : 'rgba(2, 6, 23, 0.2)';
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 16; col++) {
+      ctx.fillRect(8 + col * 15, 10 + row * 32, 12, 24);
+    }
+  }
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 20px monospace';
+  ctx.textBaseline = 'top';
+  const line0 = state?.lines[0] ?? 'LCD 16x2 I2C    ';
+  const line1 = state?.lines[1] ?? 'Addr 0x27 Ready ';
+  for (let i = 0; i < 16; i++) {
+    ctx.fillText(line0[i] ?? ' ', 9 + i * 15, 12);
+    ctx.fillText(line1[i] ?? ' ', 9 + i * 15, 44);
+  }
+  tex.needsUpdate = true;
+}
+
+export function useLcd1602Texture(
+  state?: Lcd1602State,
+  bridge?: SimBridge,
+  deviceId?: string,
+): THREE.CanvasTexture {
   const { canvas, tex } = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 256;
@@ -82,38 +119,35 @@ export function useLcd1602Texture(state?: Lcd1602State): THREE.CanvasTexture {
     return { canvas: c, tex: t };
   }, []);
 
+  const lastPaintedRef = useRef<Lcd1602State | undefined | null>(null);
+
   useEffect(() => {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const lit = state ? state.backlight : true;
-    ctx.fillStyle = lit ? '#84cc16' : '#365314';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Subtle 16x2 character cell grid
-    ctx.fillStyle = lit ? 'rgba(20, 83, 45, 0.14)' : 'rgba(2, 6, 23, 0.2)';
-    for (let row = 0; row < 2; row++) {
-      for (let col = 0; col < 16; col++) {
-        ctx.fillRect(8 + col * 15, 10 + row * 32, 12, 24);
-      }
-    }
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 20px monospace';
-    ctx.textBaseline = 'top';
-    const line0 = state?.lines[0] ?? 'LCD 16x2 I2C    ';
-    const line1 = state?.lines[1] ?? 'Addr 0x27 Ready ';
-    for (let i = 0; i < 16; i++) {
-      ctx.fillText(line0[i] ?? ' ', 9 + i * 15, 12);
-      ctx.fillText(line1[i] ?? ' ', 9 + i * 15, 44);
-    }
-    tex.needsUpdate = true;
+    if (lastPaintedRef.current === state) return;
+    lastPaintedRef.current = state;
+    paintLcdCanvas(canvas, tex, state);
   }, [state, canvas, tex]);
+
+  useFrame(() => {
+    if (!bridge || !deviceId) return;
+    const liveState = bridge.latestSnapshot.lcdDisplays[deviceId];
+    if (liveState === lastPaintedRef.current) return;
+    lastPaintedRef.current = liveState;
+    paintLcdCanvas(canvas, tex, liveState);
+  });
 
   return tex;
 }
 
-export function Lcd1602Mesh({ state }: { state?: Lcd1602State }) {
-  const tex = useLcd1602Texture(state);
+export function Lcd1602Mesh({
+  state,
+  bridge,
+  deviceId,
+}: {
+  state?: Lcd1602State;
+  bridge?: SimBridge;
+  deviceId?: string;
+}) {
+  const tex = useLcd1602Texture(state, bridge, deviceId);
 
   return (
     <group>

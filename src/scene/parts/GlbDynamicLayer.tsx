@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedComponent } from '../../catalog/components';
-import type { SimTelemetry } from '../../sim/simBridge';
+import type { SimBridge, SimTelemetry } from '../../sim/simBridge';
 import { useOledTexture } from './ModulesE3Meshes';
 import { useLcd1602Texture } from './ModulesE7Meshes';
 import { resistorBandColors, SmokePuff } from './PassiveMeshes';
@@ -276,12 +276,21 @@ export function applyGlbDynamicState(
 interface GlbDynamicOverlayProps {
   component: PlacedComponent;
   telemetry: SimTelemetry;
+  bridge?: SimBridge;
   onButtonPress?: (componentId: string, pressed: boolean) => void;
   onKeypadPress?: (componentId: string, key: string | null) => void;
 }
 
-function OledLiveScreenOverlay({ buffer }: { buffer?: Uint8Array }) {
-  const tex = useOledTexture(buffer);
+function OledLiveScreenOverlay({
+  buffer,
+  bridge,
+  deviceId,
+}: {
+  buffer?: Uint8Array;
+  bridge?: SimBridge;
+  deviceId?: string;
+}) {
+  const tex = useOledTexture(buffer, bridge, deviceId);
   return (
     <mesh
       position={[0, 0.00615, 0.0035]}
@@ -295,8 +304,16 @@ function OledLiveScreenOverlay({ buffer }: { buffer?: Uint8Array }) {
   );
 }
 
-function LcdLiveScreenOverlay({ state }: { state?: SimTelemetry['lcdDisplays'][string] }) {
-  const tex = useLcd1602Texture(state);
+function LcdLiveScreenOverlay({
+  state,
+  bridge,
+  deviceId,
+}: {
+  state?: SimTelemetry['lcdDisplays'][string];
+  bridge?: SimBridge;
+  deviceId?: string;
+}) {
+  const tex = useLcd1602Texture(state, bridge, deviceId);
   return (
     <mesh
       position={[0.0025, 0.01275, 0]}
@@ -318,6 +335,7 @@ function LcdLiveScreenOverlay({ state }: { state?: SimTelemetry['lcdDisplays'][s
 export function GlbDynamicOverlay({
   component,
   telemetry,
+  bridge,
   onButtonPress,
   onKeypadPress,
 }: GlbDynamicOverlayProps) {
@@ -365,11 +383,23 @@ export function GlbDynamicOverlay({
   }
 
   if (component.type === 'oled_ssd1306') {
-    return <OledLiveScreenOverlay buffer={telemetry.oledBuffers[component.id]} />;
+    return (
+      <OledLiveScreenOverlay
+        buffer={telemetry.oledBuffers[component.id]}
+        bridge={bridge}
+        deviceId={component.id}
+      />
+    );
   }
 
   if (component.type === 'lcd_16x2') {
-    return <LcdLiveScreenOverlay state={telemetry.lcdDisplays[component.id]} />;
+    return (
+      <LcdLiveScreenOverlay
+        state={telemetry.lcdDisplays[component.id]}
+        bridge={bridge}
+        deviceId={component.id}
+      />
+    );
   }
 
   if (component.type === 'keypad_4x4') {

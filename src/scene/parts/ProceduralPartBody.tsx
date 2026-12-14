@@ -1,5 +1,5 @@
 import { getPinWorldPos, type PlacedComponent } from '../../catalog/components';
-import type { SimTelemetry } from '../../sim/simBridge';
+import type { SimBridge, SimTelemetry } from '../../sim/simBridge';
 import { BreadboardMesh } from './BreadboardMesh';
 import {
   ArduinoMegaMesh,
@@ -41,6 +41,7 @@ import {
 export interface ProceduralPartBodyProps {
   component: PlacedComponent;
   telemetry: SimTelemetry;
+  bridge?: SimBridge;
   draggingActive?: boolean;
   activeWirePinId?: string;
   onPinPointerDown?: (componentId: string, pinId: string, clientX: number, clientY: number) => void;
@@ -58,6 +59,7 @@ export interface ProceduralPartBodyProps {
 export function ProceduralPartBody({
   component,
   telemetry,
+  bridge,
   draggingActive,
   activeWirePinId,
   onPinPointerDown,
@@ -121,7 +123,7 @@ export function ProceduralPartBody({
     case 'buzzer':
       return <BuzzerMesh freqHz={buzzerFreq} />;
     case 'servo':
-      return <ServoMesh angleDeg={servoAngle} />;
+      return <ServoMesh angleDeg={servoAngle} bridge={bridge} componentId={component.id} />;
     case 'hcsr04':
       return <Hcsr04Mesh />;
     case 'ir_sensor':
@@ -145,7 +147,13 @@ export function ProceduralPartBody({
     case 'dht22':
       return <Dht22Mesh />;
     case 'lcd_16x2':
-      return <Lcd1602Mesh state={telemetry.lcdDisplays[component.id]} />;
+      return (
+        <Lcd1602Mesh
+          state={telemetry.lcdDisplays[component.id]}
+          bridge={bridge}
+          deviceId={component.id}
+        />
+      );
     case 'keypad_4x4':
       return (
         <Keypad4x4Mesh
@@ -165,7 +173,13 @@ export function ProceduralPartBody({
       );
     }
     case 'oled_ssd1306':
-      return <OledSsd1306Mesh buffer={telemetry.oledBuffers[component.id]} />;
+      return (
+        <OledSsd1306Mesh
+          buffer={telemetry.oledBuffers[component.id]}
+          bridge={bridge}
+          deviceId={component.id}
+        />
+      );
     case 'mpu6050':
       return <Mpu6050Mesh tiltX={component.props?.tiltX} tiltZ={component.props?.tiltZ} />;
     case 'ldr':

@@ -416,6 +416,7 @@ export function createSimWorkerRuntime(
     serialLines: string[],
     diagnostics: string[],
     dtSec = 0,
+    deltaDisplays = false,
   ): SimTickSnapshot {
     const solved = lastSolved ?? solveFn(components, wires, mcuOutputs, latestMotorLoad);
     lastSolved = solved;
@@ -430,15 +431,24 @@ export function createSimWorkerRuntime(
       }
     }
 
+    const dirtyOledFrames: Record<string, Uint8Array> = {};
+    const dirtyLcdFrames: Record<string, Lcd1602State> = {};
+
     for (const b of solved.i2cBindings) {
       if (b.deviceType === 'oled_ssd1306' && b.powered) {
         const dev = oledDevices.get(b.deviceId);
         const frame = dev?.getFrameIfDirty();
-        if (frame) oledFrames[b.deviceId] = frame;
+        if (frame) {
+          oledFrames[b.deviceId] = frame;
+          dirtyOledFrames[b.deviceId] = frame;
+        }
       } else if (b.deviceType === 'lcd_16x2' && b.powered) {
         const dev = lcdDevices.get(b.deviceId);
         const frame = dev?.getStateIfDirty();
-        if (frame) lcdFrames[b.deviceId] = frame;
+        if (frame) {
+          lcdFrames[b.deviceId] = frame;
+          dirtyLcdFrames[b.deviceId] = frame;
+        }
       }
     }
 
@@ -495,8 +505,8 @@ export function createSimWorkerRuntime(
       rfPacketCount: rfAir.packetCount,
       relayStates: solved.relayStates,
       l298nMotors,
-      oledBuffers: { ...oledFrames },
-      lcdDisplays: { ...lcdFrames },
+      oledBuffers: deltaDisplays ? dirtyOledFrames : { ...oledFrames },
+      lcdDisplays: deltaDisplays ? dirtyLcdFrames : { ...lcdFrames },
       stepperAngles,
       armAngles: solved.armAngles,
       neopixelColors: { ...neopixelColors },
@@ -707,7 +717,7 @@ export function createSimWorkerRuntime(
         postMessage({
           type: 'tickResult',
           simulatedUs: msg.durationUs,
-          snapshot: buildSnapshot(serialLines, diagnostics, msg.durationUs / 1_000_000),
+          snapshot: buildSnapshot(serialLines, diagnostics, msg.durationUs / 1_000_000, true),
         });
       }
     } catch (err) {

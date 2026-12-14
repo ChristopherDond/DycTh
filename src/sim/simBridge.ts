@@ -472,7 +472,19 @@ export class SimBridge {
       this.clearWatchdog();
       this.workerBusy = false;
       if (msg.type === 'tickResult') {
-        this.latestSnapshot = msg.snapshot;
+        const prevOleds = this.latestSnapshot.oledBuffers;
+        const prevLcds = this.latestSnapshot.lcdDisplays;
+        this.latestSnapshot = {
+          ...msg.snapshot,
+          oledBuffers:
+            Object.keys(msg.snapshot.oledBuffers).length > 0
+              ? { ...prevOleds, ...msg.snapshot.oledBuffers }
+              : prevOleds,
+          lcdDisplays:
+            Object.keys(msg.snapshot.lcdDisplays).length > 0
+              ? { ...prevLcds, ...msg.snapshot.lcdDisplays }
+              : prevLcds,
+        };
         if (this.running) {
           const nowMs = this.now();
           const simUs = msg.simulatedUs ?? this.inFlightDurationUs;
@@ -1016,6 +1028,11 @@ export class SimBridge {
 
   getPendingPhysicsSec(): number {
     return this.pendingPhysicsSec;
+  }
+
+  getPhysicsAlpha(fixedDt = FIXED_PHYSICS_DT_SEC): number {
+    if (!this.running || this.stalled || this.latestSnapshot.halted || fixedDt <= 0) return 1;
+    return Math.max(0, Math.min(1, this.pendingPhysicsSec / fixedDt));
   }
 
   clearPendingPhysics(): void {

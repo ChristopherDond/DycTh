@@ -373,6 +373,7 @@ export function WorkbenchScene({
             key={comp.id}
             component={comp}
             telemetry={telemetry}
+            bridge={bridge}
             selected={selectedComponentId === comp.id}
             highlighted={isHighlighted}
             highlightedPinId={matchesTargetType ? highlightedTarget?.pinId : undefined}

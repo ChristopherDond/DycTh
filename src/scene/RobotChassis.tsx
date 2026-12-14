@@ -18,6 +18,12 @@ import {
   resolveArenaRealism,
 } from './arenaRealism';
 import {
+  applyInterpolatedPose,
+  type BodyPose,
+  captureBodyPose,
+  stepSlewAngleDeg,
+} from './actuatorMotion';
+import {
   type DockingContactState,
   type DockingPhysicsRig,
   isPointInDockSmoothZone,
@@ -295,6 +301,15 @@ export function RobotChassis({
   const leftAngleRef = useRef(0);
   const rightAngleRef = useRef(0);
   const motorLoadRef = useRef<MotorLoadSample>({ left: 0, right: 0 });
+  const radarAngleDegRef = useRef(90);
+  const chassisPrevPoseRef = useRef<BodyPose | undefined>(undefined);
+  const chassisCurrPoseRef = useRef<BodyPose | undefined>(undefined);
+  const leftWheelPrevPosesRef = useRef<BodyPose[]>([]);
+  const leftWheelCurrPosesRef = useRef<BodyPose[]>([]);
+  const rightWheelPrevPosesRef = useRef<BodyPose[]>([]);
+  const rightWheelCurrPosesRef = useRef<BodyPose[]>([]);
+  const tmpQuatPrev = useRef(new THREE.Quaternion()).current;
+  const tmpQuatCurr = useRef(new THREE.Quaternion()).current;
 
   const hw = useMemo(
     () => resolveMountedRobotHardware(components, telemetry),
@@ -356,6 +371,12 @@ export function RobotChassis({
     rightAngleRef.current = 0;
     motorLoadRef.current = { left: 0, right: 0 };
     lastDockKeyRef.current = '';
+    chassisPrevPoseRef.current = undefined;
+    chassisCurrPoseRef.current = undefined;
+    leftWheelPrevPosesRef.current = [];
+    leftWheelCurrPosesRef.current = [];
+    rightWheelPrevPosesRef.current = [];
+    rightWheelCurrPosesRef.current = [];
     rngRef.current = createSeededRng(resolvedRealism.seed);
     bridge.clearPendingPhysics();
     const created = createChassisPhysics(rapier, world, {
@@ -487,33 +508,58 @@ export function RobotChassis({
       }
     }
 
-    // 2. Sync Three.js meshes from Rapier transforms
+    // 2. Sync Three.js meshes from Rapier transforms (visually interpolated between substeps)
     const cPos = chassis.translation();
     const cRot = chassis.rotation();
     tmpPos.set(cPos.x, cPos.y, cPos.z);
     tmpQuat.set(cRot.x, cRot.y, cRot.z, cRot.w);
 
-    if (chassisMeshRef.current) {
-      chassisMeshRef.current.position.copy(tmpPos);
-      chassisMeshRef.current.quaternion.copy(tmpQuat);
+    const alpha = bridge.getPhysicsAlpha();
+    if (chassisCurrPoseRef.current) {
+      chassisPrevPoseRef.current = { ...chassisCurrPoseRef.current };
     }
+    chassisCurrPoseRef.current = captureBodyPose(chassis, chassisCurrPoseRef.current);
+    applyInterpolatedPose(
+      chassisPrevPoseRef.current,
+      chassisCurrPoseRef.current,
+      alpha,
+      chassisMeshRef.current,
+      tmpQuatPrev,
+      tmpQuatCurr,
+    );
 
     leftWheels.forEach((w, idx) => {
       const m = leftWheelMeshRefs.current[idx];
       if (!m) return;
-      const p = w.translation();
-      const r = w.rotation();
-      m.position.set(p.x, p.y, p.z);
-      m.quaternion.set(r.x, r.y, r.z, r.w);
+      const prev = leftWheelCurrPosesRef.current[idx];
+      if (prev) leftWheelPrevPosesRef.current[idx] = { ...prev };
+      const curr = captureBodyPose(w, leftWheelCurrPosesRef.current[idx]);
+      leftWheelCurrPosesRef.current[idx] = curr;
+      applyInterpolatedPose(
+        leftWheelPrevPosesRef.current[idx],
+        curr,
+        alpha,
+        m,
+        tmpQuatPrev,
+        tmpQuatCurr,
+      );
     });
 
     rightWheels.forEach((w, idx) => {
       const m = rightWheelMeshRefs.current[idx];
       if (!m) return;
-      const p = w.translation();
-      const r = w.rotation();
-      m.position.set(p.x, p.y, p.z);
-      m.quaternion.set(r.x, r.y, r.z, r.w);
+      const prev = rightWheelCurrPosesRef.current[idx];
+      if (prev) rightWheelPrevPosesRef.current[idx] = { ...prev };
+      const curr = captureBodyPose(w, rightWheelCurrPosesRef.current[idx]);
+      rightWheelCurrPosesRef.current[idx] = curr;
+      applyInterpolatedPose(
+        rightWheelPrevPosesRef.current[idx],
+        curr,
+        alpha,
+        m,
+        tmpQuatPrev,
+        tmpQuatCurr,
+      );
     });
 
     // 3. Dynamically read wired/powered sensors & radar turret (each sonar casts its own mounted ray)
@@ -524,7 +570,13 @@ export function RobotChassis({
       liveHw.sonars.forEach((sonar, idx) => {
         const useRadar = liveHw.radarMode && idx === 0;
         if (useRadar) {
-          const angleDeg = snap.servoAngles[liveHw.servos[0].servoId] ?? 90;
+          const targetDeg = snap.servoAngles[liveHw.servos[0].servoId] ?? 90;
+          const angleDeg = stepSlewAngleDeg(
+            radarAngleDegRef.current,
+            targetDeg,
+            Math.min(Math.max(delta, 0), 0.1),
+          );
+          radarAngleDegRef.current = angleDeg;
           const rad = ((angleDeg - 90) * Math.PI) / 180;
           if (radarTurretRef.current) {
             radarTurretRef.current.rotation.y = rad;
@@ -739,13 +791,17 @@ export function RobotChassis({
         {/* Mounted Servo (standalone or radar base) */}
         {hw.servos.length > 0 && (
           <group position={[0, 0.022, 0.104]} rotation={[0, -Math.PI / 2, 0]}>
-            <ServoMesh angleDeg={activeServoAngle} />
+            <ServoMesh angleDeg={activeServoAngle} bridge={bridge} componentId={activeServoId} />
           </group>
         )}
         {/* Mounted OLED SSD1306 */}
         {hw.oleds.length > 0 && (
           <group position={[-0.062, 0.022, 0.078]} scale={1.15}>
-            <OledSsd1306Mesh buffer={telemetry.oledBuffers[hw.oleds[0].deviceId]} />
+            <OledSsd1306Mesh
+              buffer={telemetry.oledBuffers[hw.oleds[0].deviceId]}
+              bridge={bridge}
+              deviceId={hw.oleds[0].deviceId}
+            />
           </group>
         )}
         {/* Mounted MPU6050 IMU */}

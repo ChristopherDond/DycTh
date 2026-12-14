@@ -5,6 +5,12 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { isWorldAlive } from './PhysicsWorld';
 import {
+  applyInterpolatedPose,
+  type BodyPose,
+  captureBodyPose,
+  stepSlewAngleDeg,
+} from './actuatorMotion';
+import {
   type AssemblyJointSpec,
   computeAssemblyLinkPositions,
   type RobotAssemblySpec,
@@ -216,6 +222,11 @@ export function MechanicalAssemblyPhysics({
   const meshRefs = useRef<Record<string, THREE.Mesh | null>>({});
   const telemetryRef = useRef(telemetry);
   telemetryRef.current = telemetry;
+  const slewedServosRef = useRef<Record<string, number>>({});
+  const prevPosesRef = useRef<Record<string, BodyPose>>({});
+  const currPosesRef = useRef<Record<string, BodyPose>>({});
+  const tmpQuatPrev = useRef(new THREE.Quaternion()).current;
+  const tmpQuatCurr = useRef(new THREE.Quaternion()).current;
 
   const structureKey = useMemo(
     () =>
@@ -249,6 +260,9 @@ export function MechanicalAssemblyPhysics({
   useEffect(() => {
     const handles = createMechanicalAssemblyBodies(rapier, world, spec);
     handlesRef.current = handles;
+    slewedServosRef.current = {};
+    prevPosesRef.current = {};
+    currPosesRef.current = {};
     return () => {
       removeMechanicalAssemblyBodies(world, handles);
       handlesRef.current = null;
@@ -260,8 +274,17 @@ export function MechanicalAssemblyPhysics({
     if (!handles || !isWorldAlive(world)) return;
 
     const snap = bridge.latestSnapshot;
+    const rawServos = snap.servoAngles ?? telemetryRef.current.servoAngles;
+    const dt = Math.min(Math.max(delta, 0), 0.1);
+    const slewedServos: Record<string, number> = {};
+    for (const [id, targetDeg] of Object.entries(rawServos)) {
+      const prevDeg = slewedServosRef.current[id] ?? targetDeg;
+      slewedServos[id] = stepSlewAngleDeg(prevDeg, targetDeg, dt);
+    }
+    slewedServosRef.current = slewedServos;
+
     applyAssemblyActuators(handles, {
-      servoAngles: snap.servoAngles ?? telemetryRef.current.servoAngles,
+      servoAngles: slewedServos,
       stepperAngles: snap.stepperAngles ?? telemetryRef.current.stepperAngles,
       motors: snap.motors ?? telemetryRef.current.motors,
     });
@@ -279,13 +302,24 @@ export function MechanicalAssemblyPhysics({
       bridge.stepFrame(delta, {}, {});
     }
 
+    const alpha = bridge.getPhysicsAlpha();
     for (const [linkId, body] of handles.bodies.entries()) {
       const mesh = meshRefs.current[linkId];
       if (!mesh) continue;
-      const p = body.translation();
-      const r = body.rotation();
-      mesh.position.set(p.x, p.y, p.z);
-      mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      const prev = currPosesRef.current[linkId];
+      if (prev) {
+        prevPosesRef.current[linkId] = { ...prev };
+      }
+      const curr = captureBodyPose(body, currPosesRef.current[linkId]);
+      currPosesRef.current[linkId] = curr;
+      applyInterpolatedPose(
+        prevPosesRef.current[linkId],
+        curr,
+        alpha,
+        mesh,
+        tmpQuatPrev,
+        tmpQuatCurr,
+      );
     }
   });
 

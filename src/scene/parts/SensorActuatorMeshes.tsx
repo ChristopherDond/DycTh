@@ -1,4 +1,9 @@
+import { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
+import type * as THREE from 'three';
+import type { SimBridge } from '../../sim/simBridge';
+import { stepSlewAngleDeg } from '../actuatorMotion';
 import { getHcsr04Texture } from './pcbTextures';
 
 export function BuzzerMesh({ freqHz }: { freqHz: number }) {
@@ -26,8 +31,31 @@ export function BuzzerMesh({ freqHz }: { freqHz: number }) {
   );
 }
 
-export function ServoMesh({ angleDeg }: { angleDeg: number }) {
+export function ServoMesh({
+  angleDeg,
+  bridge,
+  componentId,
+}: {
+  angleDeg: number;
+  bridge?: SimBridge;
+  componentId?: string;
+}) {
+  const hornRef = useRef<THREE.Group>(null);
+  const slewedDegRef = useRef(angleDeg);
   const rad = ((angleDeg - 90) * Math.PI) / 180;
+
+  useFrame((_, delta) => {
+    if (!hornRef.current || !bridge || !componentId) return;
+    const targetDeg = bridge.latestSnapshot.servoAngles[componentId] ?? angleDeg;
+    const nextDeg = stepSlewAngleDeg(
+      slewedDegRef.current,
+      targetDeg,
+      Math.min(Math.max(delta, 0), 0.1),
+    );
+    slewedDegRef.current = nextDeg;
+    hornRef.current.rotation.y = ((nextDeg - 90) * Math.PI) / 180;
+  });
+
   return (
     <group>
       {/* Translucent blue SG90 body */}
@@ -45,7 +73,7 @@ export function ServoMesh({ angleDeg }: { angleDeg: number }) {
         <meshPhysicalMaterial color="#0369a1" roughness={0.25} />
       </mesh>
       {/* Rotating white servo horn */}
-      <group position={[0.006, 0.023, 0]} rotation={[0, rad, 0]}>
+      <group ref={hornRef} position={[0.006, 0.023, 0]} rotation={[0, rad, 0]}>
         <mesh castShadow>
           <cylinderGeometry args={[0.0038, 0.0038, 0.0032, 16]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.35} />

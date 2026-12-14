@@ -3,7 +3,7 @@ import { ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import type * as THREE from 'three';
 import { COMPONENT_CATALOG, getPinWorldPos, PlacedComponent } from '../catalog/components';
-import type { SimTelemetry } from '../sim/simBridge';
+import type { SimBridge, SimTelemetry } from '../sim/simBridge';
 import { BreadboardMesh } from './parts/BreadboardMesh';
 import { applyGlbDynamicState, GlbDynamicOverlay } from './parts/GlbDynamicLayer';
 import { GltfPart, type GltfLoadStatus } from './parts/GltfPart';
@@ -14,6 +14,7 @@ import { ProceduralPartBody } from './parts/ProceduralPartBody';
 interface PartMesh3DProps {
   component: PlacedComponent;
   telemetry: SimTelemetry;
+  bridge?: SimBridge;
   selected: boolean;
   highlighted?: boolean;
   highlightedPinId?: string;
@@ -33,6 +34,7 @@ interface PartMesh3DProps {
 export function PartMesh3D({
   component,
   telemetry,
+  bridge,
   selected,
   highlighted = false,
   highlightedPinId,
@@ -119,6 +121,7 @@ export function PartMesh3D({
           <ProceduralPartBody
             component={component}
             telemetry={telemetry}
+            bridge={bridge}
             draggingActive={draggingActive}
             activeWirePinId={activeWirePinId}
             onPinPointerDown={onPinPointerDown}
@@ -136,6 +139,7 @@ export function PartMesh3D({
         <GlbDynamicOverlay
           component={component}
           telemetry={telemetry}
+          bridge={bridge}
           onButtonPress={onButtonPress}
           onKeypadPress={onKeypadPress}
         />

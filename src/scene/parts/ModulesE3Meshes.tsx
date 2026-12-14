@@ -1,9 +1,45 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MotorCommand } from '../../sim/hbridge';
+import type { SimBridge } from '../../sim/simBridge';
 
-export function useOledTexture(buffer?: Uint8Array): THREE.DataTexture {
+function paintOledPixels(
+  pixels: Uint8Array,
+  tex: THREE.DataTexture,
+  buffer: Uint8Array | undefined,
+): void {
+  for (let page = 0; page < 8; page++) {
+    for (let col = 0; col < 128; col++) {
+      const byte = buffer ? (buffer[page * 128 + col] ?? 0) : 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const y = page * 8 + bit;
+        const on = (byte & (1 << bit)) !== 0;
+        const idx = (y * 128 + col) * 4;
+        if (on) {
+          // Classic dual-color 0.96" SSD1306 look (amber top 16px, cyan bottom 48px)
+          pixels[idx] = y < 16 ? 250 : 56;
+          pixels[idx + 1] = y < 16 ? 204 : 210;
+          pixels[idx + 2] = y < 16 ? 21 : 248;
+          pixels[idx + 3] = 255;
+        } else {
+          pixels[idx] = 6;
+          pixels[idx + 1] = 10;
+          pixels[idx + 2] = 18;
+          pixels[idx + 3] = 255;
+        }
+      }
+    }
+  }
+  tex.needsUpdate = true;
+}
+
+export function useOledTexture(
+  buffer?: Uint8Array,
+  bridge?: SimBridge,
+  deviceId?: string,
+): THREE.DataTexture {
   const { tex, pixels } = useMemo(() => {
     const px = new Uint8Array(128 * 64 * 4);
     const t = new THREE.DataTexture(px, 128, 64, THREE.RGBAFormat);
@@ -14,37 +50,35 @@ export function useOledTexture(buffer?: Uint8Array): THREE.DataTexture {
     return { tex: t, pixels: px };
   }, []);
 
+  const lastPaintedRef = useRef<Uint8Array | undefined | null>(null);
+
   useEffect(() => {
-    for (let page = 0; page < 8; page++) {
-      for (let col = 0; col < 128; col++) {
-        const byte = buffer ? (buffer[page * 128 + col] ?? 0) : 0;
-        for (let bit = 0; bit < 8; bit++) {
-          const y = page * 8 + bit;
-          const on = (byte & (1 << bit)) !== 0;
-          const idx = (y * 128 + col) * 4;
-          if (on) {
-            // Classic dual-color 0.96" SSD1306 look (amber top 16px, cyan bottom 48px)
-            pixels[idx] = y < 16 ? 250 : 56;
-            pixels[idx + 1] = y < 16 ? 204 : 210;
-            pixels[idx + 2] = y < 16 ? 21 : 248;
-            pixels[idx + 3] = 255;
-          } else {
-            pixels[idx] = 6;
-            pixels[idx + 1] = 10;
-            pixels[idx + 2] = 18;
-            pixels[idx + 3] = 255;
-          }
-        }
-      }
-    }
-    tex.needsUpdate = true;
+    if (lastPaintedRef.current === buffer) return;
+    lastPaintedRef.current = buffer;
+    paintOledPixels(pixels, tex, buffer);
   }, [buffer, pixels, tex]);
+
+  useFrame(() => {
+    if (!bridge || !deviceId) return;
+    const liveBuf = bridge.latestSnapshot.oledBuffers[deviceId];
+    if (liveBuf === lastPaintedRef.current) return;
+    lastPaintedRef.current = liveBuf;
+    paintOledPixels(pixels, tex, liveBuf);
+  });
 
   return tex;
 }
 
-export function OledSsd1306Mesh({ buffer }: { buffer?: Uint8Array }) {
-  const tex = useOledTexture(buffer);
+export function OledSsd1306Mesh({
+  buffer,
+  bridge,
+  deviceId,
+}: {
+  buffer?: Uint8Array;
+  bridge?: SimBridge;
+  deviceId?: string;
+}) {
+  const tex = useOledTexture(buffer, bridge, deviceId);
 
   return (
     <group>

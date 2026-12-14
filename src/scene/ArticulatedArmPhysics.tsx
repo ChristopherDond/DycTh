@@ -5,6 +5,12 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { SimBridge } from '../sim/simBridge';
 import type { ArenaGrabbable } from './arenaConfig';
 import { isWorldAlive } from './PhysicsWorld';
+import {
+  applyInterpolatedPose,
+  type BodyPose,
+  captureBodyPose,
+  stepSlewAngleDeg,
+} from './actuatorMotion';
 
 export interface ArmTargetAngles {
   baseDeg: number;
@@ -409,6 +415,8 @@ interface ArticulatedArmPhysicsProps {
   origin: [number, number, number];
   scale?: number;
   angles: ArmTargetAngles;
+  bridge?: SimBridge;
+  armId?: string;
   resetCounter: number;
   parentBody?: RAPIER.RigidBody | null;
   mountOffset?: [number, number, number];
@@ -421,6 +429,8 @@ export function ArticulatedArmPhysics({
   origin,
   scale = 1.0,
   angles,
+  bridge,
+  armId,
   resetCounter,
   parentBody = null,
   mountOffset = [0, 0.025, -0.02],
@@ -436,6 +446,11 @@ export function ArticulatedArmPhysics({
   const lastTouchRef = useRef<boolean | null>(null);
   const anglesRef = useRef(angles);
   anglesRef.current = angles;
+  const slewedAnglesRef = useRef<ArmTargetAngles>({ ...angles });
+  const prevPosesRef = useRef<BodyPose[]>([]);
+  const currPosesRef = useRef<BodyPose[]>([]);
+  const tmpQuatPrev = useRef(new THREE.Quaternion()).current;
+  const tmpQuatCurr = useRef(new THREE.Quaternion()).current;
 
   useEffect(() => {
     const arm = createArticulatedArmBodies(rapier, world, origin, scale, {
@@ -444,6 +459,8 @@ export function ArticulatedArmPhysics({
     });
     armRef.current = arm;
     lastTouchRef.current = null;
+    prevPosesRef.current = [];
+    currPosesRef.current = [];
     return () => {
       removeArticulatedArmBodies(world, arm);
       armRef.current = null;
@@ -462,10 +479,22 @@ export function ArticulatedArmPhysics({
     mountOffset[2],
   ]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const arm = armRef.current;
     if (!arm || !isWorldAlive(world)) return;
-    applyArmTargetAngles(arm, anglesRef.current);
+
+    const liveTarget =
+      (bridge && armId ? bridge.latestSnapshot.armAngles[armId] : undefined) ?? anglesRef.current;
+    const prevSlew = slewedAnglesRef.current;
+    const dt = Math.min(Math.max(delta, 0), 0.1);
+    const slewed: ArmTargetAngles = {
+      baseDeg: stepSlewAngleDeg(prevSlew.baseDeg, liveTarget.baseDeg, dt),
+      shoulderDeg: stepSlewAngleDeg(prevSlew.shoulderDeg, liveTarget.shoulderDeg, dt),
+      elbowDeg: stepSlewAngleDeg(prevSlew.elbowDeg, liveTarget.elbowDeg, dt),
+      gripDeg: stepSlewAngleDeg(prevSlew.gripDeg, liveTarget.gripDeg, dt),
+    };
+    slewedAnglesRef.current = slewed;
+    applyArmTargetAngles(arm, slewed);
 
     const touched = sampleGripperContact(world, arm);
     if (touchLedMatRef.current) {
@@ -477,18 +506,31 @@ export function ArticulatedArmPhysics({
       onGripTouchChange?.(touched);
     }
 
-    const sync = (body: RAPIER.RigidBody, mesh: THREE.Mesh | null) => {
-      if (!mesh) return;
-      const p = body.translation();
-      const r = body.rotation();
-      mesh.position.set(p.x, p.y, p.z);
-      mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    };
-    sync(arm.turret, turretMeshRef.current);
-    sync(arm.upperArm, upperMeshRef.current);
-    sync(arm.forearm, foreMeshRef.current);
-    sync(arm.leftFinger, leftFingerMeshRef.current);
-    sync(arm.rightFinger, rightFingerMeshRef.current);
+    const bodies = [arm.turret, arm.upperArm, arm.forearm, arm.leftFinger, arm.rightFinger];
+    const meshes = [
+      turretMeshRef.current,
+      upperMeshRef.current,
+      foreMeshRef.current,
+      leftFingerMeshRef.current,
+      rightFingerMeshRef.current,
+    ];
+    const alpha = bridge ? bridge.getPhysicsAlpha() : 1;
+    for (let i = 0; i < bodies.length; i++) {
+      const prev = currPosesRef.current[i];
+      if (prev) {
+        prevPosesRef.current[i] = { ...prev };
+      }
+      const curr = captureBodyPose(bodies[i], currPosesRef.current[i]);
+      currPosesRef.current[i] = curr;
+      applyInterpolatedPose(
+        prevPosesRef.current[i],
+        curr,
+        alpha,
+        meshes[i],
+        tmpQuatPrev,
+        tmpQuatCurr,
+      );
+    }
   });
 
   const s = scale;
