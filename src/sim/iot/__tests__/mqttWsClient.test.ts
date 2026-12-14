@@ -113,7 +113,7 @@ function makeSnapshot(partial: Partial<SimTickSnapshot> = {}): SimTickSnapshot {
   };
 }
 
-describe('MQTT 3.1.1 packet codec, parser, URL validation & client (C2)', () => {
+describe('MQTT 3.1.1 packet codec, parser, URL validation & client', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();

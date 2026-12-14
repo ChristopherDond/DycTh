@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { IotTelemetryPanel } from '../IotTelemetryPanel';
 
-describe('IotTelemetryPanel (C2)', () => {
+describe('IotTelemetryPanel', () => {
   it('renders URL, prefix, username/password fields, status badge, error alert, and bidirectional logs', () => {
     const html = renderToStaticMarkup(
       <IotTelemetryPanel

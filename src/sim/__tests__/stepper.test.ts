@@ -5,7 +5,7 @@ import { I2cControllerBridge } from '../i2c/i2cBus';
 import { Lcd1602Device } from '../i2c/lcd1602';
 import { advanceA4988Stepper, createStepperState, sampleQuadratureEncoder } from '../stepper';
 
-describe('A4988 Stepper, Quadrature Encoder, LCD 16x2 & Keypad 4x4 (E7)', () => {
+describe('A4988 Stepper, Quadrature Encoder, LCD 16x2 & Keypad 4x4', () => {
   it('advances NEMA 17 stepper on STEP rising edges, respects DIR and EN, and integrates high-freq steps', () => {
     let st = createStepperState();
     // 5 rising edges forward (1.8 deg each = 9 deg)

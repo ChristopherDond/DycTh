@@ -56,7 +56,7 @@ describe('STARTER_PROJECTS validation', () => {
   });
 });
 
-describe('projectStore CRUD & BLANK_PROJECT (E5)', () => {
+describe('projectStore CRUD & BLANK_PROJECT', () => {
   beforeEach(() => {
     installMockLocalStorage();
   });
@@ -87,7 +87,7 @@ describe('projectStore CRUD & BLANK_PROJECT (E5)', () => {
   });
 });
 
-describe('findFreeSlotXZ smart workbench placement (E5)', () => {
+describe('findFreeSlotXZ smart workbench placement', () => {
   it('avoids overlapping existing breadboard and MCU footprints', () => {
     const existing: PlacedComponent[] = [
       { id: 'bb', type: 'breadboard', label: 'Protoboard', position: [0, 0, -0.02], rotationY: 0 },
@@ -106,7 +106,7 @@ describe('findFreeSlotXZ smart workbench placement (E5)', () => {
   });
 });
 
-describe('ADVANCED_PROJECTS multi-board validation (E8)', () => {
+describe('ADVANCED_PROJECTS multi-board validation', () => {
   it('all 3 advanced multi-board projects solve cleanly with zero wiring faults and expected bus bindings', () => {
     expect(ADVANCED_PROJECTS).toHaveLength(3);
     for (const proj of ADVANCED_PROJECTS) {

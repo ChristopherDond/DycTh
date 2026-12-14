@@ -4,7 +4,7 @@ import { SerialTab } from '../control-panel/SerialTab';
 import * as webBluetooth from '../../sim/link/webBluetoothLink';
 import * as webSerial from '../../sim/link/webSerialLink';
 
-describe('SerialTab physical hardware controls (C1)', () => {
+describe('SerialTab physical hardware controls', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

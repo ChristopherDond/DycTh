@@ -101,7 +101,7 @@ function makeSnapshot(partial: Partial<SimTickSnapshot> = {}): SimTickSnapshot {
   };
 }
 
-describe('PhysicalLink + SimBridge + SimWorker integration (C1)', () => {
+describe('PhysicalLink + SimBridge + SimWorker integration', () => {
   it('bridges mirror TX/RX and monitor read-only without stopping simulation on unplug', async () => {
     const worker = new MockWorker();
     const bridge = new SimBridge(undefined, { workerFactory: () => worker });

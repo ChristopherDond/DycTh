@@ -412,7 +412,7 @@ export function SceneCanvas({
         />
       </Canvas>
 
-      {/* Quick Workbench Camera Presets (E8) */}
+      {/* Quick Workbench Camera Presets */}
       {viewMode === 'workbench' && (
         <div
           style={{

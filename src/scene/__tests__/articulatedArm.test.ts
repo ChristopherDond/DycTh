@@ -13,7 +13,7 @@ function expectFiniteVec3(v: { x: number; y: number; z: number }) {
   expect(Number.isFinite(v.z)).toBe(true);
 }
 
-describe('ArticulatedArmPhysics (Rapier3D 3-DOF arm + prismatic gripper — E7)', () => {
+describe('ArticulatedArmPhysics (Rapier3D 3-DOF arm + prismatic gripper)', () => {
   it('articulates base/shoulder/elbow revolute joints and prismatic gripper without NaN while interacting with a dynamic cube', async () => {
     const rapier = await initRapier();
     const world = createWorkbenchPhysicsWorld(rapier);

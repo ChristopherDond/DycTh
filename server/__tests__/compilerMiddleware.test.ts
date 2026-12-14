@@ -44,7 +44,7 @@ describe('compileSketchWithCache (multi-board + SHA-256 cache)', () => {
       expect(rEsp.format).toBe('wasm');
       expect(rEsp.cached).toBe(false);
 
-      // E6 boards use independent SHA-256 cache entries per board target
+      // Multi-board targets use independent SHA-256 cache entries
       const nanoRunner = vi.fn(async () => ({ binary: ':00000001FF', format: 'hex' as const, stdout: 'nano ok' }));
       const megaRunner = vi.fn(async () => ({ binary: ':00000001FF', format: 'hex' as const, stdout: 'mega ok' }));
       const picoWRunner = vi.fn(async () => ({ binary: 'VUYy', format: 'uf2' as const, stdout: 'picow ok' }));

@@ -1,6 +1,6 @@
 # Catálogo de Assets 3D (`public/models/`)
 
-Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrutura inicial criada na subetapa **E0**, antes da geração em lote dos `.glb` da Etapa E).
+Documento de referência e inventário de modelos `.glb` do **DycTh 3D**.
 
 ---
 
@@ -32,7 +32,7 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 
 ## 3. Inventário de Modelos (35 Componentes)
 
-> Status (**E3 — Etapa E concluída**): todos os `35` modelos do catálogo (`9` do Lote 1 + `26` do Lote 2) foram gerados localmente via **sculta-3d** (`0.4.6`), integrados via `modelUrl` com fallback procedural + camada dinâmica (`GlbDynamicLayer.tsx`) + serigrafia sem sobreposições `getGlbSilkOverlay` (`pcbTextures.ts`) e auditados visual e geometricamente no navegador (`?inspect=1`: **`35/35` aprovados com `0` desvios `> 0,50 mm`**; todos os pinos `<= 0,45 mm`). Total em disco: `2.405.156 B` (`2,29 MiB`; faixa `15,1–273,6 KB`, **nenhum `.glb` acima de `300 KB`**).
+> Status: todos os `35` modelos do catálogo foram gerados localmente via **sculta-3d** (`0.4.6`), integrados via `modelUrl` com fallback procedural + camada dinâmica (`GlbDynamicLayer.tsx`) + serigrafia sem sobreposições `getGlbSilkOverlay` (`pcbTextures.ts`) e auditados visual e geometricamente no navegador (`?inspect=1`: **`35/35` aprovados com `0` desvios `> 0,50 mm`**; todos os pinos `<= 0,45 mm`). Total em disco: `2.405.156 B` (`2,29 MiB`; faixa `15,1–273,6 KB`, **nenhum `.glb` acima de `300 KB`**).
 
 | Tipo (`ComponentType`) | Arquivo esperado | Origem | Licença | Data | Triângulos | Tamanho (KB) | Status | Desvio máx. |
 |---|---|---|---|---|---:|---:|---|---:|
@@ -74,7 +74,7 @@ Documento de referência e inventário de modelos `.glb` do **DycTh 3D** (estrut
 
 ---
 
-## 4. Auditoria Final, Otimização & Métricas (Subetapa E3)
+## 4. Auditoria Final, Otimização & Métricas
 
 - **Auditoria visual & serigrafia (`35/35` no navegador):** confirmados todos os 35 componentes em vistas isométricas e topo 2D (`?inspect=1` + bancada), sem bolinhas genéricas nos pinos (somente anel discreto de hover/ligação em `PartMesh3D.tsx`), sem defeitos geométricos e com ajustes finais de `getGlbSilkOverlay` (`src/scene/parts/pcbTextures.ts`) eliminando sobreposições em 18 modelos (`arduino_uno`, `arduino_mega` coluna dupla `D22..D53`, `arduino_nano`, `rpi_pico`/`rpi_pico_w`, `esp32_devkit`/`esp32_s3`, `rpi_sbc` header 40 pinos em 2 faixas, `servo`, `microsd_module`, `nrf24_radio`, `mpu6050`, `relay_5v`, `l298n_module`, `stepper_nema17`, `a4988`, `dht22`, `neopixel`, `regulator_7805` e `robot_arm_3dof`).
 - **Alinhamento `<= 0,5 mm` (`35/35`):** alinhada a altura real da `breadboard` no catálogo (`6,2 mm`, `0,20 mm` máx. nos pinos) e recentrado `servo.glb` em Z (`-2,8 mm` no corpo, rabicho ligado ao shroud Dupont em `Z = +11 mm` e pivô do horn atualizado em `GlbDynamicLayer.tsx`, atingindo `0,35 mm` máx. e `0,00 mm` nos pinos). Reforçado no E2E `(g)` (`outOfToleranceCount === 0`).

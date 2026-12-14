@@ -6,7 +6,7 @@ export type PhysicalLinkKind = 'serial' | 'ble';
 
 /**
  * Transport-agnostic bidirectional byte stream to physical hardware
- * (Web Serial in C1, Web Bluetooth NUS in C4).
+ * (Web Serial and Web Bluetooth NUS).
  */
 export interface PhysicalLink {
   readonly kind: PhysicalLinkKind;

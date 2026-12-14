@@ -1,6 +1,6 @@
 # Deploy — DycTh 3D (Vercel + Serviço de Compilação em VM OCI ARM64)
 
-Arquitetura assumida (**Opção B**):
+Arquitetura:
 - **Front-end estático** na **Vercel** (`dist/`).
 - **Serviço de compilação** (`server/compile-service/`) em uma VM Oracle Cloud (**ARM64 / `aarch64`**) via Docker, atrás de um reverse proxy com TLS.
 

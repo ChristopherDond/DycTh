@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import viteConfig from '../../../vite.config';
 import { shouldLoadPhysics } from '../arenaConfig';
 
-describe('Fase 5 loading performance & Rapier lazy-loading', () => {
+describe('Loading performance & Rapier lazy-loading', () => {
   it('enables physics only in arena mode or when experimental workbench physics is active', () => {
     expect(shouldLoadPhysics('workbench', false)).toBe(false);
     expect(shouldLoadPhysics('workbench', true)).toBe(true);

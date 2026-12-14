@@ -18,9 +18,9 @@ export interface SimProject {
   viewMode: WorkspaceViewMode;
   components: PlacedComponent[];
   wires: WireConnection[];
-  /** Optional editable 3D Arena layout (E7) — remains optional for .dycth.json compatibility */
+  /** Optional editable 3D Arena layout — remains optional for .dycth.json compatibility */
   arenaConfig?: ArenaConfig;
-  /** Optional workbench ambient temperature in °C (Etapa D, default 25 °C) */
+  /** Optional workbench ambient temperature in °C (default 25 °C) */
   ambientTempC?: number;
 }
 
@@ -299,7 +299,7 @@ export const STARTER_PROJECTS: SimProject[] = [
 ];
 
 /**
- * Advanced multi-board ecosystem projects (Stage E8):
+ * Advanced multi-board ecosystem projects:
  * integrate Arduino + ESP32 + Raspberry Pi Python, SPI/UART/I2C buses, 3-DOF arm, and LiPo+7805 power.
  */
 export const ADVANCED_PROJECTS: SimProject[] = [

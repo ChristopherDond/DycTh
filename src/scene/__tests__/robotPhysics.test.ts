@@ -250,7 +250,7 @@ describe('arena terrains, 3D ramps & DC voltage/load torque curve', () => {
     expect(iceSlide).toBeGreaterThan(asphaltSlide * 2.5);
   });
 
-  it('drives 4WD and tracked chassis smoothly without NaN, generates wheel encoder ticks, and supports custom arenaConfig (E7)', async () => {
+  it('drives 4WD and tracked chassis smoothly without NaN, generates wheel encoder ticks, and supports custom arenaConfig', async () => {
     const rapier = await initRapier();
     const customArena = createDefaultArenaConfig();
     customArena.obstacles = customArena.obstacles.filter((o) => o.id.startsWith('wall-'));

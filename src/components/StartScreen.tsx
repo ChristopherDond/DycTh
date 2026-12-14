@@ -588,7 +588,7 @@ export function StartScreen({
             )}
           </section>
 
-          {/* Section 3: Guided Tutorials (Phase 7 engine) */}
+          {/* Section 3: Guided Tutorials */}
           <section aria-labelledby="heading-tutorials" className="flex flex-col gap-3 pb-4">
             <h2 id="heading-tutorials" className="m-0 text-sm font-bold text-text-primary flex items-center gap-2">
               <span>{tr('Tutoriais', 'Tutorials')}</span>

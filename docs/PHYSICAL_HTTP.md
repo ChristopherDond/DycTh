@@ -1,4 +1,4 @@
-# Comunicação HTTP com Hardware Físico (Etapa C3)
+# Comunicação HTTP com Hardware Físico
 
 O simulador DycTh 3D já inclui suporte a HTTP no ESP32 virtual via `httpOverFetch` (`@hdevlop/esp32-wasm`), encaminhando chamadas HTTP do firmware simulado através do `fetch()` do navegador.
 
@@ -14,7 +14,7 @@ Quando o DycTh 3D está publicado em **HTTPS** (ex.: `https://dycth.vercel.app`)
 
 ## Caminhos Suportados
 
-### 1. Recomendado: MQTT bidirecional sobre WebSocket (`wss://`) — Etapa C2
+### 1. Recomendado: MQTT bidirecional sobre WebSocket (`wss://`)
 Use um broker MQTT com WebSocket TLS (`wss://`, como Mosquitto com TLS ou HiveMQ Cloud/público) na aba **Lab & IoT**:
 - O ESP32/Pico W/RPi simulado publica e assina tópicos normalmente.
 - O dispositivo físico na sua bancada conecta-se ao mesmo broker via TCP/TLS (`1883`/`8883`) ou WebSocket (`wss://`), sem problemas de mixed content ou CORS e funcionando mesmo fora da rede local.

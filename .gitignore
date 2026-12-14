@@ -9,7 +9,3 @@ dist-server
 playwright-report/
 test-results/
 coverage/
-AGENTS.md
-ROADMAP.md
-contexto.md
-PROMPT_ANTIGRAVITY_DycTh.md

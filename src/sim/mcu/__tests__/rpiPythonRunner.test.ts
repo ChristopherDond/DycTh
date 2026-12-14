@@ -6,7 +6,7 @@ import { VirtualMqttBroker } from '../../iot/mqttBridge';
 import { Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from '../../spi/spiBus';
 import { RpiPythonRunner } from '../rpiPythonRunner';
 
-describe('RpiPythonRunner (cooperative offline Python VM — E6)', () => {
+describe('RpiPythonRunner (cooperative offline Python VM)', () => {
   it('runs gpiozero LED/Button with cooperative time.sleep slicing and print output', () => {
     const code = `
 from gpiozero import LED, Button
@@ -130,7 +130,7 @@ while True:
     expect(String.fromCharCode(...txBytes)).toBe('GO\n');
   });
 
-  it('imports local .py helper modules from extraFiles and guards against circular imports (E8)', () => {
+  it('imports local .py helper modules from extraFiles and guards against circular imports', () => {
     const code = `
 import math_utils
 from math_utils import scale_pwm

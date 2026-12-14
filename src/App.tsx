@@ -800,7 +800,7 @@ export function App() {
                 </option>
               ))}
             </optgroup>
-            <optgroup label={tr('Projetos Avançados Multi-Placa (E8)', 'Advanced Multi-Board Projects (E8)')}>
+            <optgroup label={tr('Projetos Avançados Multi-Placa', 'Advanced Multi-Board Projects')}>
               {ADVANCED_PROJECTS.map((p) => (
                 <option key={p.id} value={p.id}>
                   {getLocalizedProjectMeta(p, locale).name}

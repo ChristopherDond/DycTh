@@ -7,7 +7,7 @@ import {
   segmentIntersectsRectXZ,
 } from '../wireRouting';
 
-describe('3D smart wire routing (E8)', () => {
+describe('3D smart wire routing', () => {
   it('elevates curved wire routes cleanly above intermediate tall component AABBs', () => {
     const tallArm: PlacedComponent = {
       id: 'arm1',

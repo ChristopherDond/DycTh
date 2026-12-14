@@ -109,7 +109,7 @@ function createMockBle(options: {
   };
 }
 
-describe('WebBluetoothLink NUS (C4)', () => {
+describe('WebBluetoothLink NUS', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

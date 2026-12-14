@@ -11,7 +11,7 @@ async function openExample1FromHome(page: Page) {
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
 }
 
-test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)', () => {
+test.describe('DycTh 3D — Fluxos E2E & Acessibilidade', () => {
   test('(a) abre exemplo da home, roda simulação e verifica saída serial/LED', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
@@ -304,7 +304,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     expect(pageErrors).toEqual([]);
   });
 
-  test('(i) Etapa B: ciclo home -> bancada -> editar -> voltar preserva alterações e ações de card funcionam', async ({
+  test('(i) home: ciclo home -> bancada -> editar -> voltar preserva alterações e ações de card funcionam', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -319,7 +319,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     await page.waitForTimeout(400);
 
     // Edita nome e adiciona um 2º LED sem salvar ainda, depois volta à Home e retorna à bancada
-    await page.getByLabel('Nome do projeto').fill('Circuito Etapa B');
+    await page.getByLabel('Nome do projeto').fill('Circuito Home');
     await page.getByPlaceholder('Buscar peça...').fill('LED 5mm');
     await page.getByRole('button', { name: /LED 5mm/i }).first().click();
     await page.getByPlaceholder('Buscar peça...').fill('');
@@ -330,7 +330,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     // Voltar à bancada preserva alterações não salvas (nome + 5 peças)
     await page.getByRole('button', { name: 'Voltar à bancada' }).click();
     await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel('Nome do projeto')).toHaveValue('Circuito Etapa B');
+    await expect(page.getByLabel('Nome do projeto')).toHaveValue('Circuito Home');
 
     // Salva o projeto (captura miniatura do R3F) e volta à Home
     await page.getByRole('button', { name: 'Salvar', exact: true }).click();
@@ -338,7 +338,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     await page.getByRole('button', { name: 'Início' }).click();
 
     // Card aparece em Meus projetos com miniatura raster e ações
-    const card = page.locator('article[aria-label="Circuito Etapa B"]');
+    const card = page.locator('article[aria-label="Circuito Home"]');
     await expect(card).toBeVisible();
     const imgSrc = await card.locator('img').getAttribute('src');
     expect(imgSrc).toMatch(/^data:image\/(webp|jpeg);base64,/);
@@ -348,7 +348,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     expect(homeWithCardsScan.violations).toEqual([]);
 
     // Renomear via diálogo
-    await page.getByRole('button', { name: 'Renomear Circuito Etapa B' }).click();
+    await page.getByRole('button', { name: 'Renomear Circuito Home' }).click();
     await expect(page.getByRole('dialog', { name: 'Renomear projeto' })).toBeVisible();
     await page.getByLabel('Novo nome').fill('Circuito Renomeado');
     await page.getByRole('button', { name: 'Salvar nome' }).click();
@@ -374,7 +374,7 @@ test.describe('DycTh 3D — Fluxos E2E & Acessibilidade (Fase 9 + Etapas B & E)'
     expect(pageErrors).toEqual([]);
   });
 
-  test('(j) Etapa B: exportar todos e importar backup (válido restaura; inválido rejeita sem estado parcial)', async ({
+  test('(j) backup: exportar todos e importar backup (válido restaura; inválido rejeita sem estado parcial)', async ({
     page,
   }) => {
     const pageErrors: string[] = [];

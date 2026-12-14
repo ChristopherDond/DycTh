@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MicroSdSpiDevice, Nrf24RadioDevice, SpiControllerBridge, VirtualRfAir } from '../spi/spiBus';
 
-describe('SPI Bus, MicroSD, and nRF24L01 (E6)', () => {
+describe('SPI Bus, MicroSD, and nRF24L01', () => {
   it('initializes MicroSdSpiDevice (CMD0/CMD8/CMD55+ACMD41) and reads/writes 512-byte blocks', () => {
     const bridge = new SpiControllerBridge();
     const sd = new MicroSdSpiDevice('sd1');

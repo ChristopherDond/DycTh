@@ -72,7 +72,7 @@ function makeNamedMesh(name: string, mat?: THREE.MeshStandardMaterial): THREE.Me
   return m;
 }
 
-describe('E2 GLB catalog assets, silkscreen overlays, and dynamic node controls', () => {
+describe('GLB catalog assets, silkscreen overlays, and dynamic node controls', () => {
   it('wires all 35 catalog components to existing .glb files under 300 KB', () => {
     const types = Object.keys(COMPONENT_CATALOG) as ComponentType[];
     expect(types).toHaveLength(35);

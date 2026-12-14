@@ -125,7 +125,7 @@ export interface SolvedCircuit {
     toMcuId: string;
     toRxPin: string;
   }>;
-  /** Dynamic bindings for A4988 + NEMA 17 stepper motors (E7) */
+  /** Dynamic bindings for A4988 + NEMA 17 stepper motors */
   stepperBindings: Array<{
     driverId: string;
     motorId?: string;
@@ -135,7 +135,7 @@ export interface SolvedCircuit {
     enPin?: string;
     powered: boolean;
   }>;
-  /** Dynamic bindings for DHT22 ambient sensors (E7) */
+  /** Dynamic bindings for DHT22 ambient sensors */
   dht22Bindings: Array<{
     sensorId: string;
     mcuId: string;
@@ -144,14 +144,14 @@ export interface SolvedCircuit {
     humidityPct: number;
     powered: boolean;
   }>;
-  /** Dynamic bindings & live joint angles for 3-DOF articulated robot arms (E7) */
+  /** Dynamic bindings & live joint angles for 3-DOF articulated robot arms */
   armAngles: Record<
     string,
     { baseDeg: number; shoulderDeg: number; elbowDeg: number; gripDeg: number; powered: boolean }
   >;
   /** Estimated total load vs available supply current in mA */
   powerBudget: PowerBudget;
-  /** Estimated instantaneous power dissipation (W) per componentId (Etapa D) */
+  /** Estimated instantaneous power dissipation (W) per componentId */
   componentPowerW: Record<string, number>;
 }
 

@@ -239,7 +239,7 @@ describe('solveCircuit (netlist & safety solver)', () => {
     expect(cont.voltageDiff).toBeCloseTo(0, 2);
   });
 
-  it('regulates LiPo 7.4V/11.1V via 7805 to 5V, detects reverse polarity and direct LiPo overvoltage (E6)', () => {
+  it('regulates LiPo 7.4V/11.1V via 7805 to 5V, detects reverse polarity and direct LiPo overvoltage', () => {
     const components: PlacedComponent[] = [
       { id: 'lipo', type: 'battery_lipo', label: 'LiPo 2S', position: [0, 0, 0], rotationY: 0, props: { batteryVoltage: 7.4 } },
       { id: 'reg', type: 'regulator_7805', label: '7805', position: [0.08, 0, 0], rotationY: 0 },
@@ -284,7 +284,7 @@ describe('solveCircuit (netlist & safety solver)', () => {
     expect(ovSolved.faults.some((f) => f.kind === 'overvoltage')).toBe(true);
   });
 
-  it('resolves SPI bindings, inter-board UART TX<->RX links, and power overload warnings (E6)', () => {
+  it('resolves SPI bindings, inter-board UART TX<->RX links, and power overload warnings', () => {
     const components: PlacedComponent[] = [
       { id: 'rpi', type: 'rpi_sbc', label: 'RPi', position: [0, 0, 0], rotationY: 0 },
       { id: 'nano', type: 'arduino_nano', label: 'Nano', position: [0.12, 0, 0], rotationY: 0 },

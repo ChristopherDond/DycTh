@@ -109,7 +109,7 @@ function createMockSerial(portMock: ReturnType<typeof createMockPort>, requestEr
   return serial;
 }
 
-describe('WebSerialLink (C1)', () => {
+describe('WebSerialLink', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

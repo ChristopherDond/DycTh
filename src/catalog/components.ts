@@ -59,7 +59,7 @@ export interface ComponentDefinition {
   modelUrl?: string;
   modelScale?: number;
   modelOffset?: [number, number, number];
-  /** Pin footprint in 2.54mm columns/rows for direct breadboard snapping (Etapa E2) */
+  /** Pin footprint in 2.54mm columns/rows for direct breadboard snapping */
   breadboardFootprint?: Array<{ pinId: string; colOffset: number; rowOffset: number }>;
 }
 
@@ -78,17 +78,17 @@ export interface PlacedComponent {
     tiltX?: number; // -90..90 deg (MPU6050 bench tilt)
     tiltZ?: number; // -90..90 deg (MPU6050 bench tilt)
     payloadMassKg?: number; // extra robot chassis load (kg)
-    chassisDrive?: '2wd' | '4wd' | 'tracked'; // robot chassis drivetrain mode (E7)
+    chassisDrive?: '2wd' | '4wd' | 'tracked'; // robot chassis drivetrain mode
     batteryVoltage?: 7.4 | 11.1; // LiPo battery pack voltage (2S / 3S)
     temperatureC?: number; // DHT22 ambient temperature (-40..80 C)
     humidityPct?: number; // DHT22 relative humidity (0..100%)
     pressedKey?: string | null; // Keypad 4x4 currently held key
-    /** Optional thermal cooling modifiers (Etapa D) */
+    /** Optional thermal cooling modifiers */
     heatsink?: boolean;
     fan?: boolean;
     firmwarePresetId?: string;
     code?: string;
-    /** Optional extra project files (.h/.cpp/.py) for multi-file boards (E8) */
+    /** Optional extra project files (.h/.cpp/.py) for multi-file boards */
     files?: Record<string, string>;
     hexOrBin?: string; // hex string, base64 uf2/bin/wasm, or python source
     binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py';
@@ -106,7 +106,7 @@ export interface WireConnection {
   toComponentId: string;
   toPinId: string;
   color: string;
-  /** Optional 3D routing mode (E8): 'curved' (default) or 'orthogonal' 90-degree */
+  /** Optional 3D routing mode: 'curved' (default) or 'orthogonal' 90-degree */
   routeStyle?: WireRouteStyle;
 }
 

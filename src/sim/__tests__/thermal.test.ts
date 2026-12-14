@@ -11,7 +11,7 @@ import {
   THERMAL_PARAMS,
 } from '../thermal';
 
-describe('Thermal RC network model & power solver (Etapa D)', () => {
+describe('Thermal RC network model & power solver', () => {
   it('matches analytical exponential heating and equilibrium T_amb + P * R_th', () => {
     const rTh = 220;
     const cTh = 0.015;
