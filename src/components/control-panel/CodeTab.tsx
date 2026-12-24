@@ -300,6 +300,7 @@ export function CodeTab({
         board={presetCfg?.board ?? 'arduino_uno'}
         mcuId={activeMcu.id}
         binaryPayload={activeMcu.props?.hexOrBin}
+        binaryFormat={activeMcu.props?.binaryFormat}
         code={activeMcu.props?.code ?? ''}
         files={activeMcu.props?.files}
         isDirty={isRpi ? undefined : isCodeDirty}

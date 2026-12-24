@@ -104,6 +104,7 @@ interface CodeEditorPanelProps {
   board?: McuBoardType;
   mcuId?: string;
   binaryPayload?: string;
+  binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py' | 'interpreted';
   code: string;
   files?: Record<string, string>;
   isDirty?: boolean;
@@ -116,7 +117,7 @@ interface CodeEditorPanelProps {
   onFilesChange?: (files: Record<string, string>) => void;
   onCompiledBinary: (
     binary: string,
-    format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py',
+    format: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py' | 'interpreted',
     sourceHash?: string,
     binaryHash?: string,
   ) => void;
@@ -148,6 +149,7 @@ export function CodeEditorPanel({
   board = 'arduino_uno',
   mcuId,
   binaryPayload,
+  binaryFormat,
   code,
   files = {},
   isDirty = false,
@@ -292,6 +294,21 @@ export function CodeEditorPanel({
     abortRef.current?.abort();
   };
 
+  const handleRunOffline = useCallback(async () => {
+    const [sHash, bHash] = await Promise.all([
+      computeSourceHash(code, files),
+      sha256Hex(code),
+    ]);
+    onCompiledBinary(code, 'interpreted', sHash, bHash);
+    setStatus({
+      ok: true,
+      text: t(
+        'Executando offline (interpretador Arduino no navegador).',
+        'Running offline (in-browser Arduino interpreter).',
+      ),
+    });
+  }, [code, files, onCompiledBinary, t]);
+
   const handleCompile = useCallback(async (): Promise<boolean> => {
     if (board === 'rpi_sbc') {
       const [srcHash, binHash] = await Promise.all([computeSourceHash(code, files), sha256Hex(code)]);
@@ -369,6 +386,21 @@ export function CodeEditorPanel({
               {t('Cancelar', 'Cancel')}
             </Button>
           )}
+          {!isRpi && (
+            <Button
+              size="xs"
+              variant={binaryFormat === 'interpreted' && !isDirty ? 'success' : 'default'}
+              onClick={handleRunOffline}
+              disabled={compiling}
+              title={t(
+                'Executa o código .ino diretamente no navegador sem servidor (subconjunto Arduino).',
+                'Runs the .ino sketch directly in the browser without a server (Arduino subset).',
+              )}
+              className="text-[11px] font-semibold"
+            >
+              {t('Rodar Offline', 'Run Offline')}
+            </Button>
+          )}
           <Button
             size="xs"
             variant={compiling || compileUnavailable ? 'default' : isDirty ? 'warning' : 'primary'}
@@ -437,6 +469,15 @@ export function CodeEditorPanel({
           className="px-2 py-1 rounded text-[11px] bg-surface-elevated border border-slate-600 text-text-secondary"
         >
           {unavailableMessage}
+        </div>
+      )}
+
+      {!isRpi && binaryFormat === 'interpreted' && !isDirty && (
+        <div className="px-2 py-1 rounded text-[11px] bg-emerald-950 border border-emerald-700 text-emerald-200">
+          {t(
+            'Modo interpretado (offline): setup/loop, GPIO, PWM, ADC, Serial, delay, tone, Servo e pulseIn.',
+            'Interpreted mode (offline): setup/loop, GPIO, PWM, ADC, Serial, delay, tone, Servo, and pulseIn.',
+          )}
         </div>
       )}
 

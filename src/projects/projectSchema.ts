@@ -83,7 +83,7 @@ const propsSchema = z.object({
   code: z.string().max(PROJECT_LIMITS.codeChars).optional(),
   files: extraFilesSchema.optional(),
   hexOrBin: z.string().max(PROJECT_LIMITS.binaryChars).optional(),
-  binaryFormat: z.enum(['hex', 'uf2', 'bin', 'wasm', 'py']).optional(),
+  binaryFormat: z.enum(['hex', 'uf2', 'bin', 'wasm', 'py', 'interpreted']).optional(),
   binaryHash: sha256Hex.optional(),
   sourceHash: sha256Hex.optional(),
 });

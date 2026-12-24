@@ -859,6 +859,188 @@ while True:
       { id: 'pw_6', fromComponentId: 'picow', fromPinId: 'GP17', toComponentId: 'rf_rx', toPinId: 'CSN', color: '#a855f7', routeStyle: 'orthogonal' },
     ],
   },
+  {
+    id: 'offline-traffic-light',
+    name: 'Semáforo Inteligente com Botão (Offline)',
+    description: 'Edite o código .ino livremente e rode direto no navegador sem servidor! Clique no botão 3D para acionar a travessia de pedestres.',
+    viewMode: 'workbench',
+    components: [
+      {
+        id: 'uno',
+        type: 'arduino_uno',
+        label: 'Arduino Uno',
+        position: [-0.095, 0, 0.02],
+        rotationY: 0,
+        props: {
+          binaryFormat: 'interpreted',
+          code: `// Semáforo Inteligente — Modo Offline (edite e clique "Rodar Offline")
+const int LED_RED = 10;
+const int LED_YEL = 9;
+const int LED_GRN = 8;
+const int BTN = 2;
+
+void setup() {
+  pinMode(LED_RED, OUTPUT);
+  pinMode(LED_YEL, OUTPUT);
+  pinMode(LED_GRN, OUTPUT);
+  pinMode(BTN, INPUT_PULLUP);
+  Serial.begin(9600);
+  Serial.println("Semaforo pronto (Offline)!");
+}
+
+void loop() {
+  digitalWrite(LED_GRN, HIGH);
+  digitalWrite(LED_YEL, LOW);
+  digitalWrite(LED_RED, LOW);
+  delay(800);
+
+  if (digitalRead(BTN) == LOW) {
+    Serial.println("Pedestre pediu travessia!");
+  }
+
+  digitalWrite(LED_GRN, LOW);
+  digitalWrite(LED_YEL, HIGH);
+  delay(400);
+
+  digitalWrite(LED_YEL, LOW);
+  digitalWrite(LED_RED, HIGH);
+  delay(800);
+}`,
+        },
+      },
+      { id: 'r_red', type: 'resistor', label: 'R 220Ω (Verm)', position: [0.02, 0.004, -0.04], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'r_yel', type: 'resistor', label: 'R 220Ω (Amar)', position: [0.02, 0.004, 0.0], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'r_grn', type: 'resistor', label: 'R 220Ω (Verd)', position: [0.02, 0.004, 0.04], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'led_red', type: 'led', label: 'LED Vermelho', position: [0.07, 0.004, -0.04], rotationY: 0, props: { color: '#ef4444' } },
+      { id: 'led_yel', type: 'led', label: 'LED Amarelo', position: [0.07, 0.004, 0.0], rotationY: 0, props: { color: '#eab308' } },
+      { id: 'led_grn', type: 'led', label: 'LED Verde', position: [0.07, 0.004, 0.04], rotationY: 0, props: { color: '#22c55e' } },
+      { id: 'btn_ped', type: 'button', label: 'Botão Pedestre', position: [0.07, 0.004, 0.09], rotationY: 0, props: { pressed: false } },
+    ],
+    wires: [
+      { id: 'tl_1', fromComponentId: 'uno', fromPinId: 'D10', toComponentId: 'r_red', toPinId: 'P1', color: '#ef4444' },
+      { id: 'tl_2', fromComponentId: 'r_red', fromPinId: 'P2', toComponentId: 'led_red', toPinId: 'A', color: '#ef4444' },
+      { id: 'tl_3', fromComponentId: 'led_red', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+      { id: 'tl_4', fromComponentId: 'uno', fromPinId: 'D9', toComponentId: 'r_yel', toPinId: 'P1', color: '#eab308' },
+      { id: 'tl_5', fromComponentId: 'r_yel', fromPinId: 'P2', toComponentId: 'led_yel', toPinId: 'A', color: '#eab308' },
+      { id: 'tl_6', fromComponentId: 'led_yel', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+      { id: 'tl_7', fromComponentId: 'uno', fromPinId: 'D8', toComponentId: 'r_grn', toPinId: 'P1', color: '#22c55e' },
+      { id: 'tl_8', fromComponentId: 'r_grn', fromPinId: 'P2', toComponentId: 'led_grn', toPinId: 'A', color: '#22c55e' },
+      { id: 'tl_9', fromComponentId: 'led_grn', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+      { id: 'tl_10', fromComponentId: 'uno', fromPinId: 'D2', toComponentId: 'btn_ped', toPinId: 'A', color: '#38bdf8' },
+      { id: 'tl_11', fromComponentId: 'btn_ped', fromPinId: 'B', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+    ],
+  },
+  {
+    id: 'offline-ldr-pwm-lamp',
+    name: 'Luminária Automática LDR + PWM (Offline)',
+    description: 'Lê o sensor de luz LDR em A0, ajusta o brilho do LED por PWM em D9 e imprime os valores no Monitor Serial — 100% offline!',
+    viewMode: 'workbench',
+    components: [
+      {
+        id: 'uno',
+        type: 'arduino_uno',
+        label: 'Arduino Uno',
+        position: [-0.085, 0, 0.02],
+        rotationY: 0,
+        props: {
+          binaryFormat: 'interpreted',
+          code: `// Luminária Automática — Modo Offline (edite e clique "Rodar Offline")
+const int LDR_PIN = A0;
+const int LED_PIN = 9;
+
+void setup() {
+  pinMode(LED_PIN, OUTPUT);
+  Serial.begin(9600);
+  Serial.println("Luminaria LDR iniciada!");
+}
+
+void loop() {
+  int luz = analogRead(LDR_PIN);
+  int brilho = constrain(map(luz, 0, 1023, 255, 0), 0, 255);
+  analogWrite(LED_PIN, brilho);
+  Serial.println("Luz:" + String(luz) + " Brilho:" + String(brilho));
+  delay(250);
+}`,
+        },
+      },
+      { id: 'ldr1', type: 'ldr', label: 'Sensor LDR', position: [0.05, 0.004, -0.02], rotationY: 0, props: { lightLevel: 0.3 } },
+      { id: 'r1', type: 'resistor', label: 'Resistor 220Ω', position: [0.03, 0.004, 0.04], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'led1', type: 'led', label: 'LED Azul', position: [0.085, 0.004, 0.04], rotationY: 0, props: { color: '#38bdf8' } },
+    ],
+    wires: [
+      { id: 'ld_1', fromComponentId: 'uno', fromPinId: '5V', toComponentId: 'ldr1', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'ld_2', fromComponentId: 'uno', fromPinId: 'GND', toComponentId: 'ldr1', toPinId: 'GND', color: '#111827' },
+      { id: 'ld_3', fromComponentId: 'ldr1', fromPinId: 'AO', toComponentId: 'uno', toPinId: 'A0', color: '#f59e0b' },
+      { id: 'ld_4', fromComponentId: 'uno', fromPinId: 'D9', toComponentId: 'r1', toPinId: 'P1', color: '#38bdf8' },
+      { id: 'ld_5', fromComponentId: 'r1', fromPinId: 'P2', toComponentId: 'led1', toPinId: 'A', color: '#38bdf8' },
+      { id: 'ld_6', fromComponentId: 'led1', fromPinId: 'K', toComponentId: 'uno', toPinId: 'GND', color: '#111827' },
+    ],
+  },
+  {
+    id: 'offline-esp32-sonar-alarm',
+    name: 'ESP32: Radar Ultrassônico + Alarme (Offline)',
+    description: 'Exemplo editável 100% offline no ESP32 usando pulseIn() do HC-SR04, buzzer e LED de alerta — mova a mão 3D para testar!',
+    viewMode: 'workbench',
+    components: [
+      {
+        id: 'esp',
+        type: 'esp32_devkit',
+        label: 'ESP32 DevKit',
+        position: [-0.085, 0, 0.02],
+        rotationY: 0,
+        props: {
+          binaryFormat: 'interpreted',
+          code: `// Radar Ultrassônico ESP32 — Modo Offline (pulseIn suportado!)
+const int TRIG_PIN = 5;
+const int ECHO_PIN = 18;
+const int BUZZER_PIN = 25;
+const int LED_PIN = 2;
+
+void setup() {
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
+  Serial.begin(115200);
+  Serial.println("ESP32 Sonar Offline ativo!");
+}
+
+void loop() {
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long dur = pulseIn(ECHO_PIN, HIGH);
+  float distCm = dur / 58.2;
+  Serial.println("Dist_cm:" + String(distCm));
+
+  if (distCm > 0 && distCm < 30) {
+    digitalWrite(LED_PIN, HIGH);
+    tone(BUZZER_PIN, 880, 150);
+  } else {
+    digitalWrite(LED_PIN, LOW);
+    noTone(BUZZER_PIN);
+  }
+  delay(250);
+}`,
+        },
+      },
+      { id: 'sonar', type: 'hcsr04', label: 'HC-SR04', position: [0.06, 0.004, -0.05], rotationY: 0 },
+      { id: 'buz', type: 'buzzer', label: 'Buzzer', position: [0.075, 0.004, 0.02], rotationY: 0 },
+      { id: 'r1', type: 'resistor', label: 'Resistor 220Ω', position: [0.025, 0.004, 0.06], rotationY: 0, props: { resistanceOhm: 220 } },
+      { id: 'led1', type: 'led', label: 'LED Alerta', position: [0.08, 0.004, 0.06], rotationY: 0, props: { color: '#ef4444' } },
+    ],
+    wires: [
+      { id: 'es_1', fromComponentId: 'esp', fromPinId: '5V', toComponentId: 'sonar', toPinId: 'VCC', color: '#ef4444' },
+      { id: 'es_2', fromComponentId: 'esp', fromPinId: 'GND', toComponentId: 'sonar', toPinId: 'GND', color: '#111827' },
+      { id: 'es_3', fromComponentId: 'esp', fromPinId: 'G5', toComponentId: 'sonar', toPinId: 'TRIG', color: '#3b82f6' },
+      { id: 'es_4', fromComponentId: 'esp', fromPinId: 'G18', toComponentId: 'sonar', toPinId: 'ECHO', color: '#22c55e' },
+      { id: 'es_5', fromComponentId: 'esp', fromPinId: 'G25', toComponentId: 'buz', toPinId: 'POS', color: '#a855f7' },
+      { id: 'es_6', fromComponentId: 'buz', fromPinId: 'NEG', toComponentId: 'esp', toPinId: 'GND_R', color: '#111827' },
+      { id: 'es_7', fromComponentId: 'esp', fromPinId: 'G2', toComponentId: 'r1', toPinId: 'P1', color: '#ef4444' },
+      { id: 'es_8', fromComponentId: 'r1', fromPinId: 'P2', toComponentId: 'led1', toPinId: 'A', color: '#ef4444' },
+      { id: 'es_9', fromComponentId: 'led1', fromPinId: 'K', toComponentId: 'esp', toPinId: 'GND_R', color: '#111827' },
+    ],
+  },
 ];
 
 export function loadSavedProjects(): Promise<SimProject[]> {

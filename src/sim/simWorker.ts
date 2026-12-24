@@ -20,6 +20,7 @@ import { Lcd1602Device, type Lcd1602State } from './i2c/lcd1602';
 import { Mpu6050Device } from './i2c/mpu6050';
 import { Ssd1306Device } from './i2c/ssd1306';
 import { createEsp32TcpRouter, type IotEvent, VirtualMqttBroker } from './iot/mqttBridge';
+import { ArduinoInterpreterRunner } from './mcu/arduinoInterpreter';
 import { AvrUnoRunner } from './mcu/avrRunner';
 import { Esp32WasmRunner } from './mcu/esp32Runner';
 import { Rp2040PicoRunner } from './mcu/rp2040Runner';
@@ -287,6 +288,13 @@ export function createSimWorkerRuntime(
       runner.attachMqttBroker(mqttBroker);
       return runner;
     }
+    if (comp.props?.binaryFormat === 'interpreted' && MCU_TYPES.has(comp.type)) {
+      const src = comp.props?.code ?? payload ?? '';
+      return new ArduinoInterpreterRunner(
+        src,
+        comp.type as 'arduino_uno' | 'arduino_nano' | 'arduino_mega' | 'rpi_pico' | 'rpi_pico_w' | 'esp32_devkit' | 'esp32_s3',
+      );
+    }
     if (!payload) return null;
     if (comp.type === 'arduino_uno' || comp.type === 'arduino_nano' || comp.type === 'arduino_mega') {
       return new AvrUnoRunner(payload, comp.type);
@@ -321,7 +329,9 @@ export function createSimWorkerRuntime(
       const bodySig =
         comp.type === 'rpi_sbc'
           ? `${comp.props?.code ?? resolveBinaryPayload(comp) ?? ''}::${extraFilesSig}`
-          : componentBinaryRefs[comp.id] ?? comp.props?.hexOrBin ?? '';
+          : comp.props?.binaryFormat === 'interpreted'
+            ? comp.props?.code ?? resolveBinaryPayload(comp) ?? ''
+            : componentBinaryRefs[comp.id] ?? comp.props?.hexOrBin ?? '';
       const sig = `${comp.type}:${comp.props?.binaryFormat ?? ''}:${bodySig}`;
       if (forceReset || !runners.has(comp.id) || runnerKeys.get(comp.id) !== sig) {
         const r = createRunner(comp);

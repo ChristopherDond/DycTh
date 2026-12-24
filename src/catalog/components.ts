@@ -126,7 +126,7 @@ export interface PlacedComponent {
     /** Optional extra project files (.h/.cpp/.py) for multi-file boards */
     files?: Record<string, string>;
     hexOrBin?: string; // hex string, base64 uf2/bin/wasm, or python source
-    binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py';
+    binaryFormat?: 'hex' | 'uf2' | 'bin' | 'wasm' | 'py' | 'interpreted';
     binaryHash?: string; // SHA-256 of hexOrBin; key of the persisted binary cache
     sourceHash?: string; // SHA-256 of code + files the binary was built from
   };
