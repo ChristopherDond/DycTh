@@ -29,6 +29,8 @@ export class Esp32WasmRunner implements McuRunner {
   private serialLine = '';
   private serialLines: string[] = [];
   private diagnostics: string[] = [];
+  private warnedS3HighPins = false;
+  private warnedHcsr04Unsupported = false;
   private currentTimeUs = 0;
 
   constructor(wasmBase64: string, boardType: 'esp32_devkit' | 'esp32_s3' = 'esp32_devkit') {
@@ -65,6 +67,8 @@ export class Esp32WasmRunner implements McuRunner {
     this.serialLine = '';
     this.serialLines = [];
     this.diagnostics = [];
+    this.warnedS3HighPins = false;
+    this.warnedHcsr04Unsupported = false;
     this.neopixelFrames = {};
     this.currentTimeUs = 0;
     this.externalVoltages.clear();
@@ -85,7 +89,7 @@ export class Esp32WasmRunner implements McuRunner {
               : 'G17'
             : port === 2
               ? 'G17'
-              : 'G17';
+              : 'G1';
         for (let i = 0; i < data.length; i++) {
           this.uartTxCallback?.(txPin, data[i]);
         }
@@ -125,9 +129,15 @@ export class Esp32WasmRunner implements McuRunner {
   step(
     durationUs: number,
     externalInputs: Record<string, { voltage: number; high: boolean }>,
-    _hcsr04Sensors: Hcsr04SensorInput[],
+    hcsr04Sensors: Hcsr04SensorInput[],
     irSensors: IrSensorInput[],
   ): McuStepResult {
+    if (hcsr04Sensors.length > 0 && !this.warnedHcsr04Unsupported) {
+      this.warnedHcsr04Unsupported = true;
+      this.diagnostics.push(
+        '[warn] HC-SR04 pulseIn ainda não é injetado no backend @hdevlop/esp32-wasm; use Arduino Uno/Nano/Mega ou RP2040 Pico para leitura ultrassônica real.',
+      );
+    }
     this.externalVoltages.clear();
     for (const [pinId, val] of Object.entries(externalInputs)) {
       const g = this.gpioNum(pinId);
@@ -145,6 +155,12 @@ export class Esp32WasmRunner implements McuRunner {
     for (const g of this.gpios) {
       // @hdevlop/esp32-wasm models ESP32 classic pin table (0..39); guard higher S3 pins safely
       if (g > 39) {
+        if (!this.warnedS3HighPins) {
+          this.warnedS3HighPins = true;
+          this.diagnostics.push(
+            '[warn] Pinos acima de G39 no ESP32-S3 (G43, G44, G48) não são simulados pelo backend @hdevlop/esp32-wasm e permanecem inativos.',
+          );
+        }
         pins[`G${g}`] = { outputActive: false, high: false, voltage: 0, duty: 0, pulseWidthUs: 0, freqHz: 0 };
         continue;
       }

@@ -335,7 +335,7 @@ export function PartMesh3D({
 
       {selected && !wiringActive && (
         <Html
-          position={[0, def.size[1] + 0.022, 0]}
+          position={[0, def.size[1] + 0.038, 0]}
           center
           distanceFactor={0.6}
           zIndexRange={[10, 0]}

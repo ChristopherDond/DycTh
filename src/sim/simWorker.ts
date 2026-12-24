@@ -176,7 +176,7 @@ function defaultTxPinForBoard(boardType: string): string {
     case 'rpi_pico_w':
       return 'GP0';
     case 'esp32_devkit':
-      return 'G17';
+      return 'G1';
     case 'esp32_s3':
       return 'G43';
     case 'rpi_sbc':

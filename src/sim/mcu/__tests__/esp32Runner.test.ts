@@ -37,4 +37,40 @@ describe('Esp32WasmRunner (real @hdevlop/esp32-wasm)', () => {
     expect(resHigh.pins.G4.duty).toBeGreaterThan(0.7);
     expect(resHigh.pins.G25.freqHz).toBe(880);
   });
+
+  it('maps UART0 serialOutput to G1 on esp32_devkit and emits one-time HC-SR04 diagnostic', () => {
+    const runner = new Esp32WasmRunner(ESP32_PRESETS.blink.wasmBase64, 'esp32_devkit');
+    const txPins = new Set<string>();
+    runner.attachUartTxCallback((txPin) => txPins.add(txPin));
+
+    const first = runner.step(
+      20_000,
+      {},
+      [{ sensorId: 'us1', trigPin: 'G5', echoPin: 'G18', distanceM: 0.25 }],
+      [],
+    );
+    expect(first.diagnostics.some((d) => d.includes('HC-SR04'))).toBe(true);
+    expect(txPins.has('G1')).toBe(true);
+
+    // Diagnostic must only be emitted once per runner instance
+    const second = runner.step(
+      20_000,
+      {},
+      [{ sensorId: 'us1', trigPin: 'G5', echoPin: 'G18', distanceM: 0.25 }],
+      [],
+    );
+    expect(second.diagnostics.some((d) => d.includes('HC-SR04'))).toBe(false);
+  });
+
+  it('guards ESP32-S3 pins above G39 and emits one-time diagnostic', () => {
+    const runner = new Esp32WasmRunner(ESP32_PRESETS.blink.wasmBase64, 'esp32_s3');
+    const first = runner.step(10_000, {}, [], []);
+    expect(first.pins.G43.outputActive).toBe(false);
+    expect(first.pins.G44.outputActive).toBe(false);
+    expect(first.pins.G48.outputActive).toBe(false);
+    expect(first.diagnostics.some((d) => d.includes('G39'))).toBe(true);
+
+    const second = runner.step(10_000, {}, [], []);
+    expect(second.diagnostics.some((d) => d.includes('G39'))).toBe(false);
+  });
 });

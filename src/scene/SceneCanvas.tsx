@@ -357,7 +357,11 @@ export function SceneCanvas({
       : activeArena.obstacles.filter((o) => o.id.startsWith('wall-'));
 
   const cameraPos: [number, number, number] =
-    viewMode === 'workbench' ? [0, 0.34, 0.24] : [1.8, 1.8, 2.2];
+    viewMode === 'workbench'
+      ? [0, 0.34, 0.24]
+      : viewMode === 'line-track'
+        ? [0, 2.9, 2.35]
+        : [2.2, 2.2, 2.6];
 
   return (
     <div

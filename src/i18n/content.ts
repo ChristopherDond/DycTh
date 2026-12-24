@@ -323,7 +323,7 @@ const BUILTIN_PROJECT_EN: Record<string, { name: string; description: string }> 
   },
   'uno-servo-elevator': {
     name: '3D Robot: Modular Linear Elevator (Servo + Prismatic Joint)',
-    description: 'Modular robotAssembly with a fixed tower and prismatic lift carriage driven by the D9 servo via the A0 potentiometer.',
+    description: 'Modular robot assembly with a fixed tower and prismatic lift carriage driven by the D9 servo via the A0 potentiometer.',
   },
   'uno-interactive-arena': {
     name: '3D Robot: Interactive Arena (Pressure Plate, Hinged Gate & Conveyor)',

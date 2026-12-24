@@ -172,7 +172,7 @@ export function SchematicModal({
             <div
               role="group"
               aria-label={tr('Controles de zoom', 'Zoom controls')}
-              className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface-deep p-0.5"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border-strong bg-surface-deep px-1 py-0.5"
             >
               <Button
                 size="xs"
@@ -180,6 +180,7 @@ export function SchematicModal({
                 disabled={zoom <= MIN_ZOOM}
                 aria-label={tr('Diminuir zoom', 'Zoom out')}
                 title={tr('Diminuir zoom', 'Zoom out')}
+                className="min-w-[24px]"
               >
                 -
               </Button>
@@ -189,7 +190,7 @@ export function SchematicModal({
                 onClick={() => setZoom(1)}
                 aria-label={tr('Redefinir zoom para 100%', 'Reset zoom to 100%')}
                 title={tr('Redefinir para 100%', 'Reset to 100%')}
-                className="min-w-[46px] font-mono"
+                className="min-w-[52px] font-mono tabular-nums"
               >
                 {Math.round(zoom * 100)}%
               </Button>
@@ -199,6 +200,7 @@ export function SchematicModal({
                 disabled={zoom >= MAX_ZOOM}
                 aria-label={tr('Aumentar zoom', 'Zoom in')}
                 title={tr('Aumentar zoom', 'Zoom in')}
+                className="min-w-[24px]"
               >
                 +
               </Button>
