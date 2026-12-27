@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dycth.vercel.app/sitemap.xml

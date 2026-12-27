@@ -1,0 +1,30 @@
+# DycTh
+
+> DycTh is a free, browser-based 3D electronics, IoT, and robotics simulator built with React Three Fiber, Rapier3D physics, and real microcontroller emulation (Arduino, Raspberry Pi Pico, ESP32, and Raspberry Pi Python).
+
+DycTh runs directly in the browser without installing desktop software. Users can wire circuits on a 3D breadboard, inspect electrical and thermal behavior in real time, write code in C++/Arduino, Python, or visual blocks, simulate wheeled robots and robotic arms in a 3D physics arena, and optionally connect real hardware over Web Serial (USB), Web Bluetooth (BLE NUS), or MQTT over WebSockets. The interface supports Portuguese (PT-BR) and English (EN).
+
+## Core Links
+
+- [DycTh Simulator](https://dycth.vercel.app/): Launch the interactive 3D electronics, IoT, and robotics simulator in the browser.
+- [Source Repository](https://github.com/ChristopherDond/DycTh): GitHub repository for DycTh.
+
+## Supported Boards (8)
+
+- Arduino Uno (ATmega328P via avr8js)
+- Arduino Nano (ATmega328P, including A6/A7)
+- Arduino Mega 2560 (ATmega2560, D0–D53, A0–A15, 4 UARTs)
+- Raspberry Pi Pico (RP2040 via rp2040js)
+- Raspberry Pi Pico W (RP2040 with virtual CYW43 MQTT bridge)
+- ESP32 DevKit (`@hdevlop/esp32-wasm`)
+- ESP32-S3 (`@hdevlop/esp32-wasm`)
+- Raspberry Pi SBC (offline cooperative Python VM supporting `gpiozero`, `RPi.GPIO`, `smbus2`, `spidev`, `serial`, and `paho.mqtt`)
+
+## Key Capabilities
+
+- **69 3D Components**: Microcontrollers, breadboards, LEDs, resistors, capacitors, transistors, MOSFETs, op-amps, 555 timer, 74HC logic ICs, sensors (HC-SR04, IR, DHT11/DHT22, DS18B20, BME280, MPU6050, LDR, PIR, MQ-2, soil moisture, RFID MFRC522, HX711), displays (SSD1306 OLED, LCD 16x2/20x4, ILI9341 TFT, MAX7219, 7-segment, TM1637, NeoPixel), actuators (DC motor, NEMA 17 stepper + A4988, SG90 servo, relays, L298N, TB6612FNG), and 3-DOF robotic arm.
+- **Electrical & Thermal Simulation**: Nodal circuit solver with short-circuit, overvoltage, reverse polarity, brownout, overload, and RC thermal overheating diagnostics.
+- **3D Physics Arena**: Optional Rapier3D physics with 2WD/4WD/tracked robot chassis, quadrature encoders, obstacle avoidance, customizable line-follower tracks, ramp friction zones, realism/chaos modes, and motor stall current feedback.
+- **Lab & Learning Tools**: 2D schematic export (SVG/PNG), serial monitor and plotter, pin X-ray, oscilloscope/PWM analyzer, logic analyzer, multimeter, bill of materials (BOM CSV), guided interactive tutorials, classroom challenge files (`.dycth-challenge.json`), optional visual block coding, offline Arduino interpreter, and shareable project links.
+- **Physical Hardware Bridges**: Optional Web Serial USB, Web Bluetooth (BLE NUS), and bidirectional MQTT 3.1.1 over `wss://`.
+- **Languages**: Portuguese (Brazil) and English, detected automatically from the browser with a manual toggle.
